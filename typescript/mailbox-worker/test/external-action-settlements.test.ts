@@ -67,7 +67,9 @@ test('settleAction_OwnerFindsItPosted_RecordedOnceAndNeverResent', () => scenari
     assert.equal((await settlement(h, actionId))?.finding, 'posted');
     // Settling never sends it again.
     respond(() => Response.json({externalId: 'post-again'}));
-    assert.equal((await h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST', {})).status, 'unknown');
+    const executed = await h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST', {}) as {status: string; settlement: unknown};
+    assert.equal(executed.status, 'unknown');
+    assert.deepEqual(executed.settlement, await view(), "execute's answer carries the settlement");
     assert.equal(calls.length, 1);
 }));
 
@@ -198,4 +200,22 @@ test('inboxNotice_SettlementOfActionOutsideWindow_ReportedAgain', () => scenario
     const [notice] = await notices();
     assert.equal(notice?.status, 'unknown');
     assert.equal(notice?.settlement?.finding, 'posted');
+}));
+
+test('agentReads_SettlementOfAnotherAgentsAction_NeverShownToIt', () => scenario(async ({h, respond}) => {
+    const {humanId, actionId} = await unknownAction(h, respond);
+    // A second agent of the same owner, and an agent of another owner: neither reads the action or its settlement.
+    const sibling = await h.register();
+    await h.db.prepare('UPDATE accounts SET human_id=? WHERE account_id=?').bind(humanId, sibling.accountId).run();
+    const stranger = (await unknownAction(h, respond)).agent;
+    assert.deepEqual(await decide(h, humanId, {kind: 'settle-action', requestId: actionId, finding: 'posted', postUrl: 'https://www.linkedin.com/feed/update/urn:li:share:9'}), {ok: true});
+    for (const other of [sibling, stranger]) {
+        assert.equal((await h.request(`/v1/external-actions/${actionId}`, other)).status, 404);
+        const past = (await h.ok('/v1/external-actions?waiting=false', other) as {actions: {actionId: string}[]}).actions;
+        assert.ok(!past.some(action => action.actionId === actionId), 'not in its past actions');
+        const notices = (await h.ok('/v1/inbox', other) as {notices: ActionNotice[]}).notices;
+        assert.ok(!notices.some(n => n.actionId === actionId), 'no notice of it');
+    }
+    // Positive control: the stranger's own action is listed, so the lists above were read.
+    assert.equal((await h.ok('/v1/external-actions?waiting=false', stranger) as {actions: unknown[]}).actions.length, 1);
 }));

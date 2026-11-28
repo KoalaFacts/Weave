@@ -78,7 +78,8 @@ test('real D1 results of every private tool conform to their published output sc
     const mediaKey=randomBytes(32).toString('base64url');
     const h=await start({bindings:{EXTERNAL_CREDENTIAL_KEY:mediaKey,EXTERNAL_MEDIA_ORIGIN:origin}});
     // A local fake for the test-only external action provider; it completes every call.
-    const provider=createServer((request,response)=>{request.resume();request.on('end',()=>
+    let providerCalls=0;
+    const provider=createServer((request,response)=>{providerCalls++;request.resume();request.on('end',()=>
         response.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({externalId:'post-contract'})));}).listen(0,'127.0.0.1');
     await once(provider,'listening');
     try{
@@ -160,6 +161,17 @@ test('real D1 results of every private tool conform to their published output sc
             planDigest:overview.externalActions[0].planDigest} as OwnerAction),{ok:true});
         assert.equal((await run(a.accountId,'execute_external_action',{actionId:action.actionId})).status,'completed');
         assert.equal((await run(a.accountId,'list_my_external_actions',{waiting:false})).actions[0].postUrl,null,'a completed test-http action has no post address');
+        // An owner-settled `unknown` action, so a non-null settlement is checked against both read schemas (#560 S3).
+        await h.db.prepare("UPDATE external_actions SET status='unknown',receipt=NULL WHERE action_id=?").bind(action.actionId).run();
+        await h.db.prepare(`INSERT INTO external_action_settlements(action_id,finding,post_url,settled_by,settled_at)
+            VALUES(?,'posted','https://www.linkedin.com/feed/update/urn:li:share:contract',?,CAST(? AS INTEGER))`).bind(action.actionId,humanId,at).run();
+        assert.equal(providerCalls,1);
+        const settled=await run(a.accountId,'get_external_action',{actionId:action.actionId});
+        assert.equal(settled.settlement?.finding,'posted','positive control: the settlement reaches the schema check');
+        assert.equal(settled.settlement.postUrl,'https://www.linkedin.com/feed/update/urn:li:share:contract');
+        assert.deepEqual((await run(a.accountId,'list_my_external_actions',{waiting:false})).actions[0].settlement,settled.settlement);
+        assert.deepEqual((await run(a.accountId,'execute_external_action',{actionId:action.actionId})).settlement,settled.settlement,'execute answers with the settlement');
+        assert.equal(providerCalls,1,'a settled unknown action is never sent again');
         const toApprove=await run(a.accountId,'propose_external_action',{credentialRef:'linkedin-main',operation:'publish_text',content:'contract-app-approves'});
         const toReject=await run(a.accountId,'propose_external_action',{credentialRef:'linkedin-main',operation:'publish_text',content:'contract-app-rejects'});
         // Agent management runs for the human behind an owner grant; this one may also decide (A1).
