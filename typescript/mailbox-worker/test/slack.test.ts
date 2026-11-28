@@ -73,7 +73,7 @@ async function scenario(run: (s: Scenario, fake: SlackFake) => Promise<void>) {
 
 async function approve(s: Scenario, content: object) {
     const action = await s.ok('/v1/external-actions', s.agent, 'POST', {credentialRef: ref, operation: 'publish_post', content: JSON.stringify(content)});
-    const beforeApproval = await s.request('/v1/external-actions/' + action.actionId + '/execute', s.agent, 'POST', {});
+    const beforeApproval = await s.request('/v1/external-actions/' + action.actionId + '/execute', s.agent, 'POST');
     assert.equal(beforeApproval.status, 200);
     assert.equal((await beforeApproval.json() as {status: string}).status, 'pending');
     const overview = await ownerOverview(s.env, s.humanId);
@@ -86,7 +86,7 @@ async function approve(s: Scenario, content: object) {
     return action.actionId as string;
 }
 
-const execute = (s: Scenario, id: string) => s.ok('/v1/external-actions/' + id + '/execute', s.agent, 'POST', {});
+const execute = (s: Scenario, id: string) => s.ok('/v1/external-actions/' + id + '/execute', s.agent, 'POST');
 async function image(s: Scenario) {
     const response = await s.fetchAs(s.agent, 'http://localhost/v1/external-media', {method: 'PUT', body: approvedImage,
         headers: {'Content-Type': 'image/png', 'Content-Length': String(approvedImage.length)}});

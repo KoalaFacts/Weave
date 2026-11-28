@@ -45,7 +45,7 @@ async function ownedAgent(h: Harness) {
 
 const propose = (h: Harness, as: AgentCredential, content = 'Episode 12 is live.') =>
     h.request('/v1/external-actions', as, 'POST', {credentialRef: 'linkedin-main', operation: 'publish_text', content});
-const execute = (h: Harness, as: AgentCredential, actionId: string) => h.ok(`/v1/external-actions/${actionId}/execute`, as, 'POST', {});
+const execute = (h: Harness, as: AgentCredential, actionId: string) => h.ok(`/v1/external-actions/${actionId}/execute`, as, 'POST');
 const decide = (h: Harness, humanId: string, action: Record<string, unknown>) =>
     ownerAction(environment(h), {humanId, authAt: Date.now(), ...action} as OwnerAction);
 
@@ -595,7 +595,7 @@ test('getExternalAction_AnotherAgent_Unavailable',() => scenario(async ({h, prov
     const {actionId} = await approved(h);
     const stranger = await h.register();
     assert.equal((await h.request(`/v1/external-actions/${actionId}`, stranger)).status, 404);
-    assert.equal((await h.request(`/v1/external-actions/${actionId}/execute`, stranger, 'POST', {})).status, 404);
+    assert.equal((await h.request(`/v1/external-actions/${actionId}/execute`, stranger, 'POST')).status, 404);
     assert.equal(provider.calls.length, 0);
 }));
 

@@ -71,7 +71,7 @@ async function approvedPost(h: Harness, env: Env, content: unknown | ((agent: an
     await approve(env, humanId, actionId);
     return {agent, actionId};
 }
-const execute = (h: Harness, agent: any, actionId: string) => h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST', {});
+const execute = (h: Harness, agent: any, actionId: string) => h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST');
 const upload = async (h: Harness, agent: any, bytes: Buffer, type: string) => (await h.fetchAs(agent, 'http://localhost/v1/external-media',
     {method: 'PUT', headers: {'Content-Type': type, 'Content-Length': String(bytes.length)}, body: bytes})).json() as Promise<{mediaId: string; bytes: number; sha256: string}>;
 const methods = (b: Fake) => b.calls.map(call => call.method);

@@ -69,7 +69,7 @@ const codeOf = (result: {body: Record<string, unknown>}) => result.body.code ?? 
 const row = (h: Harness, actionId: string) => h.db.prepare('SELECT status,decided_by FROM external_actions WHERE action_id=?').bind(actionId).first<{status: string; decided_by: string | null}>();
 const recorded = async (h: Harness, actionId: string) => (await h.db.prepare('SELECT decision,grant_id FROM owner_grant_decisions WHERE action_id=? ORDER BY decision')
     .bind(actionId).all<{decision: string; grant_id: string}>()).results;
-const execute = (h: Harness, as: AgentCredential, actionId: string) => h.ok(`/v1/external-actions/${actionId}/execute`, as, 'POST', {});
+const execute = (h: Harness, as: AgentCredential, actionId: string) => h.ok(`/v1/external-actions/${actionId}/execute`, as, 'POST');
 
 test('approveAction_OwnerLetsTheApp_ApprovedAsTheHumanGrantRecordedSentOnce', () => scenario(async ({h, calls}) => {
     const {agent, humanId} = await ownedAgent(h);

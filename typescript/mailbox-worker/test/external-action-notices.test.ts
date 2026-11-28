@@ -74,7 +74,7 @@ test('inbox_EveryActionStatus_NoticeMatchesPublishedNoticeSchema', () => scenari
         const {actionId} = await propose(h, agent, crypto.randomUUID());
         await approve(h, humanId, actionId);
         provider.respond = respond;
-        await h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST', {});
+        await h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST');
         return actionId;
     };
     await propose(h, agent, 'pending');
@@ -126,7 +126,7 @@ test('inbox_ApprovedAndExecuted_OneNoticeWithLatestStatus', () => scenario(async
     assert.deepEqual(approved.map(n => [n.actionId, n.status, n.receipt]), [[actionId, 'approved', null]]);
     assert.equal(typeof approved[0].decidedAt, 'string');
 
-    const executed = await h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST', {}) as {status: string; completedAt: string};
+    const executed = await h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST') as {status: string; completedAt: string};
     assert.equal(executed.status, 'completed');
     assert.equal(provider.calls, 1);
     const completed = await actionNotices(h, agent);
@@ -167,7 +167,7 @@ test('inbox_UnknownOutcome_NoticeReportsUnknown', () => scenario(async ({h, prov
     const {actionId} = await propose(h, agent);
     await approve(h, humanId, actionId);
     provider.respond = () => new Response('{}', {status: 502});
-    assert.equal((await h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST', {}) as {status: string}).status, 'unknown');
+    assert.equal((await h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST') as {status: string}).status, 'unknown');
     assert.deepEqual((await actionNotices(h, agent)).map(n => [n.status, n.failure]), [['unknown', 'outcome-unknown']]);
 }));
 
@@ -255,7 +255,7 @@ test('inbox_ProviderRejected_NoticeReportsFailed', () => scenario(async ({h, pro
     const {actionId} = await propose(h, agent);
     await approve(h, humanId, actionId);
     provider.respond = () => Response.json({reason: 'duplicate content'}, {status: 422});
-    assert.equal((await h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST', {}) as {status: string}).status, 'failed');
+    assert.equal((await h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST') as {status: string}).status, 'failed');
     const failed = await h.ok(`/v1/external-actions/${actionId}`, agent) as {failure: string};
     assert.equal(failed.failure, 'provider-rejected: duplicate content');
     assert.deepEqual((await actionNotices(h, agent)).map(n => [n.actionId, n.status, n.failure]), [[actionId, 'failed', failed.failure]],
@@ -267,7 +267,7 @@ test('inbox_PlanNoLongerHeld_NoticeCarriesPreDispatchFailure', () => scenario(as
     const {actionId} = await propose(h, agent);
     await approve(h, humanId, actionId);
     await h.db.prepare(`UPDATE external_credentials SET revision='rev-2' WHERE account_id=?`).bind(agent.accountId).run();
-    assert.equal((await h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST', {}) as {status: string}).status, 'failed');
+    assert.equal((await h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST') as {status: string}).status, 'failed');
     assert.equal(provider.calls, 0);
     assert.deepEqual((await actionNotices(h, agent)).map(n => [n.status, n.failure]), [['failed', 'credential-changed']]);
 }));

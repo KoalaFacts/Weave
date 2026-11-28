@@ -81,7 +81,7 @@ async function approvedPost(h: Harness, env: Env, fake: Fake, content: unknown |
         planDigest: overview.externalActions.find(a => a.actionId === actionId)!.planDigest} as OwnerAction), {ok: true});
     return {agent, actionId};
 }
-const execute = (h: Harness, agent: any, actionId: string) => h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST', {});
+const execute = (h: Harness, agent: any, actionId: string) => h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST');
 const upload = async (h: Harness, agent: any, bytes: Buffer, type: string) => {
     const media = await (await h.fetchAs(agent, 'http://localhost/v1/external-media', {method: 'PUT', headers: {'Content-Type': type, 'Content-Length': String(bytes.length)}, body: bytes}))
         .json() as {mediaId: string; bytes: number; sha256: string};

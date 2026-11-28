@@ -72,7 +72,7 @@ const propose = async (h: Harness, as: AgentCredential) => {
     assert.equal(response.status, 200, await response.clone().text());
     return (await response.json() as {actionId: string}).actionId;
 };
-const execute = (h: Harness, as: AgentCredential, actionId: string) => h.ok(`/v1/external-actions/${actionId}/execute`, as, 'POST', {});
+const execute = (h: Harness, as: AgentCredential, actionId: string) => h.ok(`/v1/external-actions/${actionId}/execute`, as, 'POST');
 const decide = (h: Harness, humanId: string, action: Record<string, unknown>) =>
     ownerAction(environment(h), {humanId, authAt: Date.now(), ...action} as OwnerAction);
 

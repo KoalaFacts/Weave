@@ -38,7 +38,7 @@ async function unknownAction(h: Harness, respond: (r: () => Response) => void) {
     const overview = await ownerOverview(environment(h), humanId) as {externalActions: {planDigest: string}[]};
     assert.deepEqual(await decide(h, humanId, {kind: 'confirm-action', requestId: actionId, planDigest: overview.externalActions[0].planDigest}), {ok: true});
     respond(() => new Response('{}', {status: 502}));
-    const sent = await h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST', {});
+    const sent = await h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST');
     assert.equal(sent.status, 'unknown');
     return {agent, humanId, actionId};
 }
@@ -67,7 +67,7 @@ test('settleAction_OwnerFindsItPosted_RecordedOnceAndNeverResent', () => scenari
     assert.equal((await settlement(h, actionId))?.finding, 'posted');
     // Settling never sends it again.
     respond(() => Response.json({externalId: 'post-again'}));
-    const executed = await h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST', {}) as {status: string; settlement: unknown};
+    const executed = await h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST') as {status: string; settlement: unknown};
     assert.equal(executed.status, 'unknown');
     assert.deepEqual(executed.settlement, await view(), "execute's answer carries the settlement");
     assert.equal(calls.length, 1);
