@@ -35,7 +35,11 @@ export type ExternalActionView = {actionId: string; provider: string; operation:
     /** The page where the owner decides this pending action; null once it is decided or expired, or without a first-party authorization server. */
     approvalUrl: string | null;
     /** The platform's own https address of a completed post when its receipt alone determines it (see `postUrlOf`); else null. */
-    postUrl: string | null};
+    postUrl: string | null;
+    /** What the owner recorded finding on the platform for this `unknown` action on Weave's action page; null for any other status or while none is recorded. */
+    settlement: ActionSettlement | null};
+/** The owner's record, made once on Weave's action page, of what became of an action whose outcome is `unknown`; the action stays `unknown` and is never sent again. */
+export type ActionSettlement = {finding: SettlementFinding; postUrl: string | null; settledAt: string};
 /** What the owner page shows for a pending action; `planDigest` is what the owner confirms. */
 export type OwnerExternalAction = {actionId: string; agentId: string; agentDisplayName: string | null; provider: string; operation: string; content: string;
     credentialRef: string; credentialRevision: string; targetAccount: string; targetDisplay: string; planDigest: string; createdAt: string; expiresAt: string;
@@ -47,7 +51,9 @@ export type OwnerExternalAction = {actionId: string; agentId: string; agentDispl
 type Row = {action_id: string; account_id: string; provider: string; contract_revision: string; operation: string; content: string;
     credential_ref: string; credential_revision: string; target_account: string; plan_digest: string; status: string; created_at: string;
     expires_at: string; decided_at: string | null; decided_by: string | null; dispatched_at: string | null; completed_at: string | null;
-    receipt: string | null; failure: string | null};
+    receipt: string | null; failure: string | null;
+    /** The owner's settlement (`external_action_settlements`), read with the row; all null while none is recorded. */
+    s_finding: SettlementFinding | null; s_post_url: string | null; s_settled_at: string | null};
 type Credential = {provider: string; revision: string; target_account: string; target_display: string; revoked_at: string | null; secret: ArrayBuffer | number[] | null};
 
 const statuses = new Set<string>(['pending', 'approved', 'rejected', 'dispatching', 'completed', 'failed', 'unknown']);
@@ -61,7 +67,9 @@ export function proposalKey(value: unknown, field: string): string | null {
 }
 const columns = `action_id,account_id,provider,contract_revision,operation,content,credential_ref,credential_revision,target_account,plan_digest,status,
     CAST(created_at AS TEXT) created_at,CAST(expires_at AS TEXT) expires_at,CAST(decided_at AS TEXT) decided_at,decided_by,
-    CAST(dispatched_at AS TEXT) dispatched_at,CAST(completed_at AS TEXT) completed_at,receipt,failure`;
+    CAST(dispatched_at AS TEXT) dispatched_at,CAST(completed_at AS TEXT) completed_at,receipt,failure,
+    ${[['finding', 's_finding'], ['post_url', 's_post_url'], ['CAST(settled_at AS TEXT)', 's_settled_at']].map(([value, name]) =>
+        `(SELECT ${value} FROM external_action_settlements s WHERE s.action_id=external_actions.action_id) ${name}`).join(',')}`;
 
 function conflict(reason: string): never { throw new Problem(409, 'conflict', undefined, {field: 'action', reason}); }
 
@@ -107,7 +115,13 @@ function view(env: Env, row: Row, now: bigint, publication: PublicationView | nu
         credentialRevision: row.credential_revision, targetAccount: row.target_account, status,
         createdAt: apiTime(row.created_at)!, expiresAt: apiTime(row.expires_at)!, decidedAt: apiTime(row.decided_at),
         dispatchedAt: apiTime(row.dispatched_at), completedAt: apiTime(row.completed_at), receipt: row.receipt, failure: row.failure, publication,
-        approvalUrl: origin && origin + '/account/actions/' + row.action_id, postUrl: postUrlOf(env, row, status)};
+        approvalUrl: origin && origin + '/account/actions/' + row.action_id, postUrl: postUrlOf(env, row, status), settlement: settlementOf(row, status)};
+}
+
+/** The owner's settlement as agents read it: only on an `unknown` action, the only status a settlement can be recorded for. */
+export function settlementOf(row: Pick<Row, 's_finding' | 's_post_url' | 's_settled_at'>, status: ActionStatus | 'expired'): ActionSettlement | null {
+    return status === 'unknown' && row.s_finding && row.s_settled_at
+        ? {finding: row.s_finding, postUrl: row.s_post_url, settledAt: apiInstant(row.s_settled_at)} : null;
 }
 
 const readRow = (tx: Transaction, actionId: string) =>
@@ -193,7 +207,7 @@ export async function proposeExternalAction(env: Env, caller: ActionCaller, inpu
             request_hash: requestHash!, action_id: plan.action_id, created_at: at}));
         stageWebhookDeliveries(tx, plan.action_id, 'pending', at.toString());
         return view(env, {...plan, plan_digest: digest, status: 'pending', created_at: at.toString(), decided_at: null, decided_by: null,
-            dispatched_at: null, completed_at: null, receipt: null, failure: null}, at);
+            dispatched_at: null, completed_at: null, receipt: null, failure: null, s_finding: null, s_post_url: null, s_settled_at: null}, at);
     }, clock);
 }
 
@@ -516,9 +530,8 @@ export function mediaIdsOf(content: string): string[] {
  */
 export type OwnerSettledAction = {status: Exclude<ActionStatus | 'expired', 'pending'>; failure: string | null; receipt: string | null;
     publication: PublicationView | null; about: OwnerSettledPlan; sendBy: string | null; postUrl: string | null; decidedByApp: OwnerDecidingApp | null;
-    settlement: OwnerSettlement | null};
-/** What the owner recorded finding on the platform for their action whose outcome is `unknown` (`settleExternalAction`), once. */
-export type OwnerSettlement = {finding: SettlementFinding; postUrl: string | null; settledAt: string};
+    /** What the owner recorded finding on the platform for their action whose outcome is `unknown` (`settleExternalAction`), once; agents read the same. */
+    settlement: ActionSettlement | null};
 /**
  * The app that made the decision the action's status rests on, through an owner grant whose owner let it approve or reject (A1):
  * the approval for an action that was approved (sent or not, or expired unsent), the rejection for a rejected one. Null when the owner
@@ -566,15 +579,8 @@ export async function ownerPendingAction(env: Env, humanId: string, actionId: st
             targetAccount: row.target_account, targetDisplay: names?.target_account === row.target_account ? names.target_display : null, content: row.content};
         return {frozen: false as const, action: null, settled: {status, failure: row.failure, receipt: sent ? row.receipt : null,
             publication: sent ? await readPublication(tx, actionId) : null, about, sendBy: status === 'approved' ? apiTime(row.expires_at) : null,
-            postUrl: postUrlOf(env, row, status), decidedByApp: await decidingApp(tx, row), settlement: status === 'unknown' ? await readSettlement(tx, actionId) : null}};
+            postUrl: postUrlOf(env, row, status), decidedByApp: await decidingApp(tx, row), settlement: settlementOf(row, status)}};
     });
-}
-
-/** The owner's settlement of an `unknown` action, or null while none is recorded. */
-async function readSettlement(tx: Transaction, actionId: string): Promise<OwnerSettlement | null> {
-    const row = await tx.db.prepare('SELECT finding,post_url,CAST(settled_at AS TEXT) settled_at FROM external_action_settlements WHERE action_id=?')
-        .bind(actionId).first<{finding: SettlementFinding; post_url: string | null; settled_at: string}>();
-    return row ? {finding: row.finding, postUrl: row.post_url, settledAt: apiInstant(row.settled_at)} : null;
 }
 
 /** The app whose grant made the decision `row`'s status rests on (`OwnerDecidingApp`), or null. */
