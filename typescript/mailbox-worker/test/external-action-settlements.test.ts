@@ -216,6 +216,7 @@ test('agentReads_SettlementOfAnotherAgentsAction_NeverShownToIt', () => scenario
         const notices = (await h.ok('/v1/inbox', other) as {notices: ActionNotice[]}).notices;
         assert.ok(!notices.some(n => n.actionId === actionId), 'no notice of it');
     }
-    // Positive control: the stranger's own action is listed, so the lists above were read.
+    // Positive controls: the stranger's own action is listed and has its notice, so the reads above were real.
     assert.equal((await h.ok('/v1/external-actions?waiting=false', stranger) as {actions: unknown[]}).actions.length, 1);
+    assert.equal((await h.ok('/v1/inbox', stranger) as {notices: ActionNotice[]}).notices.filter(n => n.kind === 'external-action').length, 1);
 }));

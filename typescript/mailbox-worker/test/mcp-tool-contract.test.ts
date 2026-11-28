@@ -162,7 +162,7 @@ test('real D1 results of every private tool conform to their published output sc
         assert.equal((await run(a.accountId,'execute_external_action',{actionId:action.actionId})).status,'completed');
         assert.equal((await run(a.accountId,'list_my_external_actions',{waiting:false})).actions[0].postUrl,null,'a completed test-http action has no post address');
         // An owner-settled `unknown` action, so a non-null settlement is checked against both read schemas (#560 S3).
-        await h.db.prepare("UPDATE external_actions SET status='unknown',receipt=NULL WHERE action_id=?").bind(action.actionId).run();
+        await h.db.prepare("UPDATE external_actions SET status='unknown',receipt=NULL,failure='outcome-unknown' WHERE action_id=?").bind(action.actionId).run();
         await h.db.prepare(`INSERT INTO external_action_settlements(action_id,finding,post_url,settled_by,settled_at)
             VALUES(?,'posted','https://www.linkedin.com/feed/update/urn:li:share:contract',?,CAST(? AS INTEGER))`).bind(action.actionId,humanId,at).run();
         assert.equal(providerCalls,1);
