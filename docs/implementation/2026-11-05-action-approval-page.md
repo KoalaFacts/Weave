@@ -177,7 +177,10 @@ write left the 24-hour window. Settling raises no app webhook delivery (the acti
 owner page's read now uses the same helper (`settlementOf`). Verification: five more tests in
 `external-action-settlements.test.ts` on real D1 (by-ID, past list and notice before and after; `not_posted` without a
 link; a non-`unknown` row hides it; the notice moves to the front; a notice outside the window returns); mutation
-checks recorded on its PR.
+checks recorded on its PR. Follow-up tests: execute's answer carries the settlement and sends nothing; another agent,
+of the same owner or another, never reads the action, lists it or gets its notice; and `mcp-tool-contract.test.ts`
+checks a settled action's MCP `get_external_action`, `list_my_external_actions` and `execute_external_action` results
+against the published output schemas.
 
 ## Verification
 
