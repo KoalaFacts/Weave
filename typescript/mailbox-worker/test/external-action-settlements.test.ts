@@ -124,3 +124,78 @@ test('settleAction_ConcurrentFindings_ExactlyOneRecorded', () => scenario(async 
     assert.equal(await status(h, actionId), 'unknown');
     assert.equal(calls.length, 1);
 }));
+
+type AgentSettlement = {finding: string; postUrl: string | null; settledAt: string} | null;
+type ActionNotice = {kind: string; actionId?: string; status?: string; settlement?: AgentSettlement};
+
+test('agentReads_OwnerSettledUnknownAction_CarrySettlementAndStayUnknown', () => scenario(async ({h, respond}) => {
+    const {agent, humanId, actionId} = await unknownAction(h, respond);
+    const reads = async () => {
+        const byId = await h.ok(`/v1/external-actions/${actionId}`, agent) as {status: string; settlement: AgentSettlement};
+        const past = (await h.ok('/v1/external-actions?waiting=false', agent) as {actions: {actionId: string; status: string; settlement: AgentSettlement}[]})
+            .actions.find(action => action.actionId === actionId)!;
+        const notice = (await h.ok('/v1/inbox', agent) as {notices: ActionNotice[]}).notices.find(n => n.kind === 'external-action' && n.actionId === actionId)!;
+        return {byId, past, notice};
+    };
+    const before = await reads();
+    assert.equal(before.byId.settlement, null, 'nothing recorded yet');
+    assert.equal(before.past.settlement, null);
+    assert.equal(before.notice.settlement, null);
+    const url = 'https://www.linkedin.com/feed/update/urn:li:share:7';
+    assert.deepEqual(await decide(h, humanId, {kind: 'settle-action', requestId: actionId, finding: 'posted', postUrl: url}), {ok: true});
+    const after = await reads();
+    const settledAt = (await ownerPendingAction(environment(h), humanId, actionId) as {settled: {settlement: {settledAt: string}}}).settled.settlement.settledAt;
+    const expected = {finding: 'posted', postUrl: url, settledAt};
+    assert.deepEqual(after.byId.settlement, expected, 'the by-ID read carries what the owner page shows');
+    assert.deepEqual(after.past.settlement, expected, 'the past-actions list carries it');
+    assert.deepEqual(after.notice.settlement, expected, 'the inbox notice carries it');
+    for (const read of [after.byId, after.past, after.notice]) assert.equal(read.status, 'unknown', 'the outcome stays unknown');
+}));
+
+test('agentReads_NotPosted_SettlementWithoutLink', () => scenario(async ({h, respond}) => {
+    const {agent, humanId, actionId} = await unknownAction(h, respond);
+    assert.deepEqual(await decide(h, humanId, {kind: 'settle-action', requestId: actionId, finding: 'not_posted', postUrl: null}), {ok: true});
+    const read = await h.ok(`/v1/external-actions/${actionId}`, agent) as {settlement: AgentSettlement};
+    assert.equal(read.settlement?.finding, 'not_posted');
+    assert.equal(read.settlement?.postUrl, null);
+}));
+
+test('agentReads_SettlementRowOnActionThatIsNotUnknown_NotShown', () => scenario(async ({h, respond}) => {
+    const {agent, humanId, actionId} = await unknownAction(h, respond);
+    assert.deepEqual(await decide(h, humanId, {kind: 'settle-action', requestId: actionId, finding: 'posted', postUrl: null}), {ok: true});
+    // A settlement is only ever recorded for `unknown`; a row whose status says otherwise (corrupt or hand-edited) never shows it.
+    await h.db.prepare(`UPDATE external_actions SET status='failed',failure='provider-rejected: x' WHERE action_id=?`).bind(actionId).run();
+    const read = await h.ok(`/v1/external-actions/${actionId}`, agent) as {status: string; settlement: AgentSettlement};
+    assert.equal(read.status, 'failed');
+    assert.equal(read.settlement, null);
+    const notice = (await h.ok('/v1/inbox', agent) as {notices: ActionNotice[]}).notices.find(n => n.actionId === actionId)!;
+    assert.equal(notice.settlement, null);
+}));
+
+test('inboxNotice_OwnerSettlesOlderUnknownAction_ReportedAgainAsLatestChange', () => scenario(async ({h, respond}) => {
+    const {agent, humanId, actionId} = await unknownAction(h, respond);
+    // A later action of the same agent is the newest change until the owner settles the older one.
+    const later = await h.request('/v1/external-actions', agent, 'POST', {credentialRef: 'linkedin-main', operation: 'publish_text', content: 'Episode 13 is live.'});
+    assert.equal(later.status, 200, await later.clone().text());
+    const {actionId: laterId} = await later.json() as {actionId: string};
+    const order = async () => (await h.ok('/v1/inbox', agent) as {notices: ActionNotice[]}).notices
+        .filter(n => n.kind === 'external-action').map(n => n.actionId);
+    assert.deepEqual(await order(), [laterId, actionId]);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(await decide(h, humanId, {kind: 'settle-action', requestId: actionId, finding: 'not_posted', postUrl: null}), {ok: true});
+    assert.deepEqual(await order(), [actionId, laterId], 'the settlement is the newest change');
+}));
+
+test('inboxNotice_SettlementOfActionOutsideWindow_ReportedAgain', () => scenario(async ({h, respond}) => {
+    const {agent, humanId, actionId} = await unknownAction(h, respond);
+    // The action's own last write is older than the 24-hour notice window; only the owner's settlement is recent.
+    const old = (BigInt(Date.now()) * 10000n - 2n * 864000000000n).toString();
+    await h.db.prepare('UPDATE external_actions SET created_at=CAST(?1 AS INTEGER),decided_at=CAST(?1 AS INTEGER),dispatched_at=CAST(?1 AS INTEGER),completed_at=CAST(?1 AS INTEGER),updated_at=CAST(?1 AS INTEGER),expires_at=CAST(?1 AS INTEGER)+36000000000 WHERE action_id=?2')
+        .bind(old, actionId).run();
+    const notices = async () => (await h.ok('/v1/inbox', agent) as {notices: ActionNotice[]}).notices.filter(n => n.actionId === actionId);
+    assert.deepEqual(await notices(), [], 'outside the window before the settlement');
+    assert.deepEqual(await decide(h, humanId, {kind: 'settle-action', requestId: actionId, finding: 'posted', postUrl: null}), {ok: true});
+    const [notice] = await notices();
+    assert.equal(notice?.status, 'unknown');
+    assert.equal(notice?.settlement?.finding, 'posted');
+}));

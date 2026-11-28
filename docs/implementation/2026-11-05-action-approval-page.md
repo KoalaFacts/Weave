@@ -167,6 +167,18 @@ recorded (the link only when it is a well-formed `https` URL) instead of the for
 `test/owner-page.test.ts` and the two-worker `actionPage_SettleUnknownOutcome_RecordedOnceAndNeverSent` in
 `test/workerd-owner-page.test.ts` (which also checks `/account` refuses the token), with mutation checks recorded on its PR. Next: S3 the agent's reads and the inbox notice.
 
+S3 (2026-11-28, Envoylet request `settlement-in-agent-reads` on #365) puts the same `settlement` (`finding`, `postUrl`,
+`settledAt`, or null) on the agent's reads: `GET /v1/external-actions/{actionId}`, both lists, execute's answer and the
+MCP `get_external_action`/`list_my_external_actions` output (`ActionSettlement` in `openapi.json`). It is set only while
+the effective status is `unknown`, so a row in any other status never shows one; the status stays `unknown` and the
+action is never sent again. The `external-action` inbox notice carries it too, and the settlement time counts as the
+action's latest change, so settling an older action reports its notice again, newest first, even when its own last
+write left the 24-hour window. Settling raises no app webhook delivery (the action's status does not change). The
+owner page's read now uses the same helper (`settlementOf`). Verification: five more tests in
+`external-action-settlements.test.ts` on real D1 (by-ID, past list and notice before and after; `not_posted` without a
+link; a non-`unknown` row hides it; the notice moves to the front; a notice outside the window returns); mutation
+checks recorded on its PR.
+
 ## Verification
 
 auth-worker workerd tests, against the real mailbox and authorization Workers:

@@ -1,6 +1,6 @@
 import { bindingColumns, bindingRow, bindingView, type BindingStatus, type StoredBinding } from './binding-requests.ts';
 import { keyRequestColumns, keyRequestRow, keyRequestView, type KeyRequestStatus, type StoredKeyRequest } from './key-requests.ts';
-import { effectiveStatus, postUrlOf, type ActionStatus } from './external-actions.ts';
+import { effectiveStatus, postUrlOf, settlementOf, type ActionSettlement, type ActionStatus, type SettlementFinding } from './external-actions.ts';
 import { apiInstant, exactInt64 } from './time.ts';
 import type { Env, Transaction } from './database.ts';
 
@@ -14,11 +14,12 @@ export type Notice =
     | {kind: 'binding-request'; requestId: string; human: string; status: BindingStatus; createdAt: string; expiresAt: string; decidedAt: string | null}
     | {kind: 'external-action'; actionId: string; status: ActionStatus | 'expired'; credentialRef: string; provider: string; targetAccount: string;
         credentialRevision: string; operation: string; createdAt: string; expiresAt: string; decidedAt: string | null; completedAt: string | null; failure: string | null;
-        receipt: string | null; postUrl: string | null};
+        receipt: string | null; postUrl: string | null; settlement: ActionSettlement | null};
 
 type StoredAction = {action_id: string; status: string; credential_ref: string; provider: string; target_account: string;
     credential_revision: string; operation: string; created_at: string; expires_at: string;
-    decided_at: string | null; completed_at: string | null; failure: string | null; receipt: string | null; at: string};
+    decided_at: string | null; completed_at: string | null; failure: string | null; receipt: string | null; at: string;
+    s_finding: SettlementFinding | null; s_post_url: string | null; s_settled_at: string | null};
 const optionalInstant = (ticks: string | null) => ticks === null ? null : apiInstant(exactInt64(ticks));
 
 type StoredKey = {kid: string; label: string | null; created_at: string; revoked_at: string | null; cooling_until: string | null};
@@ -33,7 +34,8 @@ type StoredKey = {kid: string; label: string | null; created_at: string; revoked
  * and credential revision (fixed when it was proposed), never the credential's current ones, so a reconnect does not rename an older
  * action. Its content is never included; its failure code and receipt are, exactly as the action read returns them, so a failed or
  * unknown notice says why and a completed one names the platform's post without another read. Its `postUrl` is the same platform address the action read
- * returns (`postUrlOf`), computed from the receipt at read time.
+ * returns (`postUrlOf`), computed from the receipt at read time. Its `settlement` is the owner's record of what became of an `unknown`
+ * action, as the action read returns it; recording one is the action's latest change, so the notice is reported again at that time.
  */
 export async function accountNotices(env: Env, tx: Transaction, accountId: string, now: bigint): Promise<Notice[]> {
     const since = (now - noticeWindowTicks).toString();
@@ -77,13 +79,16 @@ export async function accountNotices(env: Env, tx: Transaction, accountId: strin
         entries.push({at, notice: {kind: 'binding-request', requestId: view.requestId, human: view.human, status: view.status,
             createdAt: view.createdAt, expiresAt: view.expiresAt, decidedAt: view.decidedAt}});
     }
-    // An action's latest change: its last write, or its expiry when a live plan lapsed with nothing written.
-    const live = `status IN ('pending','approved') AND expires_at<=CAST(?3 AS INTEGER)`;
-    const actions = await tx.db.prepare(`SELECT action_id,status,credential_ref,provider,target_account,credential_revision,operation,
-            CAST(created_at AS TEXT) created_at,CAST(expires_at AS TEXT) expires_at,CAST(decided_at AS TEXT) decided_at,CAST(completed_at AS TEXT) completed_at,failure,receipt,
-            CAST(CASE WHEN ${live} THEN expires_at ELSE updated_at END AS TEXT) at
-        FROM external_actions WHERE account_id=?1 AND (updated_at>CAST(?2 AS INTEGER) OR (${live} AND expires_at>CAST(?2 AS INTEGER)))
-        ORDER BY CASE WHEN ${live} THEN expires_at ELSE updated_at END DESC LIMIT ?4`).bind(accountId, since, now.toString(), maxNotices).all<StoredAction>();
+    // An action's latest change: its last write or the owner's settlement of it, or its expiry when a live plan lapsed with nothing written.
+    const live = `a.status IN ('pending','approved') AND a.expires_at<=CAST(?3 AS INTEGER)`;
+    const changed = `CASE WHEN ${live} THEN a.expires_at ELSE max(a.updated_at,coalesce(s.settled_at,0)) END`;
+    const actions = await tx.db.prepare(`SELECT a.action_id,a.status,a.credential_ref,a.provider,a.target_account,a.credential_revision,a.operation,
+            CAST(a.created_at AS TEXT) created_at,CAST(a.expires_at AS TEXT) expires_at,CAST(a.decided_at AS TEXT) decided_at,
+            CAST(a.completed_at AS TEXT) completed_at,a.failure,a.receipt,CAST(${changed} AS TEXT) at,
+            s.finding s_finding,s.post_url s_post_url,CAST(s.settled_at AS TEXT) s_settled_at
+        FROM external_actions a LEFT JOIN external_action_settlements s ON s.action_id=a.action_id
+        WHERE a.account_id=?1 AND (a.updated_at>CAST(?2 AS INTEGER) OR s.settled_at>CAST(?2 AS INTEGER) OR (${live} AND a.expires_at>CAST(?2 AS INTEGER)))
+        ORDER BY ${changed} DESC LIMIT ?4`).bind(accountId, since, now.toString(), maxNotices).all<StoredAction>();
     for (const row of actions.results) {
         const status = effectiveStatus(row.status, row.expires_at, now);
         entries.push({at: exactInt64(row.at), notice: {kind: 'external-action', actionId: row.action_id,
@@ -91,7 +96,7 @@ export async function accountNotices(env: Env, tx: Transaction, accountId: strin
             targetAccount: row.target_account, credentialRevision: row.credential_revision, operation: row.operation,
             createdAt: apiInstant(exactInt64(row.created_at)), expiresAt: apiInstant(exactInt64(row.expires_at)),
             decidedAt: optionalInstant(row.decided_at), completedAt: optionalInstant(row.completed_at), failure: row.failure, receipt: row.receipt,
-            postUrl: postUrlOf(env, row, status)}});
+            postUrl: postUrlOf(env, row, status), settlement: settlementOf(row, status)}});
     }
     return entries.sort((a, b) => a.at > b.at ? -1 : a.at < b.at ? 1 : 0).slice(0, maxNotices).map(entry => entry.notice);
 }

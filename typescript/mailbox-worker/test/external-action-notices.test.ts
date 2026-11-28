@@ -62,7 +62,7 @@ test('inbox_ProposedAction_PendingNoticeWithoutContent', () => scenario(async ({
     const action = await propose(h, agent);
     const notices = await actionNotices(h, agent);
     assert.deepEqual(notices, [{kind: 'external-action', actionId: action.actionId, status: 'pending', credentialRef: 'linkedin-main',
-        provider: 'test-http', targetAccount: 'urn:li:person:alpha', credentialRevision: 'rev-1', operation: 'publish_text', createdAt: action.createdAt, expiresAt: action.expiresAt, decidedAt: null, completedAt: null, failure: null, receipt: null, postUrl: null}]);
+        provider: 'test-http', targetAccount: 'urn:li:person:alpha', credentialRevision: 'rev-1', operation: 'publish_text', createdAt: action.createdAt, expiresAt: action.expiresAt, decidedAt: null, completedAt: null, failure: null, receipt: null, postUrl: null, settlement: null}]);
     assert.equal(JSON.stringify(notices).includes('Episode 12'), false, 'notices never carry the planned content');
 }));
 

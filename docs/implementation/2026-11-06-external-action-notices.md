@@ -27,7 +27,7 @@ lost.
   Both read it through one function, `effectiveStatus` in `src/external-actions.ts`, so the two cannot drift.
 - **One per action.** Each action appears once, with its latest status, not once per transition.
 - **Ordering and window.**
-  - An action's time is its last write, or its expiry when a live plan lapsed with nothing written.
+  - An action's time is its last write or the owner's settlement of it (S3, 2026-11-28), or its expiry when a live plan lapsed with nothing written.
   - It is reported when that time falls in the last 24 hours.
   - It is merged into the existing notices, newest first, at most 50 in all.
 - **No content.** The planned content is not in the notice (nor, in the first version, the receipt: see below). The app reads
