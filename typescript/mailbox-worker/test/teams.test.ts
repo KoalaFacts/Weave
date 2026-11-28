@@ -65,7 +65,7 @@ const memberCall = {method: 'GET', url: membersUrl, authorization: 'Bearer ' + a
 const activityCall = (text: string) => ({method: 'POST', url: activityUrl, authorization: 'Bearer ' + accessToken,
     body: {type: 'message', text, textFormat: 'markdown'}});
 
-const execute = (s: Scenario, id: string) => s.ok('/v1/external-actions/' + id + '/execute', s.agent, 'POST', {});
+const execute = (s: Scenario, id: string) => s.ok('/v1/external-actions/' + id + '/execute', s.agent, 'POST');
 
 async function approve(s: Scenario, text: string) {
     const content = JSON.stringify({text, media: []});

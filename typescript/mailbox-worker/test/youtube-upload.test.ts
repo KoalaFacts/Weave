@@ -53,7 +53,7 @@ const upload = async (h: Harness, agent: {accountId: string}, bytes: Buffer, typ
 const plan = (media: {mediaId: string; bytes: number; sha256: string}, over: Record<string, unknown> = {}) =>
     JSON.stringify({title: 'Episode 12', description: 'Lyrics in the comments.', privacyStatus: 'unlisted', mediaId: media.mediaId, bytes: media.bytes, sha256: media.sha256, ...over});
 const propose = (h: Harness, agent: any, content: string) => h.request('/v1/external-actions', agent, 'POST', {credentialRef: 'youtube', operation: 'upload_video', content});
-const execute = (h: Harness, agent: any, actionId: string) => h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST', {});
+const execute = (h: Harness, agent: any, actionId: string) => h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST');
 
 async function approvedUpload(h: Harness, env: Env, bytes = randomBytes(300_000), type = 'video/mp4') {
     const {agent, humanId} = await connected(h);

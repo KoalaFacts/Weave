@@ -78,7 +78,7 @@ async function approve(h: Harness, env: Env, humanId: string, actionId: string) 
     const shown = overview.externalActions.find(a => a.actionId === actionId)!;
     assert.deepEqual(await ownerAction(env, {humanId, authAt: Date.now(), kind: 'confirm-action', requestId: actionId, planDigest: shown.planDigest} as OwnerAction), {ok: true});
 }
-const execute = (h: Harness, agent: any, actionId: string) => h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST', {});
+const execute = (h: Harness, agent: any, actionId: string) => h.ok(`/v1/external-actions/${actionId}/execute`, agent, 'POST');
 async function approvedPost(h: Harness, env: Env, content: unknown, credentialRef = 'postiz:' + integrations[1].id) {
     const {agent, humanId} = await connected(h, env);
     const response = await propose(h, agent, credentialRef, typeof content === 'function' ? await (content as (a: any) => Promise<unknown>)(agent) : content);
