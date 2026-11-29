@@ -257,3 +257,11 @@ follow-up reads relay answers as `JSON.parse` does: NaN, Infinity and a body nes
 `-32000`. Limits:
 no Python test runs against the Worker; nothing is published.
 
+R7-5 (one-step connect) starts with `requestBinding` in the TypeScript helper (`typescript/agent-key/src/binding.ts`): it signs
+the binding-request JWS (`typ` `weave-binding-request+jwt`, `kid` of the token's key, `aud` `<origin>/v1/binding-requests`,
+`sub`, `iat`, `human` `github:<id>`) and posts it with the agent's token; the human still confirms only on Weave's page.
+Verification: `test/binding.test.ts` checks the request, the JWS header, payload and Ed25519 signature, refusal of a malformed
+human before any request, and safe-code-only errors; dropping the human check, the agent or human match on the answer, the
+request-ID shape check or the `kid` header, or moving `iat` outside 60 s, each fails a test. Limits: no Worker-backed test yet;
+the `connect` command (register, token, binding request in one call) and the Python side follow.
+
