@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { start, type AgentCredential } from './harness.ts';
+import { ownerAction, ownerOverview, type OwnerAction } from '../src/owner-actions.ts';
+import type { Env } from '../src/database.ts';
 const GOVERNED_ACTIONS_EXTENSION = 'https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#governed-actions';
 
 type Harness = Awaited<ReturnType<typeof start>>;
@@ -93,7 +95,8 @@ test('a2aGovernedAction_MalformedMessages_InvalidParamsAndNothingProposed', asyn
             [message(proposal, {taskId: 't'}), 'params.message.taskId'],
             [message(proposal, {parts: [{text: 'approve this'}]}), 'params.message.parts'],
             [message(proposal, {parts: [{data: {weave: proposal}}, {data: {weave: proposal}}]}), 'params.message.parts'],
-            [message({type: 'external-action.execute', actionId: randomUUID()}), 'params.message.parts[0].data.weave.type'],
+            [message({type: 'external-action.approve', actionId: randomUUID()}), 'params.message.parts[0].data.weave.type'],
+            [message({type: 'external-action.execute', actionId: randomUUID(), planDigest: 'x'}), 'params.message.parts[0].data.weave'],
             [message({type: 'external-action.get', actionId: 'nope'}), 'params.message.parts[0].data.weave.actionId'],
             [message(proposal, {messageId: undefined}), 'params.message.messageId'],
             [message(proposal, {contextId: 'not a context'}), 'params.message.contextId'],
@@ -127,5 +130,56 @@ test('a2aGovernedAction_SameKeyAsHttpIdempotencyKey_SameActionOrConflict', async
         const other = await rpc(h, agent, message({...proposal, content: 'Another post.'}, {messageId: key}));
         assert.equal(other.body.error.data.code, 'conflict');
         assert.equal((await h.ok('/v1/external-actions?waiting=true', agent)).actions.length, 1);
+    });
+});
+
+const environment = (h: Harness) => ({db: h.db, EXTERNAL_ACTION_TEST_ENDPOINT: endpoint}) as unknown as Env;
+/** The owner approves on Weave's own page over the exact plan digest, as in the HTTP tests. */
+async function approveAsOwner(h: Harness, humanId: string, actionId: string) {
+    const overview = await ownerOverview(environment(h), humanId);
+    const shown = (overview as Extract<typeof overview, {frozen: false}>).externalActions.find(pending => pending.actionId === actionId)!;
+    assert.deepEqual(await ownerAction(environment(h), {humanId, authAt: Date.now(), kind: 'confirm-action', requestId: actionId,
+        planDigest: shown.planDigest} as OwnerAction), {ok: true});
+}
+const actionOf = (answer: {body: any}) => answer.body.result.message.parts[1].data.weave.action;
+const execute = (actionId: string) => message({type: 'external-action.execute', actionId});
+
+test('a2aGovernedAction_Execute_PendingSendsNothing_ApprovedSendsExactlyOnce_RetryReturnsOutcome', async () => {
+    await scenario(async (h, calls) => {
+        const {agent, humanId} = await ownedAgent(h);
+        const action = actionOf(await rpc(h, agent, message(proposal)));
+        // Executing before the owner approves sends nothing and leaves the plan pending, exactly like HTTP execute.
+        const early = await rpc(h, agent, execute(action.actionId));
+        assert.equal(actionOf(early).status, 'pending'); assert.equal(calls.length, 0);
+        await approveAsOwner(h, humanId, action.actionId);
+        const done = await rpc(h, agent, execute(action.actionId));
+        assert.equal(done.body.error, undefined, JSON.stringify(done.body));
+        assert.equal(actionOf(done).status, 'completed');
+        assert.match(done.body.result.message.parts[0].text, /sent once/);
+        assert.equal(calls.length, 1, 'an approved plan is sent exactly once');
+        // A retry (over A2A or HTTP) returns the recorded outcome and sends nothing again.
+        assert.equal(actionOf(await rpc(h, agent, execute(action.actionId))).status, 'completed');
+        assert.equal(((await h.ok(`/v1/external-actions/${action.actionId}/execute`, agent, 'POST')) as {status: string}).status, 'completed');
+        assert.equal(calls.length, 1);
+        assert.deepEqual(actionOf(await rpc(h, agent, execute(action.actionId))), await h.ok('/v1/external-actions/' + action.actionId, agent),
+            'the A2A answer is the same action view as HTTP');
+    });
+});
+
+test('a2aGovernedAction_Execute_UnknownOutcomeNeverSentAgain_OtherAgentRefused', async () => {
+    await scenario(async (h, calls) => {
+        const {agent, humanId} = await ownedAgent(h);
+        const action = actionOf(await rpc(h, agent, message(proposal)));
+        await approveAsOwner(h, humanId, action.actionId);
+        // Another agent can neither execute nor learn of this action.
+        const other = await h.register();
+        const refused = await rpc(h, other, execute(action.actionId));
+        assert.equal(refused.body.error.code, -32000); assert.equal(refused.body.error.data.status, 404);
+        assert.equal(calls.length, 0);
+        // A plan claimed for dispatch whose outcome was never recorded is past recall: executing again sends nothing.
+        await h.db.prepare("UPDATE external_actions SET status='unknown',failure='outcome-unknown',dispatched_at=updated_at,completed_at=updated_at WHERE action_id=?").bind(action.actionId).run();
+        const again = await rpc(h, agent, execute(action.actionId));
+        assert.equal(actionOf(again).status, 'unknown'); assert.match(again.body.result.message.parts[0].text, /never sent again/);
+        assert.equal(calls.length, 0);
     });
 });
