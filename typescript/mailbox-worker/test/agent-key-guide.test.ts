@@ -39,8 +39,9 @@ test('guide helper sentence is usable without a checkout', () => {
     const helpers = guide.split('\n').find(line => line.startsWith('Weave ships two small key helpers')) ?? '';
     assert.match(guide, /^Guide version: 8\./m);
     for (const term of ['https://github.com/KoalaFacts/Weave', 'typescript/agent-key', 'python/weave-agent-key', 'pip install --require-hashes -r python/weave-agent-key/requirements.txt',
-        'PYTHONPATH=python/weave-agent-key', 'On Windows'])
+        'PYTHONPATH=python/weave-agent-key', 'On Windows', 'connect <origin> <keyfile>', '--owner github:', 'never binds', 'Both helpers also have `a2a-send'])
         assert.ok(helpers.includes(term), term);
+    assert.ok(!helpers.includes('the TypeScript helper also has'), 'both helpers have the A2A commands since R7-4');
 });
 test('registration in the guide matches the documented DPoP-proof-only operation', () => {
     const contract = JSON.parse(readFileSync(new URL('../src/openapi.json', import.meta.url), 'utf8'));
