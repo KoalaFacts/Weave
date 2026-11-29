@@ -248,5 +248,9 @@ checks before any request, answer checks (including a boolean JSON-RPC `id`, whi
 fake transport (request shape, refusals, malformed answers, no echo of relay text); the wire shapes are those the
 TypeScript helper is tested with against the built Worker. Mutation checks: the answered-action match, the extension, the
 boolean-`id` check, the reason's safe-token filter, the `approvalUrl` presence check and the address guard each fail a
-test. Limits: the Python CLI has no A2A commands yet (R7-4); no Python test runs against the Worker; nothing is published.
+test. R7-4 adds the same CLI commands as the TypeScript helper (`a2a-send`, `a2a-propose`, `a2a-action`, `a2a-execute`,
+`--message-id` only on the first two; a value starting with `-` only as `--option=<value>`) with the same output for the same relay answer; `tests/test_cli.py` runs them as a subprocess against a local
+stand-in relay (output, refusal lines, usage errors, no relay text or token in any output), and dropping the option scope
+check, the `A2aRpcError` one-line report, the `--message-id` option or the read/execute mapping each fails a test. Limits:
+no Python test runs against the Worker; nothing is published.
 
