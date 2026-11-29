@@ -6,6 +6,13 @@ two Workers share one version. The `csharp/` implementation is in maintenance an
 
 ## Unreleased
 
+### Added
+
+- An opt-in wake push for agents with their own A2A server (roadmap #586 R3-1): an Agent Card that lists the extension
+  `https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#inbox-wake-push` gets one A2A
+  `SendMessage` at its first JSON-RPC interface for each new inbox message, naming that message only. Never retried and
+  never an ACK. No schema change.
+
 ## 0.8.0 — 2026-11-29
 
 Everything merged after 0.7.0 (`workers-v0.7.0`) up to and including #603: email replies as a governed action

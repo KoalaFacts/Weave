@@ -3,6 +3,7 @@ import type { OAuthServiceBinding } from './remote-oauth.ts';
 import { RecordStore } from './record-store.ts';
 import { nowUtc } from './time.ts';
 import type { MediaBucket } from './external-media.ts';
+import { committedWakes, type Wake } from './a2a-push.ts';
 
 export interface Statement {
     bind(...values: (string | number | null | ArrayBuffer)[]): Statement;
@@ -35,6 +36,8 @@ export interface RecordRow { seq: string; kind: string; owner: string; id: strin
 export class Transaction {
     writes: Statement[] = [];
     invalidatedPair: string[] | null = null;
+    /** New inbox messages this attempt admits; announced to the recipient's A2A endpoint only once the batch commits. */
+    wakes: Wake[] = [];
     private cache = new Map<string,any>();
     readonly store:RecordStore;
     db: Database;
@@ -76,6 +79,7 @@ export async function atomic<T>(db: Database, operation: (tx: Transaction) => Pr
                 ...tx.writes,
                 db.prepare('DELETE FROM mailbox_guard')
             ]);
+            committedWakes.getStore()?.push(...tx.wakes);
             return result as T;
         } catch (e) {
             if (!(e instanceof Error) || !e.message.includes('txn_revision')) throw e;
