@@ -744,6 +744,26 @@ test("consent_RecordGrantFails_503NoCode",{timeout:60_000},async()=>{
   }finally{await stop(instance);}
 });
 
+test("consent_ReadOnlyRecoveryNewAgent_Returns503WithoutCode",{timeout:60_000},async()=>{
+  // Read-only recovery refuses to create an agent; the page says so and no code is issued.
+  const instance=await start({},{RECOVERY_READ_ONLY:{type:"text",value:"true"}});
+  try{
+    const {mf}=instance,db=await mailboxDb(mf);
+    const humanId=randomUUID(),at=(BigInt(Date.now())*10000n).toString();
+    await db.prepare("INSERT INTO humans(human_id,provider,subject,provider_created_at,display_login,created_at,updated_at) VALUES(?,'github','13101','2011-01-25T18:44:36Z','human13101',CAST(? AS INTEGER),CAST(? AS INTEGER))").bind(humanId,at,at).run();
+    const session="__Host-weave_human="+await signedCookieValue(sessionKey,"human-session",
+      {humanId,login:"human13101",expiresAt:Date.now()+600_000,authAt:Date.now()});
+    const auth=authorization();
+    const consent=await openConsent(mf,auth,session);
+    const response=await post(mf,consent.cookie,{handle:consent.handle,decision:"approve",agent:"new",agentName:"Blocked"});
+    assert.equal(response.status,503);
+    assert.equal(response.headers.get("location"),null,"no authorization code without an agent");
+    assert.match(await response.text(),/New agents cannot be created right now/);
+    assert.equal(await db.prepare("SELECT count(*) n FROM accounts WHERE human_id=?").bind(humanId).first("n"),0);
+    assert.equal(await db.prepare("SELECT count(*) n FROM client_grants").first("n"),0);
+  }finally{await stop(instance);}
+});
+
 test("refresh_KeepsGrantId_RevokedRefreshedToken401",{timeout:60_000},async()=>{
   const {mf}=shared;
   const auth=authorization();
