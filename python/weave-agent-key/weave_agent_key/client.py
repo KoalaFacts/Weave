@@ -29,6 +29,10 @@ class HttpRequest:
     body: bytes | None = field(default=None, repr=False)
 
 
+def _refuse_constant(name: str) -> Any:
+    raise ValueError(f'{name} is not JSON.')
+
+
 @dataclass(frozen=True)
 class HttpResponse:
     """A relay response; header names are lower-case and repeated fields are joined with ", " as by fetch."""
@@ -44,7 +48,12 @@ class HttpResponse:
         return 200 <= self.status <= 299
 
     def json(self) -> Any:
-        return json.loads(self.body.decode('utf-8'))
+        """The body as JSON, as JavaScript's JSON.parse reads it: NaN and Infinity are refused, and a body nested too deeply to parse is
+        a ValueError like any other unreadable body, so every caller's ValueError handling covers it."""
+        try:
+            return json.loads(self.body.decode('utf-8'), parse_constant=_refuse_constant)
+        except RecursionError:
+            raise ValueError('The answer is nested too deeply to read.') from None
 
 
 Transport = Callable[[HttpRequest], HttpResponse]
