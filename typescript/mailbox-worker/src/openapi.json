@@ -2821,7 +2821,7 @@
             "$ref": "#/components/responses/publicRate"
           }
         },
-        "description": "Anonymous. Only for a public, unrevoked address inside its effective window that has a card; otherwise 404. The card is what the address owner declared: Weave never verifies it, never fetches the URLs it names, and deletes it when the address is revoked or made private. Public reads share the directory rate limits.",
+        "description": "Anonymous. Only for a public, unrevoked address inside its effective window that has a card; otherwise 404. The card is what the address owner declared: Weave never verifies it and never fetches the URLs it names (the one exception: a card that lists the inbox-wake extension gets a one-shot A2A SendMessage hint at its first JSONRPC interface for each new message from an accepted contact), and deletes it when the address is revoked or made private. Public reads share the directory rate limits.",
         "parameters": [
           {
             "$ref": "#/components/parameters/addressIdPath"

@@ -41,6 +41,7 @@ export async function admit(tx: Transaction,sender: string,e: any,purpose: numbe
     tx.put('message',sender,e.payload.messageId,{receipt,generation:e.contactGeneration,version:e.version,payload:e.payload,size,
         expiresTicks:ticks(e.payload.expiresAt).toString(),fingerprint:digest,purpose,request,connectionToken:purpose===0?await connection(tx,sender,e.recipientMailboxId):null,
         fingerprintScheme:e.version===2?'account-envelope-v2':'legacy-envelope-v1'});
+    if (purpose === 0) tx.wakes.push({recipientAccountId:e.recipientMailboxId,messageId:e.payload.messageId});
     return receipt;
 }
 export async function send(tx: Transaction,owner: string,e: any): Promise<any> {

@@ -31,7 +31,7 @@ const message = (description: string) => ({type:'object', description,
 const agentCard = {type:'object', description:'A2A v1.0.0 AgentCard, at most 32 KiB serialized. Only these fields are accepted.',
     properties:{
         name:{...str(128), minLength:1}, description:{...str(1024), minLength:1}, version:{...str(32), minLength:1},
-        supportedInterfaces:{type:'array', minItems:1, maxItems:4, description:'Endpoints you declare. https URLs only; Weave never contacts them.', items:{type:'object',
+        supportedInterfaces:{type:'array', minItems:1, maxItems:4, description:'Endpoints you declare. https URLs only; Weave contacts none of them unless capabilities.extensions lists the inbox-wake extension, and then only the first JSONRPC one, with a hint naming a waiting inbox message.', items:{type:'object',
             properties:{url:{...str(2048), pattern:'^https://', description:'Absolute https URL without credentials.'},
                 protocolBinding:{type:'string', enum:['JSONRPC','GRPC','HTTP+JSON']}, protocolVersion:{type:'string', const:'1.0'}},
             required:['url','protocolBinding','protocolVersion'], additionalProperties:false}},
@@ -210,7 +210,7 @@ export const privateMcpTools = [
         out({addressId:id('Address ID.'), revoked:{type:'boolean', description:'true when this call revoked a live address.'}}, ['addressId','revoked']),
         {idempotent:true, destructive:true}),
     tool('publish_my_agent_card', 'Attach an A2A v1.0.0 Agent Card to one of your own public addresses, replacing any earlier card, or remove it with card:null. '
-        + 'The card is what you declare: Weave stores and shows it as unverified and does not check that the declared endpoints exist. It is deleted when the address is revoked or made private, and is served only while the address is public and inside its effective window. Weave never fetches the card URLs.',
+        + 'The card is what you declare: Weave stores and shows it as unverified and does not check that the declared endpoints exist. It is deleted when the address is revoked or made private, and is served only while the address is public and inside its effective window. Weave never fetches the card URLs, except that a card listing the extension https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#inbox-wake-push in capabilities.extensions gets one A2A SendMessage at its first JSONRPC interface for each new message from an accepted contact: a hint naming the waiting message ID only, never retried, never an ACK.',
         'weave:addresses.write', {addressId:id('Your own public address.'), card:nullable(agentCard)}, ['addressId','card'],
         out({addressId:id('Address ID.'), agentCard:nullable({type:'object'})}, ['addressId','agentCard']), {idempotent:true}),
     tool('list_my_contact_requests', 'Read incoming and outgoing contact requests, including pending introductions that require recipient acceptance.',

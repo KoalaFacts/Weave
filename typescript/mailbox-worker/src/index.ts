@@ -1,4 +1,5 @@
 import { a2aSendMessage } from './a2a-endpoint.ts';
+import { pushWakes } from './a2a-push.ts';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { createOwnedAgent, humanHasAgent, listHumanAgents, signInHuman, type CreateAgentResult, type SignInResult, type HumanSignIn, type AgentPage } from './humans.ts';
 import { demo, connect } from './demo';
@@ -29,7 +30,7 @@ import { recordGrant, recordOwnerGrant, revokeGrant, type RecordGrantInput, type
 import { putCard } from './cards';
 import { decide, requestContact, setBlocked } from './contacts';
 import { deleteContact, ownContacts } from './contact-links';
-import { atomic, type Env } from './database';
+import { atomic, committedWakes, type Env, type Wake } from './database';
 import { accountNotices } from './notices.ts';
 import { ack, send } from './messages';
 import { read } from './reads';
@@ -68,6 +69,14 @@ export default {
         await sweepWebhooks(env);
     },
     async fetch(request: Request, env: Env, context: Context): Promise<Response> {
+        // New inbox messages committed while answering are announced to their recipients' A2A endpoints afterwards (R3-1).
+        const wakes: Wake[] = [];
+        const response = await committedWakes.run(wakes, () => handle(request, env, context));
+        if (wakes.length) context?.waitUntil(pushWakes(scopedEnv(env), wakes, new URL(request.url).origin));
+        return response;
+    }
+};
+async function handle(request: Request, env: Env, context: Context): Promise<Response> {
         env = {...env,db:budgetDatabase(env.db)};
         try {
             const url = new URL(request.url), method = request.method;
@@ -211,5 +220,4 @@ export default {
                 fail(404,'unavailable');
             }));
         } catch (error) { return problem(error); }
-    }
-};
+}

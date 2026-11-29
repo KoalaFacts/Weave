@@ -112,7 +112,7 @@ export async function ownedAddresses(tx: Transaction,owner: string,url: URL): Pr
     const rows=await tx.store.rows(accountAddresses,`account_id=? ${includeRevoked?'':'AND revoked_at IS NULL'} AND address_id>?`,[owner,after?.slice(prefix.length) ?? ''],`ORDER BY address_id LIMIT ${n+1}`);
     return {items:rows.slice(0,n).map(r=>view(addressSnapshot(r))),nextCursor:rows.length>n ? prefix+rows[n-1].address_id : null};
 }
-const publicFilter=`is_public=1 AND revoked_at IS NULL
+export const publicFilter=`is_public=1 AND revoked_at IS NULL
         AND (effective_from IS NULL OR effective_from<=CAST(? AS INTEGER))
         AND (effective_to IS NULL OR effective_to>CAST(? AS INTEGER))
         AND (expires_at IS NULL OR expires_at>CAST(? AS INTEGER))`;
