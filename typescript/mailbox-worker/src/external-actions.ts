@@ -243,6 +243,36 @@ export async function listWaitingExternalActions(env: Env, caller: ActionCaller,
     }, clock);
 }
 
+/**
+ * GET /v1/external-actions?idempotencyKey=<key>: the action this agent proposed with that key, in its current state, as a
+ * list of at most one. Read-only: unlike repeating the proposal, it never creates a plan, so a caller whose propose answer
+ * was lost can look before deciding to propose again. A key this agent never used, or another agent's key, lists nothing.
+ */
+export async function findExternalActionByKey(env: Env, caller: ActionCaller, key: string, clock: () => bigint = nowUtc): Promise<{actions: ExternalActionView[]}> {
+    return atomic(env.db, async tx => {
+        await caller.check(tx);
+        const used = await tx.db.prepare('SELECT action_id FROM external_action_keys WHERE account_id=? AND idempotency_key=?')
+            .bind(caller.accountId, key).first<{action_id: string}>();
+        if (used === null) return {actions: []};
+        const row = await readRow(tx, used.action_id);
+        // A key row always names this agent's own action; anything else is damaged storage, as a repeated proposal answers.
+        if (!row || row.account_id !== caller.accountId) fail(503, 'storage');
+        return {actions: [view(env, row, tx.store.now, await readPublication(tx, row.action_id))]};
+    }, clock);
+}
+
+/**
+ * The `idempotencyKey` query parameter of `GET /v1/external-actions`: one proposal key, the same characters as the
+ * Idempotency-Key header. It selects the action proposed with that key, so it is refused together with `waiting` or `before`.
+ */
+export function keyParameter(params: URLSearchParams): string | null {
+    const values = params.getAll('idempotencyKey');
+    if (values.length === 0) return null;
+    if (values.length > 1) invalidField('idempotencyKey', 'must be given once');
+    if (params.has('waiting') || params.has('before')) invalidField('idempotencyKey', 'not with waiting or before');
+    return proposalKey(values[0], 'idempotencyKey');
+}
+
 /** The `waiting` query parameter of `GET /v1/external-actions`: absent or `true` lists waiting plans, `false` the rest. */
 export function waitingParameter(params: URLSearchParams): boolean {
     const values = params.getAll('waiting');
