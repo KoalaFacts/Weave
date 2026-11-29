@@ -1,6 +1,8 @@
+import base64
 import json
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 
 import support  # noqa: F401
@@ -54,6 +56,26 @@ class A2aTests(unittest.TestCase):
         self.assertEqual(self.sent(), {'jsonrpc': '2.0', 'id': 1, 'method': 'SendMessage', 'params': {'message': {
             'messageId': 'retry-1', 'role': 'ROLE_USER', 'parts': [{'text': 'hello'}], 'contextId': 'ctx'}}})
         self.assertEqual(self.seen[0].headers['Authorization'], 'DPoP ' + TOKEN.token)
+
+    def test_send_a2a_message_any_call_sends_json_and_a_dpop_proof_bound_to_the_url(self):
+        send_a2a_message(ORIGIN, self.key, TOKEN, ADDRESS_ID, 'hello', 'retry-1', None,
+                         self.relay(answer(reply({'status': 'queued', 'receipt': {'messageId': 'r1'}}))))
+        headers = self.seen[0].headers
+        self.assertEqual(headers['Content-Type'], 'application/json')
+        proof = headers['DPoP'].split('.')
+        self.assertEqual(len(proof), 3)
+        claims = json.loads(base64.urlsafe_b64decode(proof[1] + '=' * (-len(proof[1]) % 4)))
+        self.assertEqual((claims['htm'], claims['htu']), ('POST', f'{ORIGIN}/a2a/{ADDRESS_ID}'))
+        self.assertIn('ath', claims)
+
+    def test_send_a2a_message_no_message_id_new_uuid_each_call(self):
+        options = self.relay(lambda: answer(reply({'status': 'queued', 'receipt': {'messageId': 'r1'}})))
+        first = send_a2a_message(ORIGIN, self.key, TOKEN, ADDRESS_ID, 'hello', options=options)
+        second = send_a2a_message(ORIGIN, self.key, TOKEN, ADDRESS_ID, 'hello', options=options)
+        self.assertNotEqual(first.message_id, second.message_id)
+        self.assertEqual(str(uuid.UUID(first.message_id)), first.message_id)
+        self.assertEqual(self.sent(0)['params']['message']['messageId'], first.message_id)
+        self.assertEqual(self.sent(1)['params']['message']['messageId'], second.message_id)
 
     def test_propose_a2a_action_pending_posts_governed_action_message_and_returns_action_and_retry_key(self):
         result = propose_a2a_action(ORIGIN, self.key, TOKEN, 'linkedin-main', 'publish_text', 'Episode 12', 'p-1', 'ctx-7',
