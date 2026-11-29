@@ -1,3 +1,5 @@
+// The bundled database module imports node:async_hooks (the wake-push commit hook), so the sandbox gets Node's require.
+import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
@@ -92,7 +94,7 @@ test('elapsed time stops before another batch and an interrupted round resumes i
     try{
         const old=Date.now()-9*DAY;for(let i=0;i<70;i++)await seed(h,'owner-a','owner-b',payload('time budget',old+i),'acknowledged',new Date(old+3600000).toISOString());
         const built=await build({entryPoints:['src/cleanup.ts'],bundle:true,write:false,format:'cjs',platform:'node'}),module={exports:{}};let elapsed=0;
-        runInNewContext(built.outputFiles[0].text,{module,exports:module.exports,crypto:globalThis.crypto,performance:{now:()=>elapsed},TextEncoder});
+        runInNewContext(built.outputFiles[0].text,{module,exports:module.exports,require:createRequire(import.meta.url),crypto:globalThis.crypto,performance:{now:()=>elapsed},TextEncoder});
         const db={prepare:sql=>h.db.prepare(sql),batch:async statements=>{const result=await h.db.batch(Array.from(statements));elapsed=2500;return result;}};
         const result=await module.exports.sweep({db},true,{maximum:100000,milliseconds:2000});assert.equal(result.messages,64);assert.equal(result.batches,1);assert.equal(await h.db.prepare("SELECT count(*) n FROM mailbox_records").first('n'),6);
         await h.db.prepare("DELETE FROM maintenance_state WHERE name='sweep'").run();await scheduled(h);assert.equal(await h.db.prepare("SELECT count(*) n FROM mailbox_records").first('n'),0);

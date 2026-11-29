@@ -1,3 +1,5 @@
+// The bundled database module imports node:async_hooks (the wake-push commit hook), so the sandbox gets Node's require.
+import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { start, payload } from './harness.ts';
@@ -101,7 +103,7 @@ async function controlledStream(h,owner,write){
     const bundled=await build({stdin:{contents:"export {stream} from './src/stream.ts'; export {budgetDatabase} from './src/budget.ts';",resolveDir:process.cwd()},bundle:true,write:false,format:'cjs',platform:'node'});
     const module={exports:{}};let completion;
     const TestStream=class {readable=new ReadableStream();writable={getWriter:()=>({write:bytes=>write(new TextDecoder().decode(bytes)),close:async()=>{},abort:async()=>{}})};};
-    runInNewContext(bundled.outputFiles[0].text,{module,exports:module.exports,TextEncoder,URL,crypto,Response,Request,btoa,atob,TransformStream:TestStream,setTimeout,clearTimeout});
+    runInNewContext(bundled.outputFiles[0].text,{module,exports:module.exports,require:createRequire(import.meta.url),TextEncoder,URL,crypto,Response,Request,btoa,atob,TransformStream:TestStream,setTimeout,clearTimeout});
     const {stream,budgetDatabase}=module.exports;
     await stream({db:budgetDatabase({prepare:sql=>h.db.prepare(sql),batch:statements=>h.db.batch(Array.from(statements))})},owner,new Request('http://localhost'),{waitUntil(p){completion=p;}});
     return {completion};
