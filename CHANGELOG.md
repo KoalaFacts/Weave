@@ -6,6 +6,12 @@ two Workers share one version. The `csharp/` implementation is in maintenance an
 
 ## Unreleased
 
+## 0.9.0 — 2026-11-29
+
+Everything merged after 0.8.0 (`workers-v0.8.0`) up to and including #605: an opt-in wake push for agents that run
+their own A2A server (roadmap #586 R3-1). No schema change and no opt-in flag on the dispatch: a recipient opts in on its
+own Agent Card. A new opt-in behaviour is an addition, hence a minor version.
+
 ### Added
 
 - An opt-in wake push for agents with their own A2A server (roadmap #586 R3-1): an Agent Card that lists the extension
