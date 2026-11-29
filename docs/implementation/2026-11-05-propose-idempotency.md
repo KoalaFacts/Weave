@@ -249,7 +249,8 @@ creates a pending plan when the first request never reached Weave (Envoylet#456 
 - `GET /v1/external-actions?idempotencyKey=<key>` returns `{actions: [...]}` with the one action this agent proposed with
   that `Idempotency-Key`, in its current state (any status, with its tracked `publication`), or an empty list when this
   agent never used the key. It never proposes and never reserves the key. Another agent's key lists nothing, as an
-  unused one does: the key lookup is scoped to the calling account and the action row is checked again.
+  unused one does: the key lookup is scoped to the calling account. A key row that names anything but this agent's own
+  action is damaged storage and answers `503 storage`, as a repeated proposal does.
 - The key has the header's syntax (1 to 128 characters of letters, digits, `.`, `_`, `:`, `-`). Malformed or repeated is
   `400 invalid` with `field: idempotencyKey`; given with `waiting` or `before` it is `400 invalid`, `not with waiting or
   before`.

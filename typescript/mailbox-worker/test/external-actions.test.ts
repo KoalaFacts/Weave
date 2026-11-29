@@ -1548,6 +1548,7 @@ test('findExternalActionByKey_MalformedRepeatedOrCombined_InvalidField', () => s
         ['idempotencyKey=k1&idempotencyKey=k1', 'must be given once'],
         ['idempotencyKey=k1&waiting=true', 'not with waiting or before'],
         ['idempotencyKey=k1&waiting=false', 'not with waiting or before'],
+        ['idempotencyKey=k1&before=' + own, 'not with waiting or before'],
         [`idempotencyKey=k1&waiting=false&before=${own}`, 'not with waiting or before']];
     for (const [query, reason] of cases) {
         const response = await h.request('/v1/external-actions?' + query, agent);

@@ -253,8 +253,10 @@ export async function findExternalActionByKey(env: Env, caller: ActionCaller, ke
         await caller.check(tx);
         const used = await tx.db.prepare('SELECT action_id FROM external_action_keys WHERE account_id=? AND idempotency_key=?')
             .bind(caller.accountId, key).first<{action_id: string}>();
-        const row = used === null ? null : await readRow(tx, used.action_id);
-        if (!row || row.account_id !== caller.accountId) return {actions: []};
+        if (used === null) return {actions: []};
+        const row = await readRow(tx, used.action_id);
+        // A key row always names this agent's own action; anything else is damaged storage, as a repeated proposal answers.
+        if (!row || row.account_id !== caller.accountId) fail(503, 'storage');
         return {actions: [view(env, row, tx.store.now, await readPublication(tx, row.action_id))]};
     }, clock);
 }
