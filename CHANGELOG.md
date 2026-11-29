@@ -11,11 +11,8 @@ two Workers share one version. The `csharp/` implementation is in maintenance an
 - Governed actions over A2A (roadmap #586 R4-1): `POST /a2a/actions` takes a JSON-RPC `SendMessage` whose Message declares
   the extension `https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#governed-actions` and proposes an external action or reads one of the caller's own. Same rules
   and answer as `/v1/external-actions`, including `approvalUrl`; approval stays on Weave's page. No schema change.
-<<<<<<< HEAD
 - Execute over A2A (roadmap #586 R4-2): `{weave: {type: "external-action.execute", actionId}}` at `/a2a/actions` is exactly
   `POST /v1/external-actions/{id}/execute`: an approved plan is sent once, a retry returns the recorded outcome. No schema change.
-=======
->>>>>>> origin/main
 
 ## 0.9.0 — 2026-11-29
 
