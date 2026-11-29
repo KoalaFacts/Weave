@@ -22,9 +22,13 @@ python -m weave_agent_key init agent.jwk                               # {"kid":
 python -m weave_agent_key register <origin> agent.jwk --name "My agent" # {"accountId": ..., "kid": ...}
 python -m weave_agent_key token <origin> agent.jwk <accountId>          # {"expiresAt": ...}
 python -m weave_agent_key whoami <origin> agent.jwk <accountId>         # the agent's registered keys
+python -m weave_agent_key a2a-send <origin> agent.jwk <accountId> <addressId> "Hello" [--message-id <id>]       # {"status", "messageId", "receipt"}
+python -m weave_agent_key a2a-propose <origin> agent.jwk <accountId> <credentialRef> <operation> <content> [--message-id <id>]  # {"messageId", "action"}
+python -m weave_agent_key a2a-action <origin> agent.jwk <accountId> <actionId>   # {"action"}
+python -m weave_agent_key a2a-execute <origin> agent.jwk <accountId> <actionId>  # {"action"}; safe to repeat
 ```
 
-`<origin>` is the relay origin (`https://…`, or `http://` on loopback only). `token` prints the access token only when `--print-token` is given. Exit code 2 is a usage error and 1 a refused or failed operation.
+`<origin>` is the relay origin (`https://…`, or `http://` on loopback only). `token` prints the access token only when `--print-token` is given. The `a2a-*` commands are the library calls below, with the same output as the TypeScript helper's commands: `a2a-propose` prints the pending plan and its `approvalUrl`, where only the owner approves; `--message-id` (the retry key) applies only to `a2a-send` and `a2a-propose`. Exit code 2 is a usage error and 1 a refused or failed operation.
 
 ## Library
 
@@ -50,7 +54,7 @@ executed = execute_a2a_action(origin, key, proposed.token, proposed.action['acti
 - A refused call raises `WeaveHttpError` with `status` and `code` (the relay's `error` or problem `code`, kept only when it is at most 64 characters of `A-Z a-z 0-9 . _ -` and space, otherwise `unexpected-error-code`); the response body is not retained. A success body that is not the expected JSON is `unexpected-response`.
 - `send_a2a_message` sends one A2A v1.0 `SendMessage` (JSON-RPC) to `POST /a2a/<address_id>`, a public address, and returns Weave's delivery `status` (`queued`, `acknowledged`, `delivery-stopped` or `contact-requested`), the `message_id` it sent and the `receipt`; none of these means the recipient read or acted on it. `message_id` is the retry key (default: a new UUID): repeating it returns the same receipt and sends nothing new.
 - `propose_a2a_action`, `get_a2a_action` and `execute_a2a_action` are governed actions over A2A (`POST /a2a/actions`, extension `#governed-actions`): the same operations as `POST /v1/external-actions`, `GET /v1/external-actions/<id>` and `POST /v1/external-actions/<id>/execute`, returning the same action view. A proposal is `pending` with an `approvalUrl` where only the owner approves the exact plan; nothing is sent until then. Its `message_id` is the idempotency key. `execute_a2a_action` sends an approved, unexpired plan exactly once; on a pending plan it sends nothing, and a repeat returns the recorded outcome (an `unknown` one is never sent again). An answer about another action than the one asked for is `unexpected-response`.
-- A JSON-RPC refusal raises `A2aRpcError` with `rpc_code`, Weave's problem `code` and `reason` (for example `conflict` and `unowned-agent`, under the same safe-token rule) and `retry_after`. The answer's text and the relay's error text are never returned. The command line has no A2A commands yet.
+- A JSON-RPC refusal raises `A2aRpcError` with `rpc_code`, Weave's problem `code` and `reason` (for example `conflict` and `unowned-agent`, under the same safe-token rule) and `retry_after`. The answer's text and the relay's error text are never returned.
 - `load_key` opens the file non-blocking and reads only a regular file, so a FIFO, a device or a symlink to one is refused at once.
 - `HttpRequest` keeps its headers and body out of `repr`, because they carry the access token and DPoP proof.
 
