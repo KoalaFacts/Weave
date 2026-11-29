@@ -273,6 +273,9 @@ with a binding), each fails a test.
 JWS, output and errors; `test_binding.py` and `test_cli.py` cover the request and signature, a token renewal (whose expiry
 `connect` prints), refusal of a malformed human before any request, safe-code-only errors and option scope; dropping the human,
 agent, human-match or request-ID check (or loosening it to a prefix match), the `kid` header, the `iat` window, the `--owner`
-format or scope check, `--name` on `connect`, the renewed token, or printing the token, each fails a test.
+format or scope check, `--name` on `connect`, the renewed token, or printing the token, each fails a test. `agent-start.md`'s
+helper sentence then names `connect` (it never binds; for a saved key the printed `accountId` is compared as in a reconnect, and setup still needs the three
+results) and says both helpers
+have the A2A commands; `agent-key-guide.test.ts` pins both, and the 0.11.0 sentence fails it.
 Limits: no permanent Worker-backed test; nothing is published.
 
