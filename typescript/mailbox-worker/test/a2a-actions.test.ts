@@ -95,13 +95,32 @@ test('a2aGovernedAction_MalformedMessages_InvalidParamsAndNothingProposed', asyn
             [message(proposal, {parts: [{data: {weave: proposal}}, {data: {weave: proposal}}]}), 'params.message.parts'],
             [message({type: 'external-action.execute', actionId: randomUUID()}), 'params.message.parts[0].data.weave.type'],
             [message({type: 'external-action.get', actionId: 'nope'}), 'params.message.parts[0].data.weave.actionId'],
-            [message({...proposal, approved: true}), 'credentialRef'],
+            [message({...proposal, approved: true}), ''],
         ];
         for (const [msg, field] of cases) {
             const answer = await rpc(h, agent, msg);
             assert.equal(answer.body.error?.code, -32602, field + ' ' + JSON.stringify(answer.body));
-            if (field !== 'credentialRef') assert.equal(answer.body.error.data.field, field);
+            // An unknown proposal field is the HTTP API's bare 400 invalid, which names no field.
+            if (field === '') assert.deepEqual(answer.body.error.data, {status: 400, code: 'invalid'});
+            else assert.equal(answer.body.error.data.field, field);
         }
         assert.equal((await h.ok('/v1/external-actions?waiting=true', agent)).actions.length, 0);
+    });
+});
+
+test('a2aGovernedAction_SameKeyAsHttpIdempotencyKey_SameActionOrConflict', async () => {
+    await scenario(async h => {
+        const {agent} = await ownedAgent(h);
+        const key = 'shared-key-1';
+        const {type: _, ...input} = proposal;
+        const response = await h.fetchAs(agent, 'http://localhost/v1/external-actions', {method: 'POST',
+            headers: {'Content-Type': 'application/json', 'Idempotency-Key': key}, body: JSON.stringify(input)});
+        assert.equal(response.status, 200);
+        const http = await response.json() as {actionId: string};
+        const same = await rpc(h, agent, message(proposal, {messageId: key}));
+        assert.equal(same.body.result.message.parts[1].data.weave.action.actionId, http.actionId, 'one key space with the HTTP API');
+        const other = await rpc(h, agent, message({...proposal, content: 'Another post.'}, {messageId: key}));
+        assert.equal(other.body.error.data.code, 'conflict');
+        assert.equal((await h.ok('/v1/external-actions?waiting=true', agent)).actions.length, 1);
     });
 });
