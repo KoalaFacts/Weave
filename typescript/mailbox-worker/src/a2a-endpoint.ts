@@ -79,10 +79,11 @@ async function connectedOrNone(tx: Transaction, senderId: string, recipient: str
         throw error;
     }
 }
-type Envelope = {id: Id; params: Record<string, unknown>};
+type Envelope = {id: Id; params: Record<string, unknown>; stream: boolean};
 /** Reads one JSON-RPC 2.0 `SendMessage` request (A2A v1.0): version, media type, size and shape. Returns the answer to send
- * instead when the request is refused; params are checked to be a SendMessageRequest with no tenant. */
-export async function readSendMessage(request: Request): Promise<Envelope | Response> {
+ * instead when the request is refused; params are checked to be a SendMessageRequest with no tenant. With `streaming`,
+ * `SendStreamingMessage` (the same SendMessageRequest) is accepted too and `stream` says which method was called. */
+export async function readSendMessage(request: Request, streaming = false): Promise<Envelope | Response> {
     let id: Id = null;
     try {
         const version = request.headers.get('A2A-Version') ?? new URL(request.url).searchParams.get('A2A-Version');
@@ -102,7 +103,9 @@ export async function readSendMessage(request: Request): Promise<Envelope | Resp
         if (parsed.jsonrpc !== '2.0' || !Object.hasOwn(parsed, 'id') || (id === null && parsed.id !== null) || typeof parsed.method !== 'string'
             || Object.keys(parsed).some(key => !['jsonrpc', 'id', 'method', 'params'].includes(key)))
             return failure(id, -32600, 'Invalid Request', {reason: 'jsonrpc "2.0", an id and a method are required; notifications are not supported'});
-        if (parsed.method !== 'SendMessage') return failure(id, -32601, 'Method not found', {reason: 'only SendMessage is supported'});
+        const stream = streaming && parsed.method === 'SendStreamingMessage';
+        if (parsed.method !== 'SendMessage' && !stream) return failure(id, -32601, 'Method not found',
+            {reason: streaming ? 'only SendMessage and SendStreamingMessage are supported' : 'only SendMessage is supported'});
         const params = parsed.params;
         if (!record(params)) throw invalidParams('params', 'must be a SendMessageRequest object');
         const extra = Object.keys(params).find(key => !['message', 'configuration', 'metadata', 'tenant'].includes(key));
@@ -110,7 +113,7 @@ export async function readSendMessage(request: Request): Promise<Envelope | Resp
         if (params.tenant !== undefined && params.tenant !== '') throw invalidParams('params.tenant', 'is not supported');
         // Weave keeps no tasks: there is nothing to push, stream or return history for, so a configuration has no effect.
         if (params.configuration !== undefined && !record(params.configuration)) throw invalidParams('params.configuration', 'must be an object');
-        return {id, params};
+        return {id, params, stream};
     } catch (error) { return rpcFailure(id, error); }
 }
 /** The JSON-RPC error for a refusal: A2A's codes for malformed params, -32000 with Weave's problem code for its own outcomes. */
@@ -124,11 +127,19 @@ export function rpcFailure(id: Id, error: unknown): Response {
     }
     throw error;
 }
-/** Handles one JSON-RPC request to `/a2a/{addressId}` from the authenticated agent `senderId`. */
+/** The answer to `SendStreamingMessage` (roadmap #586 R5-1): a server-sent event stream with exactly one event, the same
+ * JSON-RPC response that `SendMessage` returns, and then the end of the stream. Weave keeps no task, so there is nothing
+ * further to stream: the event describes delivery only, never the recipient's processing. */
+function streamed(id: Id, result: Record<string, unknown>): Response {
+    return new Response('data: ' + stringify({jsonrpc: '2.0', id, result}) + '\n\n', {headers: {'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-store', 'Pragma': 'no-cache', 'A2A-Version': A2A_VERSION}});
+}
+/** Handles one JSON-RPC request to `/a2a/{addressId}` from the authenticated agent `senderId`. A refusal is always a plain
+ * JSON-RPC answer, also for `SendStreamingMessage`, since no stream has started. */
 export async function a2aSendMessage(env: Env, request: Request, addressId: string, senderId: string): Promise<Response> {
-    const envelope = await readSendMessage(request);
+    const envelope = await readSendMessage(request, true);
     if (envelope instanceof Response) return envelope;
-    const {id, params} = envelope;
+    const {id, params, stream} = envelope;
     try {
         const {input, clientMessageId} = messageInput(params.message);
         const message = checkMessage(input, 'params.message');
@@ -158,6 +169,6 @@ export async function a2aSendMessage(env: Env, request: Request, addressId: stri
         const {status, text} = outcome(receipt);
         const reply = {messageId: uuidV7(BigInt(Date.now())), ...(message.contextId === undefined ? {} : {contextId: message.contextId}), role: 'ROLE_AGENT',
             parts: [{text}, {data: {weave: {status, receipt}}, mediaType: 'application/json'}]};
-        return answer(id, {result: {message: reply}});
+        return stream ? streamed(id, {message: reply}) : answer(id, {result: {message: reply}});
     } catch (error) { return rpcFailure(id, error); }
 }

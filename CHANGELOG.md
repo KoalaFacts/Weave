@@ -6,6 +6,12 @@ two Workers share one version. The `csharp/` implementation is in maintenance an
 
 ## Unreleased
 
+### Added
+
+- Streaming to a public address (roadmap #586 R5-1): `/a2a/{addressId}` also takes A2A `SendStreamingMessage`, which sends
+  exactly like `SendMessage` and answers with a `text/event-stream` of one event (the same JSON-RPC answer) and then ends.
+  The event describes delivery only. `/a2a/actions` still takes `SendMessage` only. No schema change.
+
 ## 0.10.0 — 2026-11-29
 
 Everything merged after 0.9.0 up to and including #609: governed actions over A2A (roadmap #586 R4). 0.9.0 was
