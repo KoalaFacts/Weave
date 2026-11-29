@@ -674,6 +674,40 @@ Use **Connect Microsoft Teams** in the owner account page. An existing single-te
 
 The adapter takes one Markdown text post of up to 4,000 characters. It exchanges the client secret for a short-lived Bot Connector bearer token, then submits one activity to the approved conversation and records the returned activity ID. A clearly refused message is recorded as failed. A lost or ambiguous activity response stays unknown without redispatch. The [Mailbox Worker tests](../../typescript/mailbox-worker/test/teams.test.ts) and [signed owner page test](../../typescript/auth-worker/test/workerd-owner-page.test.ts) use a Teams REST substitute. Live acceptance requires a dedicated Teams bot and conversation. This adapter supports text posts in existing commercial conversations. Its listed `content` description (since 2026-11-22) says `"media": []` and "Text is required." instead of offering "up to 0" files, and a proposal refuses blank text with `text is required` and any media with `media is not supported here; send text only`; `test/publishing.test.ts` pins this for every adapter whose media `max` is 0.
 
+## Resend inbox replies (2026-11-29, roadmap #586 R2)
+
+Email becomes a governed action, starting with the one outward email Envoylet sends: a reply to an inbound email. The
+shape was agreed with Envoylet on #365 (`email-reply-shape`, 2026-11-28/29). It is not a publishing adapter (the
+content is not a post), so `src/resend-provider.ts` is its own `ExternalProvider` with a connect form; the owner page
+and `connectAccount` now take any form-connected provider (`connectables` in `src/external-providers.ts`), publishing
+adapters first.
+
+- **Connect:** provider `resend`, an API key (sealed, never returned) and the inbox ID it may reply from. Weave checks
+  both with `GET /inboxes/{id}`; the credential is `resend:<inboxId>`, shown as the inbox address.
+- **Propose:** `operation: "reply_email"`, `content` = JSON `{text, email: {threadId, emailId, to}}`: text at most 16,000
+  characters, not blank, no NUL; Resend thread and email IDs; `to` exactly one address (lower-cased). No other keys, so
+  no CC, BCC or attachments. Content limits are now per provider: `reply_email` takes up to 98,000 characters of
+  content (every character of the text as a six-character `\uXXXX` escape plus the email it answers), every other
+  operation still 8,000 (`maxContent` on `ExternalProvider`; OpenAPI and the MCP schema publish 98,000 as the
+  ceiling, and content over it is refused with `must be at most 8000 characters (98000 for reply_email)`).
+- **Execute:** after `dispatching` is committed, Weave re-reads the original email; unless it is inbound with exactly one
+  reply-to address (or, with none listed, its sender) equal to `to`, the action fails with nothing sent (an address is
+  bare, `Name <address>` with no `,;@:"` in the name, or `"quoted name" <address>` with any characters quoted, e.g.
+  `"Doe, John" <john@example.com>`; Envoylet request `reply-display-name-comma`)
+  (`resend-reply-not-supported`, `resend-recipient-mismatch`, `resend-email-not-found`, `resend-email-unreadable`,
+  `resend-refused-<status>`, `resend-unavailable`). Then one `POST …/reply` with `{text, cc: [], bcc: []}` and the action
+  ID as `Idempotency-Key` (hex-encoded if it ever falls outside Resend's `[A-Za-z0-9_-]{1,256}`). A 2xx with an email ID
+  completes (receipt = that ID); other 4xx except 408 and 409 fail; 408, 409 (the same key still executing at Resend),
+  5xx, a timeout, a network error or an unreadable 2xx leave the action `unknown`, never sent again.
+- **Verification:** `test/resend-provider.test.ts` (12 unit tests against a fake Resend) and `test/resend.test.ts` (5
+  workerd tests: connect seals the key and lists `reply_email`; per-operation limits; approve → execute re-reads, then
+  replies once with the action key; a changed original fails with nothing sent; refusals fail and uncertain answers stay
+  `unknown`, never re-sent). Mutation checks are listed on the PR.
+- **Limits:** replies only (no new outbound email), one recipient, plain text. Envoylet's own checks before proposing
+  (a verified managed domain, the draft the owner sees) stay in Envoylet. Unverified against the live service: that
+  Resend's `/reply` sends to the original's single reply-to address (or its sender when none is listed), which is
+  what the execute-time check compares with the approved `to`; only fakes exercised it.
+
 ## Reusing Hermes messaging adapters
 
 Use the [existing `PublishingAdapter` contract](../../typescript/mailbox-worker/src/publishing.ts) for each outgoing channel. Its connector verifies the signed-in owner's credential and a stable target. Its rules describe the payload that can be approved, and its publish function returns a confirmed receipt or a definite refusal. An uncertain outcome is recorded by Weave and never replayed. Preserve each imported module's revision, source path and license alongside the port.

@@ -218,5 +218,5 @@ export function publishingProvider(adapter: PublishingAdapter): ExternalProvider
 
 /** The connect form an owner page offers for one adapter. */
 export type OwnerConnector = {provider: string; label: string; fields: ConnectField[]; help: string | null};
-export const ownerConnector = (adapter: PublishingAdapter): OwnerConnector =>
+export const ownerConnector = (adapter: {name: string; connector: Connector}): OwnerConnector =>
     ({provider: adapter.name, label: adapter.connector.label, fields: adapter.connector.fields.map(field => ({...field})), help: adapter.connector.help ?? null});

@@ -8,7 +8,7 @@ import { maxLiveOwnerGrants, revokeGrantIn, stopAppDecisionsIn } from './client-
 import { maxLiveWebhooks, type WebhookView } from './app-webhooks.ts';
 import { confirmExternalAction, pendingActionsShownToOwner, pendingForOwner, recentActionsShownToOwner, recentForOwner, rejectExternalAction, settleExternalAction, settlementUrlMaxLength, type OwnerExternalAction, type OwnerRecentAction, type SettlementFinding } from './external-actions.ts';
 import { ownedCredentials, revokeExternalCredential, type OwnerCredential } from './external-credentials.ts';
-import { publishingAdapter, publishingAdapters } from './external-providers.ts';
+import { connectable, connectables } from './external-providers.ts';
 import { ownerConnector, type OwnerConnector } from './publishing.ts';
 import { issueRecoveryCode } from './recovery-codes.ts';
 import { apiTime, nowUtc } from './time.ts';
@@ -161,7 +161,7 @@ export async function ownerOverview(env: Env, humanId: string, after: string | n
                 webhooks: webhooks.filter(w => w.grant_id === row.grant_id).map(w => ({webhookId: w.webhook_id, url: w.url, createdAt: apiTime(w.created_at)!})),
                 appDecides: row.decides === 1})),
             revokedOwnerGrantIds: revokedOwnerGrants.map(row => row.grant_id),
-            connectors: publishingAdapters.filter(adapter => publishingAdapter(env, adapter.name)).map(ownerConnector),
+            connectors: connectables.filter(entry => connectable(env, entry.name)).map(ownerConnector),
             agents: owned.map(agent => ({agentId: agent.account_id, displayName: agent.display_name,
                 keys: keys.filter(key => key.account_id === agent.account_id).map(ownerKey),
                 keyRequests: requests.filter(row => row.account_id === agent.account_id).map(row => ({requestId: row.request_id, kid: row.kid, label: row.label,

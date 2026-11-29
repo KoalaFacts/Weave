@@ -12,7 +12,8 @@ import { slack } from './slack-provider.ts';
 import { teams } from './teams-provider.ts';
 import { x } from './x-provider.ts';
 import { linkedin } from './linkedin-provider.ts';
-import { publishingProvider, type PublishingAdapter } from './publishing.ts';
+import { resend } from './resend-provider.ts';
+import { publishingProvider, type Connector, type PublishingAdapter } from './publishing.ts';
 import { visibleExcerpt } from './visible-text.ts';
 
 /** `secret` is the opened credential secret, null for a provider that needs none. It never leaves the provider. */
@@ -38,6 +39,8 @@ export type ExternalProvider = {
     /** Changes whenever approval-relevant dispatch semantics change; approvals bound to another revision are refused. */
     contractRevision: string;
     operations: readonly string[];
+    /** The longest content its operations take, in UTF-16 units; absent: `maxContentLength`. */
+    maxContent?: number;
     /** What `content` must be for this credential's account, for the agent composing a plan. */
     describeContent(targetAccount: string): string;
     /** The post text limits `checkContent` enforces for one account, as data for apps; absent when the content is not a post. */
@@ -87,6 +90,7 @@ export function provider(env: Env, name: string): ExternalProvider | null {
     if (name === youtubeUpload.name && youtubeUpload.available(env)) return youtubeUpload;
     const adapter = publishingAdapter(env, name);
     if (adapter) return publishingProvider(adapter);
+    if (name === resend.name && env.EXTERNAL_CREDENTIAL_KEY) return resend;
     return null;
 }
 
@@ -95,4 +99,12 @@ export const publishingAdapters: readonly PublishingAdapter[] = [postiz, bluesky
 /** The adapter for a provider name, when this deployment can seal its secrets. */
 export function publishingAdapter(env: Env, name: string): PublishingAdapter | null {
     return env.EXTERNAL_CREDENTIAL_KEY ? publishingAdapters.find(adapter => adapter.name === name) ?? null : null;
+}
+
+/** A provider an owner connects with a form on Weave's page: every publishing adapter, then the other form-connected providers. */
+export type Connectable = {name: string; connector: Connector};
+export const connectables: readonly Connectable[] = [...publishingAdapters, resend];
+/** The connect form for a provider name, when this deployment can seal its secrets. */
+export function connectable(env: Env, name: string): Connectable | null {
+    return env.EXTERNAL_CREDENTIAL_KEY ? connectables.find(entry => entry.name === name) ?? null : null;
 }
