@@ -45,8 +45,8 @@ const keyOnlyPaths = new Set(['/v1/accounts', '/v1/token', '/v1/key-requests']);
 const encoder = new TextEncoder();
 const requestTimeoutMilliseconds = 30_000;
 // A relay-supplied code goes into error text: bounded, and without control or markup characters.
-const safeCode = /^[A-Za-z0-9._ -]{1,64}$/;
-const unsafeCode = 'unexpected-error-code';
+export const safeCode = /^[A-Za-z0-9._ -]{1,64}$/;
+export const unsafeCode = 'unexpected-error-code';
 
 function defaultSleep(milliseconds: number, signal?: AbortSignal): Promise<void> {
     return new Promise<void>((resolve, reject) => {
@@ -84,7 +84,8 @@ export async function dpopProof(key: AgentKey, method: string, url: URL, accessT
     return signJws(key, {typ: 'dpop+jwt', jwk: key.publicJwk}, payload);
 }
 
-async function errorCode(response: Response): Promise<string | null> {
+/** The relay's OAuth `error` or problem `code` from an error body, or null; an unsafe value becomes `unexpected-error-code`. */
+export async function errorCode(response: Response): Promise<string | null> {
     let body: unknown;
     try { body = await response.json(); } catch { return null; }
     if (typeof body !== 'object' || body === null) return null;

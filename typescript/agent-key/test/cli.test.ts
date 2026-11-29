@@ -16,6 +16,7 @@ const limitedAccount = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const garbledAccount = '9b2e1c4d-3f5a-4e6b-8c7d-1a2b3c4d5e6f';
 const garbledToken = 'G'.repeat(43);
 const garbledBody = '<html>xyzSECRETbodytext</html>';
+const addressId = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 
 type Run = {code: number; stdout: string; stderr: string};
 function run(...args: string[]): Promise<Run> {
@@ -50,6 +51,13 @@ async function fakeRelay(): Promise<{server: Server; origin: string}> {
         if (request.url === '/v1/token' && request.method === 'POST') return reply(200, {access_token: issuedToken, token_type: 'DPoP', expires_in: 900});
         if (request.url === '/v1/keys' && request.method === 'GET' && request.headers.authorization === 'DPoP ' + issuedToken)
             return reply(200, {items: [{kid: 'k', label: null, createdAt: '2026-11-01T00:00:00Z', lastUsedAt: null, coolingUntil: null}]});
+        if (request.url === '/a2a/' + addressId && request.method === 'POST' && request.headers.authorization === 'DPoP ' + issuedToken) {
+            const {params} = JSON.parse(body) as {params: {message: {messageId: string; parts: {text: string}[]}}};
+            if (params.message.parts[0]?.text === 'refuse me')
+                return reply(200, {jsonrpc: '2.0', id: 1, error: {code: -32000, message: 'Weave refused the message', data: {code: 'conflict'}}});
+            return reply(200, {jsonrpc: '2.0', id: 1, result: {message: {role: 'ROLE_AGENT', parts: [{text: 'Queued'},
+                {data: {weave: {status: 'queued', receipt: {messageId: params.message.messageId, state: 'pending'}}}}]}}});
+        }
         reply(401, {status: 401, code: 'unauthenticated'});
     });
     server.listen(0, '127.0.0.1');
@@ -128,6 +136,26 @@ test('cli_Whoami_NonJsonKeyList_UnexpectedResponseWithoutEchoingBody', async () 
         assert.equal(garbled.code, 1);
         assert.equal(garbled.stdout, '');
         assert.equal(garbled.stderr, 'weave-agent-key: Key list answered HTTP 200 unexpected-response\n');
+    } finally {
+        relay.server.close();
+        await rm(dir, {recursive: true, force: true});
+    }
+});
+
+test('cli_A2aSend_PrintsStatusAndReceipt_RefusalExitsOne_OptionOnlyForA2aSend', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'weave-agent-key-cli-'));
+    const relay = await fakeRelay();
+    try {
+        const keyfile = join(dir, 'agent.jwk');
+        assert.equal((await run('init', keyfile)).code, 0);
+        const sent = await run('a2a-send', relay.origin, keyfile, accountId, addressId, 'hello', '--message-id', 'retry-1');
+        assert.equal(sent.code, 0, sent.stderr);
+        assert.deepEqual(JSON.parse(sent.stdout), {status: 'queued', messageId: 'retry-1', receipt: {messageId: 'retry-1', state: 'pending'}});
+        const refused = await run('a2a-send', relay.origin, keyfile, accountId, addressId, 'refuse me');
+        assert.equal(refused.code, 1);
+        assert.equal(refused.stderr, 'weave-agent-key: A2A SendMessage answered JSON-RPC error -32000 conflict\n');
+        assert.equal((await run('token', relay.origin, keyfile, accountId, '--message-id', 'x')).code, 2);
+        assert.equal((await run('a2a-send', relay.origin, keyfile, accountId, addressId)).code, 2);
     } finally {
         relay.server.close();
         await rm(dir, {recursive: true, force: true});

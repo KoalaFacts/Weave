@@ -37,3 +37,10 @@ Status: open
 - A1 · PR #609 · 2026-11-29 · claude-opus-5-5
   Change: advance-weave Setup says to diff the merge result against the pre-merge head and restore it in a new commit when `main` equals the stacked base. Why: on #609 the merge of the squashed #608 (merge base `fc81a48`) re-added 74 R4-1 lines in 9 files with only one reported conflict; it was pushed and had to be restored (`bb3a905`). Predict: no PR in the next 5 days carries duplicated hunks from a stacked-branch merge.
   Observed: pending (check 2026-12-04)
+
+## RC-6 Releases slip a run because the run waits for the release commit's hosted CI before dispatching
+Status: open
+- A1 · PR #614 · 2026-11-29 · claude-opus-5-5
+  Change: advance-weave Authority says to dispatch `deploy-demo.yml` right after the release PR merges, since its `verify` job already waits (up to 25 minutes) for hosted CI on that commit and refuses on failure. Why: on 2026-11-29 the 0.10.0 release prep merged but the run ended before CI on its commit finished, so the deploy moved to the next run; this run dispatched 0.11.0 immediately after merging #612. Predict: the next 3 releases each deploy in the same run that merges their release PR (check 2026-12-03).
+  Observed: pending (check 2026-12-03)
+
