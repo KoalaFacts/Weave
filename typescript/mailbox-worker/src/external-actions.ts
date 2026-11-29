@@ -169,7 +169,8 @@ export async function proposeExternalAction(env: Env, caller: ActionCaller, inpu
     const {credentialRef, operation, content} = input as Record<string, unknown>;
     if (typeof credentialRef !== 'string' || !credentialRefPattern.test(credentialRef)) invalidField('credentialRef', 'must be 1 to 64 characters of letters, digits, ".", "_", ":" or "-"');
     if (typeof operation !== 'string') invalidField('operation', 'must be a supported operation');
-    if (typeof content !== 'string' || content.trim() === '' || content.length > maxAnyContentLength) invalidField('content', `must be non-blank text of at most ${maxContentLength} characters`);
+    if (typeof content !== 'string' || content.trim() === '') invalidField('content', `must be non-blank text of at most ${maxContentLength} characters`);
+    if (content.length > maxAnyContentLength) invalidField('content', `must be at most ${maxContentLength} characters (${maxAnyContentLength} for reply_email)`);
     const requestHash = key === null ? null : await hash(JSON.stringify(['weave-external-proposal-v1', credentialRef, operation, content]));
     return atomic(env.db, async tx => {
         const at = tx.store.now;

@@ -686,9 +686,10 @@ adapters first.
   both with `GET /inboxes/{id}`; the credential is `resend:<inboxId>`, shown as the inbox address.
 - **Propose:** `operation: "reply_email"`, `content` = JSON `{text, email: {threadId, emailId, to}}`: text at most 16,000
   characters, not blank, no NUL; Resend thread and email IDs; `to` exactly one address (lower-cased). No other keys, so
-  no CC, BCC or attachments. Content limits are now per provider: `reply_email` takes up to 34,000 characters of
-  content (every character of the text escaped plus the email it answers), every other operation still 8,000
-  (`maxContent` on `ExternalProvider`; OpenAPI and the MCP schema publish 34,000 as the ceiling).
+  no CC, BCC or attachments. Content limits are now per provider: `reply_email` takes up to 98,000 characters of
+  content (every character of the text as a six-character `\uXXXX` escape plus the email it answers), every other
+  operation still 8,000 (`maxContent` on `ExternalProvider`; OpenAPI and the MCP schema publish 98,000 as the
+  ceiling, and content over it is refused with `must be at most 8000 characters (98000 for reply_email)`).
 - **Execute:** after `dispatching` is committed, Weave re-reads the original email; unless it is inbound with exactly one
   reply-to address (or, with none listed, its sender) equal to `to`, the action fails with nothing sent
   (`resend-reply-not-supported`, `resend-recipient-mismatch`, `resend-email-not-found`, `resend-email-unreadable`,
@@ -701,7 +702,9 @@ adapters first.
   replies once with the action key; a changed original fails with nothing sent; refusals fail and uncertain answers stay
   `unknown`, never re-sent). Mutation checks are listed on the PR.
 - **Limits:** replies only (no new outbound email), one recipient, plain text. Envoylet's own checks before proposing
-  (a verified managed domain, the draft the owner sees) stay in Envoylet.
+  (a verified managed domain, the draft the owner sees) stay in Envoylet. Unverified against the live service: that
+  Resend's `/reply` sends to the original's single reply-to address (or its sender when none is listed), which is
+  what the execute-time check compares with the approved `to`; only fakes exercised it.
 
 ## Reusing Hermes messaging adapters
 

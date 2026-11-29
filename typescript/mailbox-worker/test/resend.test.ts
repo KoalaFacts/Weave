@@ -76,14 +76,18 @@ test('connectResend_InboxAndKey_SealsKeyAndOffersReplyEmail', () => scenario(asy
     assert.ok(overview.connectors.some(connector => connector.provider === 'resend' && connector.fields.map(field => field.name).join() === 'apiKey,inboxId'));
 }));
 
-test('proposeReplyEmail_LimitsPerOperation_LongReplyAdmittedOthersRefused', () => scenario(async ({h, fake, env}) => {
+test('proposeReplyEmail_Limits_LongOrEscapedReplyAdmittedOverLimitsRefused', () => scenario(async ({h, fake, env}) => {
     const {agent} = await connected(h, env, fake);
     // A 16000-character reply is longer than the 8000 other operations take.
     assert.equal((await propose(h, agent, content({text: 'x'.repeat(16000)}))).status, 200);
+    // Every character written as a \\uXXXX escape, as some JSON encoders do for non-ASCII text, still fits.
+    const escaped = content({text: '\u4f60'.repeat(16000)}).replace(/\u4f60/g, '\\u4f60');
+    assert.ok(escaped.length > 96000);
+    assert.equal((await propose(h, agent, escaped)).status, 200);
     for (const [body, reason] of [[content({text: 'x'.repeat(16001)}), 'text must be at most 16000 characters'],
         [content({text: '  '}), 'text is required'], [content({email: {threadId, emailId, to: 'a@b.co, c@d.co'}}), 'email.to must be exactly one email address'],
         [content({cc: ['x@y.co']}), 'must be JSON {text, email: {threadId, emailId, to}}; no other keys are taken'],
-        ['x'.repeat(34001), 'must be non-blank text of at most 8000 characters']] as const) {
+        ['x'.repeat(98001), 'must be at most 8000 characters (98000 for reply_email)']] as const) {
         const response = await propose(h, agent, body);
         assert.equal(response.status, 400, reason);
         assert.equal((await response.json() as {reason: string}).reason, reason);

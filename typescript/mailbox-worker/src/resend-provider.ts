@@ -11,10 +11,10 @@ import type { Connector } from './publishing.ts';
 
 const api = 'https://api.resend.com';
 const timeoutMs = 10_000, maxJsonBytes = 256 * 1024;
-/** Envoylet's reply limit: 12,000 characters of reply and 4,000 of quoted original. */
+/** A reply's text limit, room for a reply and the quoted original. */
 export const maxReplyText = 16_000;
-/** The plan's content: the reply as JSON, room for every character of the text escaped plus the email it answers. */
-export const maxReplyContent = 2 * maxReplyText + 2000;
+/** The plan's content: the reply as JSON, room for every character of the text written as a six-character `\\uXXXX` escape plus the email it answers. */
+export const maxReplyContent = 6 * maxReplyText + 2000;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const apiKeyPattern = /^[A-Za-z0-9_-]{8,256}$/;
 const idempotencyPattern = /^[A-Za-z0-9_-]{1,256}$/;
