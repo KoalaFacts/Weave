@@ -11,6 +11,19 @@ two Workers share one version. The `csharp/` implementation is in maintenance an
 - `GET /v1/external-actions?idempotencyKey=<key>` lists the action this agent proposed with that `Idempotency-Key`, in its
   current state, or nothing; unlike repeating the proposal it never creates a plan. No schema change.
 
+## 0.11.1 — 2026-11-29
+
+Everything merged after 0.11.0 (`workers-v0.11.0`) up to and including #624. The Workers' only change is the served
+agent guide, `/agent-start.md`; no endpoint, MCP tool, schema or opt-in flag changes, hence a patch version.
+
+### Changed
+
+- `/agent-start.md` names the key helpers' `connect` command (register, check that a token is issued and, with
+  `--owner`, send the binding request in one command; it never binds and never prints the token) and the A2A commands
+  both helpers now have: `a2a-send` to a public address and `a2a-propose`, `a2a-action` and `a2a-execute` for governed
+  actions over `/a2a/actions` (#614, #615, #624). The helpers themselves (`typescript/agent-key`,
+  `python/weave-agent-key`) live in the repository and are not versioned here (#614–#616, #618, #619, #621–#623).
+
 ## 0.11.0 — 2026-11-29
 
 Everything merged after 0.10.0 up to and including #611: streaming to a public address (roadmap #586 R5-1). 0.10.0 was
