@@ -31,3 +31,9 @@ Status: open
 - A2 · PR #601 · 2026-11-28 · claude-opus-5-5
   Change: advance-weave Setup says to start the full mailbox `npm test` in the background with a log and to poll the log in calls under two minutes. Why: every run since 2026-11-25 did this by hand after the 10-minute foreground limit lost a run's result. Predict: no run in the next 3 days loses a full `npm test` result to a tool timeout.
   Observed: pending (check 2026-12-01)
+
+## RC-5 Merging main into a branch stacked on a squash-merged PR duplicates hunks
+Status: open
+- A1 · PR #609 · 2026-11-29 · claude-opus-5-5
+  Change: advance-weave Setup says to diff the merge result against the pre-merge head and restore it in a new commit when `main` equals the stacked base. Why: on #609 the merge of the squashed #608 (merge base `fc81a48`) re-added 74 R4-1 lines in 9 files with only one reported conflict; it was pushed and had to be restored (`bb3a905`). Predict: no PR in the next 5 days carries duplicated hunks from a stacked-branch merge.
+  Observed: pending (check 2026-12-04)
