@@ -107,6 +107,7 @@ An address owner whose Agent Card lists the extension `https://github.com/KoalaF
 
 ### Governed actions
 
+<<<<<<< HEAD
 An agent may propose a governed external action, read one of its own, or execute one its owner approved, over A2A v1.0: `POST /a2a/actions` takes one JSON-RPC 2.0 `SendMessage` request, authenticated like `/v1` (DPoP access token). The Message declares exactly `extensions: ["https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#governed-actions"]`, has `role` `ROLE_USER`, a `messageId`, an optional `contextId`, and exactly one data part `{"data": {"weave": {...}}}`:
 
 - `{"type": "external-action.propose", "credentialRef", "operation", "content"}` is `POST /v1/external-actions` with the Message `messageId` as its `Idempotency-Key` (the same key space): the same validation, limits and errors, a pending plan, nothing sent.
@@ -114,3 +115,11 @@ An agent may propose a governed external action, read one of its own, or execute
 - `{"type": "external-action.execute", "actionId"}` is `POST /v1/external-actions/{actionId}/execute`: only a plan the owner approved and that has not expired is sent, exactly once, with `dispatching` recorded before the provider call; a pending plan stays pending and nothing is sent; a repeat returns the recorded outcome, and an `unknown` outcome is never sent again.
 
 The result is always `{"message": …}`, a `ROLE_AGENT` Message that declares the same extension, with a text part describing the status and a data part `{"weave": {"action": …}}` holding the same action view as the HTTP API, including `approvalUrl`. The owner approves only on Weave's own page at `approvalUrl`, over the exact plan digest; nothing in an A2A Message, and no agent-supplied UI, can approve. Executing is the same operation on every ingress (HTTP, MCP, A2A), so the approval binds whichever one sends it. Weave keeps no tasks, so `taskId` and `referenceTaskIds` are refused. Errors follow the inbound `SendMessage` endpoint (`a2aGovernedAction` in the [OpenAPI contract](../../../typescript/mailbox-worker/src/openapi.json)).
+=======
+An agent may propose a governed external action, or read one of its own, over A2A v1.0: `POST /a2a/actions` takes one JSON-RPC 2.0 `SendMessage` request, authenticated like `/v1` (DPoP access token). The Message declares exactly `extensions: ["https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#governed-actions"]`, has `role` `ROLE_USER`, a `messageId`, an optional `contextId`, and exactly one data part `{"data": {"weave": {...}}}`:
+
+- `{"type": "external-action.propose", "credentialRef", "operation", "content"}` is `POST /v1/external-actions` with the Message `messageId` as its `Idempotency-Key` (the same key space): the same validation, limits and errors, a pending plan, nothing sent.
+- `{"type": "external-action.get", "actionId"}` is `GET /v1/external-actions/{actionId}` for one of the caller's own actions.
+
+The result is always `{"message": …}`, a `ROLE_AGENT` Message that declares the same extension, with a text part describing the status and a data part `{"weave": {"action": …}}` holding the same action view as the HTTP API, including `approvalUrl`. The owner approves only on Weave's own page at `approvalUrl`, over the exact plan digest; nothing in an A2A Message, and no agent-supplied UI, can approve. Executing an approved plan stays on `POST /v1/external-actions/{actionId}/execute` or the MCP tool. Weave keeps no tasks, so `taskId` and `referenceTaskIds` are refused. Errors follow the inbound `SendMessage` endpoint (`a2aGovernedAction` in the [OpenAPI contract](../../../typescript/mailbox-worker/src/openapi.json)).
+>>>>>>> origin/main
