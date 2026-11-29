@@ -80,7 +80,8 @@ class BindingTests(unittest.TestCase):
             request_binding(ORIGIN, self.key, TOKEN, HUMAN, self.relay(refused))
         self.assertEqual((str(raised.exception), raised.exception.code), ('Binding request answered HTTP 409 conflict', 'conflict'))
         for view in ({**VIEW, 'agentId': REQUEST_ID}, {**VIEW, 'human': 'github:1'}, {**VIEW, 'requestId': 'x/../y'},
-                     {**VIEW, 'requestId': REQUEST_ID.upper()}, {k: v for k, v in VIEW.items() if k != 'status'},
+                     {**VIEW, 'requestId': REQUEST_ID.upper()},
+                     {**VIEW, 'requestId': REQUEST_ID + 'x'}, {**VIEW, 'requestId': REQUEST_ID + '\n'}, {k: v for k, v in VIEW.items() if k != 'status'},
                      {**VIEW, 'createdAt': 1}, {**VIEW, 'expiresAt': None}, [VIEW]):
             with self.subTest(view):
                 with self.assertRaises(WeaveHttpError) as raised:

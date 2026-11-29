@@ -37,6 +37,7 @@ def body_claims(body):
 class Relay(BaseHTTPRequestHandler):
     """A minimal stand-in for the relay: enough shape for the CLI, no verification (the vectors test verifies with the mailbox code)."""
     renew = False
+    display_names = []
 
     def log_message(self, *args):
         pass
@@ -58,6 +59,7 @@ class Relay(BaseHTTPRequestHandler):
             header = json.loads(base64.urlsafe_b64decode(self.headers['DPoP'].split('.')[0] + '=='))
             jwk = header['jwk']
             canonical = json.dumps({'crv': jwk['crv'], 'kty': jwk['kty'], 'x': jwk['x']}, separators=(',', ':')).encode()
+            Relay.display_names.append(json.loads(body).get('displayName'))
             kid = base64.urlsafe_b64encode(hashlib.sha256(canonical).digest()).rstrip(b'=').decode()
             return self.reply(200, {'accountId': ACCOUNT_ID, 'displayName': None, 'description': None, 'kid': kid})
         if self.path == '/v1/token' and parse_qs(body).get('client_id') == [LIMITED_ACCOUNT]:
@@ -176,8 +178,10 @@ class CliTests(unittest.TestCase):
 
     def test_cli_connect_registers_checks_token_and_asks_the_owner_owner_option_only_for_connect(self):
         kid = json.loads(run('init', self.keyfile)[1])['kid']
+        Relay.display_names.clear()
         code, stdout, stderr = run('connect', self.origin, self.keyfile, '--name', 'helper test')
         self.assertEqual(code, 0, stderr)
+        self.assertEqual(Relay.display_names, ['helper test'])
         printed = json.loads(stdout)
         self.assertRegex(printed['expiresAt'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$')
         self.assertEqual(printed, {'accountId': ACCOUNT_ID, 'kid': kid, 'expiresAt': printed['expiresAt'], 'binding': None})

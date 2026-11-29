@@ -272,7 +272,7 @@ with a binding), each fails a test.
 3/3 gives the Python helper the same: `request_binding` (`weave_agent_key/binding.py`) and the CLI's `connect`, with the same
 JWS, output and errors; `test_binding.py` and `test_cli.py` cover the request and signature, a token renewal (whose expiry
 `connect` prints), refusal of a malformed human before any request, safe-code-only errors and option scope; dropping the human,
-agent, human-match or request-ID check, the `kid` header, the `iat` window, the `--owner` format or scope check, the renewed
-token, or printing the token, each fails a test.
+agent, human-match or request-ID check (or loosening it to a prefix match), the `kid` header, the `iat` window, the `--owner`
+format or scope check, `--name` on `connect`, the renewed token, or printing the token, each fails a test.
 Limits: no permanent Worker-backed test; nothing is published.
 

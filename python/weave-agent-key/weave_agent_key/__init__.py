@@ -6,7 +6,8 @@ from .client import (AccessToken, HelperOptions, HttpRequest, HttpResponse, Keye
                      access_token, dpop_proof, fetch_with_key, register, service_origin)
 from .key import AgentKey, CreatedKey, KeyFileError, create_key, load_key
 
-__all__ = ['BindingRequest', 'BindingRequestResult', 'request_binding', 'A2aActionResult', 'A2aRpcError', 'A2aSendResult', 'GOVERNED_ACTIONS_EXTENSION', 'execute_a2a_action', 'get_a2a_action',
-           'propose_a2a_action', 'send_a2a_message', 'AccessToken', 'AgentKey', 'CreatedKey', 'HelperOptions', 'HttpRequest', 'HttpResponse', 'KeyFileError', 'KeyedResponse',
+__all__ = ['A2aActionResult', 'A2aRpcError', 'A2aSendResult', 'GOVERNED_ACTIONS_EXTENSION', 'execute_a2a_action', 'get_a2a_action',
+           'propose_a2a_action', 'send_a2a_message', 'BindingRequest', 'BindingRequestResult', 'request_binding',
+           'AccessToken', 'AgentKey', 'CreatedKey', 'HelperOptions', 'HttpRequest', 'HttpResponse', 'KeyFileError', 'KeyedResponse',
            'RateLimitedError', 'Registration', 'WeaveHttpError', 'access_token', 'create_key', 'dpop_proof', 'fetch_with_key', 'load_key',
            'register', 'service_origin']
