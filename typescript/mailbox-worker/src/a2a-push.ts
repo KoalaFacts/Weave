@@ -7,13 +7,10 @@
  * recipient read its own authenticated inbox. It is a hint: it is sent once, never retried, its answer is ignored and it
  * never counts as the recipient's ACK. The message stays pending in the inbox until the recipient acknowledges it there.
  */
-import { AsyncLocalStorage } from 'node:async_hooks';
-import type { Env } from './database.ts';
+import type { Env, Wake } from './database.ts';
+import { publicFilter } from './addresses.ts';
+import { webhookUrl } from './app-webhooks.ts';
 
-export type Wake = {recipientAccountId: string; messageId: string};
-
-/** Request-scoped list of messages committed during one request; `atomic` adds a transaction's wakes only after its batch commits. */
-export const committedWakes = new AsyncLocalStorage<Wake[]>();
 /** The A2A extension a card lists in `capabilities.extensions` to opt in; a card without it is never contacted. */
 export const inboxWakeExtension = 'https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#inbox-wake-push';
 /** At most this many pushes per request, each with this timeout. */
@@ -21,18 +18,22 @@ export const maxWakesPerRequest = 4, wakeTimeoutMs = 5_000;
 
 /** The first JSON-RPC interface, not on this Worker's origin, of the recipient's cards (by address ID) that opt in with
  * `inboxWakeExtension`. */
-export async function wakeTarget(env: Env, recipientAccountId: string, origin: string): Promise<string | null> {
-    const rows = await env.db.prepare('SELECT card_json FROM address_agent_cards WHERE account_id=? ORDER BY address_id LIMIT 16')
-        .bind(recipientAccountId).all<{card_json: string}>();
+export async function wakeTarget(env: Env, recipientAccountId: string, origin: string, now: bigint = BigInt(Date.now()) * 10000n): Promise<string | null> {
+    // Only cards of addresses that are public and effective now, as the directory serves them.
+    const rows = await env.db.prepare(`SELECT c.card_json FROM address_agent_cards c JOIN account_addresses a ON a.address_id=c.address_id
+        WHERE c.account_id=? AND ${publicFilter} ORDER BY c.address_id LIMIT 16`).bind(recipientAccountId, now.toString(), now.toString(), now.toString())
+        .all<{card_json: string}>();
     for (const row of rows.results) {
-        const card = JSON.parse(row.card_json) as {supportedInterfaces?: {url: string; protocolBinding: string}[];
-            capabilities?: {extensions?: {uri: string}[]}};
-        if (!card.capabilities?.extensions?.some(extension => extension.uri === inboxWakeExtension)) continue;
-        for (const entry of card.supportedInterfaces ?? []) {
-            if (entry.protocolBinding !== 'JSONRPC') continue;
-            const url = new URL(entry.url);
-            if (url.protocol === 'https:' && url.origin !== origin) return url.href;
-        }
+        try {
+            const card = JSON.parse(row.card_json) as {supportedInterfaces?: {url: string; protocolBinding: string}[];
+                capabilities?: {extensions?: {uri: string}[]}};
+            if (!card.capabilities?.extensions?.some(extension => extension.uri === inboxWakeExtension)) continue;
+            for (const entry of card.supportedInterfaces ?? []) {
+                // The webhook rule: https to a DNS name, never an IP literal or localhost, and never this Worker itself.
+                const url = entry.protocolBinding === 'JSONRPC' ? webhookUrl(entry.url) : null;
+                if (url && new URL(url).origin !== origin) return url;
+            }
+        } catch { /* An unreadable card is skipped; the next one may still opt in. */ }
     }
     return null;
 }

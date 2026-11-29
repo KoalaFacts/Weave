@@ -3,7 +3,15 @@ import {test} from 'node:test';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {start,payload,type AgentCredential} from './harness.ts';
-import {inboxWakeExtension} from '../src/a2a-push.ts';
+import {build} from 'esbuild';
+
+const bundle=async(entry:string)=>{
+    const built=await build({entryPoints:[entry],bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent',external:['node:*']});
+    return await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].contents).toString('base64'));
+};
+const push=await bundle('src/a2a-push.ts') as typeof import('../src/a2a-push.ts');
+const database=await bundle('src/database.ts') as typeof import('../src/database.ts');
+const {inboxWakeExtension}=push;
 
 type Harness=Awaited<ReturnType<typeof start>>;
 type Participant=AgentCredential&{cardId:string};
@@ -72,7 +80,12 @@ test('a2aPush_DeclaredJsonRpcInterface_OneWakeNamingTheInboxItemOnly',async()=>w
 }));
 
 test('a2aPush_NoCardNoOptInOrNoJsonRpc_NothingPushed',async()=>withReceiver(async(h,pushed)=>{
-    const first=await pair(h),second=await pair(h),third=await pair(h),fourth=await pair(h);
+    const first=await pair(h),second=await pair(h),third=await pair(h),fourth=await pair(h),fifth=await pair(h);
+    // A card row that outlives its public address (made private here behind the card code's back) is not used.
+    await declare(h,fifth.b,[{url:endpoint,protocolBinding:'JSONRPC'}]);
+    await h.db.prepare('UPDATE account_addresses SET is_public=0 WHERE address_id=?').bind(fifth.b.cardId).run();
+    await h.ok('/v1/messages',fifth.a,'POST',{version:2,recipientAccountId:fifth.b.accountId,contactGeneration:fifth.generation,
+        connectionToken:fifth.token,payload:payload('address no longer public')});
     await declare(h,second.b,[{url:'https://agent.example/grpc',protocolBinding:'GRPC'}]);
     await declare(h,fourth.b,[{url:endpoint,protocolBinding:'JSONRPC'}],false);
     assert.equal((await a2a(h,fourth.a,fourth.b.cardId,'card without the extension')).status,200);
@@ -97,7 +110,7 @@ test('a2aPush_EndpointFailsOrRedirects_SendStillQueuedAndNotRetried',async()=>{
             const queued=(await answer.json() as any).result.message.parts[1].data.weave.receipt.messageId;
             await until(pushed,1);
             await sleep(200);
-            assert.equal(pushed.length,1,'one attempt, no retry and no redirect followed');
+            assert.equal(pushed.length,1,'one attempt, no retry');
             assert.ok((await pending(h,b)).includes(queued));
         },respond);
 });
@@ -114,7 +127,7 @@ test('a2aPush_RefusedSend_NothingPushed',async()=>withReceiver(async(h,pushed)=>
 }));
 
 test('pushWakes_SendOptions_ManualRedirectBoundedTimeoutAndOnlyHttpsElsewhere',async()=>{
-    const {pushWakes,wakeTimeoutMs}=await import('../src/a2a-push.ts');
+    const {pushWakes,wakeTimeoutMs}=push;
     const card=(url:string)=>JSON.stringify({supportedInterfaces:[{url,protocolBinding:'JSONRPC',protocolVersion:'1.0'}],capabilities:{extensions:[{uri:inboxWakeExtension}]}});
     const env=(cards:string[])=>({db:{prepare:()=>({bind:()=>({all:async()=>({results:cards.map(card_json=>({card_json}))})})})}}) as any;
     const calls:{url:string;init:RequestInit}[]=[];
@@ -127,4 +140,49 @@ test('pushWakes_SendOptions_ManualRedirectBoundedTimeoutAndOnlyHttpsElsewhere',a
     calls.length=0;
     await pushWakes(env([card('http://agent.example/a2a')]),[{recipientAccountId:'r',messageId:'m'}],'https://weave.test',send);
     assert.equal(calls.length,0,'never plain http');
+    await pushWakes(env([card('https://127.0.0.1/a2a'),card('https://[::1]/a2a'),card('https://localhost/a2a'),'not json',
+        JSON.stringify({supportedInterfaces:[{url:'https://other.example/a2a',protocolBinding:'JSONRPC'}],capabilities:{}}),card('https://late.example/a2a')]),
+        [{recipientAccountId:'r',messageId:'m'}],'https://weave.test',send);
+    assert.deepEqual(calls.map(c=>c.url),['https://late.example/a2a'],'IP literals, localhost, unreadable and not-opted-in cards are skipped, not fatal');
 });
+
+test('atomic_WakesOnlyAfterTheBatchCommits_RetriedAttemptOnceFailedNone',async()=>{
+    const {atomic,committedWakes}=database;
+    let failBatch=1;
+    const statement:any={bind:()=>statement,first:async()=>'revision',all:async()=>({results:[]}),run:async()=>({})};
+    const db:any={prepare:()=>statement,batch:async()=>{if(failBatch-->0)throw new Error('D1_ERROR: txn_revision');return [];}};
+    const wakes:any[]=[];
+    let attempts=0;
+    await committedWakes.run(wakes,()=>atomic(db,async tx=>{
+        attempts++;
+        tx.wakes.push({recipientAccountId:'r',messageId:'m'+attempts});
+        tx.writes.push(statement);
+    }));
+    assert.equal(attempts,2);
+    assert.deepEqual(wakes,[{recipientAccountId:'r',messageId:'m2'}],'only the attempt that committed');
+    const none:any[]=[];
+    await assert.rejects(committedWakes.run(none,()=>atomic(db,async tx=>{tx.wakes.push({recipientAccountId:'r',messageId:'x'});throw new Error('refused');})));
+    failBatch=1;
+    await assert.rejects(committedWakes.run(none,()=>atomic({...db,batch:async()=>{throw new Error('D1_ERROR: storage');}},async tx=>{
+        tx.wakes.push({recipientAccountId:'r',messageId:'y'});tx.writes.push(statement);})));
+    assert.deepEqual(none,[],'a refused operation or a failed batch announces nothing');
+});
+
+test('a2aPush_ContactRequestAndDecisionReply_NothingPushed',async()=>withReceiver(async(h,pushed)=>{
+    const a=await h.participant(),b=await h.register();
+    const address=await h.address(b,{isPublic:true});
+    const bp={...b,cardId:address.addressId} as Participant;
+    await declare(h,bp,[{url:endpoint,protocolBinding:'JSONRPC'}]);
+    await declare(h,a as Participant,[{url:'https://requester.example/a2a',protocolBinding:'JSONRPC'}]);
+    await h.db.prepare('UPDATE account_addresses SET is_public=1 WHERE address_id=?').bind(a.cardId).run();
+    const intro=payload('introduction');
+    const state=await h.ok('/v1/contacts/requests',a,'POST',{requestVersion:2,requestId:intro.messageId,requesterAccountId:a.accountId,
+        requesterAddressId:a.cardId,recipientAccountId:b.accountId,recipientAddressId:bp.cardId,payload:intro});
+    await h.ok('/v1/contacts/requests/'+intro.messageId+'/decision',b,'POST',
+        {requesterAccountId:a.accountId,expectedGeneration:state.generation,status:'accepted',reply:payload('welcome')});
+    assert.equal((await a2a(h,a,bp.cardId,'control')).status,200);
+    await until(pushed,1);
+    await sleep(200);
+    assert.equal(pushed.length,1,'only the message is pushed, not the introduction or the reply');
+    assert.equal(pushed[0].url,endpoint);
+}));

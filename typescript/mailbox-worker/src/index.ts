@@ -1,5 +1,5 @@
 import { a2aSendMessage } from './a2a-endpoint.ts';
-import { committedWakes, pushWakes, type Wake } from './a2a-push.ts';
+import { pushWakes } from './a2a-push.ts';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { createOwnedAgent, humanHasAgent, listHumanAgents, signInHuman, type CreateAgentResult, type SignInResult, type HumanSignIn, type AgentPage } from './humans.ts';
 import { demo, connect } from './demo';
@@ -30,7 +30,7 @@ import { recordGrant, recordOwnerGrant, revokeGrant, type RecordGrantInput, type
 import { putCard } from './cards';
 import { decide, requestContact, setBlocked } from './contacts';
 import { deleteContact, ownContacts } from './contact-links';
-import { atomic, type Env } from './database';
+import { atomic, committedWakes, type Env, type Wake } from './database';
 import { accountNotices } from './notices.ts';
 import { ack, send } from './messages';
 import { read } from './reads';

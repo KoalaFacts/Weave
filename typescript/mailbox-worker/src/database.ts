@@ -3,7 +3,7 @@ import type { OAuthServiceBinding } from './remote-oauth.ts';
 import { RecordStore } from './record-store.ts';
 import { nowUtc } from './time.ts';
 import type { MediaBucket } from './external-media.ts';
-import { committedWakes, type Wake } from './a2a-push.ts';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 export interface Statement {
     bind(...values: (string | number | null | ArrayBuffer)[]): Statement;
@@ -32,6 +32,10 @@ export interface Env {
     // Public https origin of this Worker, used to mint signed media URLs that a provider fetches.
     EXTERNAL_MEDIA_ORIGIN?: string;
 }
+/** A newly admitted inbox message to announce to its recipient's A2A endpoint (`a2a-push.ts`). */
+export type Wake = {recipientAccountId: string; messageId: string};
+/** Request-scoped list of messages committed during one request; `atomic` adds a transaction's wakes only after its batch commits. */
+export const committedWakes = new AsyncLocalStorage<Wake[]>();
 export interface RecordRow { seq: string; kind: string; owner: string; id: string; data: string; }
 export class Transaction {
     writes: Statement[] = [];
