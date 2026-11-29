@@ -239,5 +239,14 @@ pending and sends nothing; after the owner approves on the owner page execute se
 nothing; `getA2aAction` equals `GET /v1/external-actions/{id}`; an unknown action is refused. `test/a2a-actions.test.ts`
 and `cli.test.ts` in the helper cover the request shape, input checks and refusals. Mutation checks: dropping the
 answered-action match, the extension, the action-ID shape check on the answer, the action-ID input check or the reason's
-safe-token filter each fails a helper test. Limits: the Python helper has no A2A client yet; nothing is published to npm.
+safe-token filter each fails a helper test. Limits: nothing is published to npm.
+
+R7-3 gives the Python helper (`python/weave-agent-key/weave_agent_key/a2a.py`) the same library calls:
+`send_a2a_message`, `propose_a2a_action`, `get_a2a_action` and `execute_a2a_action`, with the same request shapes, input
+checks before any request, answer checks (including a boolean JSON-RPC `id`, which Python would equate with 1) and
+`A2aRpcError` (`rpc_code`, `code`, `reason`, `retry_after`, safe tokens only). Verification: `tests/test_a2a.py` against a
+fake transport (request shape, refusals, malformed answers, no echo of relay text); the wire shapes are those the
+TypeScript helper is tested with against the built Worker. Mutation checks: the answered-action match, the extension, the
+boolean-`id` check, the reason's safe-token filter, the `approvalUrl` presence check and the address guard each fail a
+test. Limits: the Python CLI has no A2A commands yet (R7-4); no Python test runs against the Worker; nothing is published.
 
