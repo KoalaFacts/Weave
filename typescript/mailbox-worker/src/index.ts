@@ -1,4 +1,5 @@
 import { a2aSendMessage } from './a2a-endpoint.ts';
+import { a2aGovernedAction } from './a2a-actions.ts';
 import { pushWakes } from './a2a-push.ts';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { createOwnedAgent, humanHasAgent, listHumanAgents, signInHuman, type CreateAgentResult, type SignInResult, type HumanSignIn, type AgentPage } from './humans.ts';
@@ -137,6 +138,8 @@ async function handle(request: Request, env: Env, context: Context): Promise<Res
             if (method === 'GET' && ['/v1/contacts/cards','/v1/contacts/card'].includes(url.pathname)) return json(await atomic(env.db,tx => read(tx,url,account?.accountId ?? null)));
             if (!account) fail(401,'unauthenticated');
             // A2A v1.0 SendMessage (JSON-RPC) to a public address, from an accepted contact of its owner.
+            // A2A v1.0 extension for governed actions: propose an external action or read one of the caller's own.
+            if (url.pathname === '/a2a/actions') { if (method !== 'POST') fail(404,'unavailable'); return await a2aGovernedAction(env,request,account); }
             const a2aRoute = /^\/a2a\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(url.pathname);
             if (a2aRoute) { if (method !== 'POST') fail(404,'unavailable'); return await a2aSendMessage(env,request,a2aRoute[1],account.accountId); }
             if (url.pathname === '/v1/keys' || url.pathname.startsWith('/v1/keys/')) {

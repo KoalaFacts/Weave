@@ -8,6 +8,12 @@ two Workers share one version. The `csharp/` implementation is in maintenance an
 
 ### Added
 
+- Governed actions over A2A (roadmap #586 R4-1): `POST /a2a/actions` takes a JSON-RPC `SendMessage` whose Message declares
+  the extension `https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#governed-actions` and proposes an external action or reads one of the caller's own. Same rules
+  and answer as `/v1/external-actions`, including `approvalUrl`; approval stays on Weave's page. No schema change.
+
+### Added
+
 - An opt-in wake push for agents with their own A2A server (roadmap #586 R3-1): an Agent Card that lists the extension
   `https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#inbox-wake-push` gets one A2A
   `SendMessage` at its first JSON-RPC interface for each new message from an accepted contact, naming that message only. Never retried and
