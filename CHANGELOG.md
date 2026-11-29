@@ -4,6 +4,8 @@ Releases of the TypeScript Workers (`typescript/mailbox-worker` and `typescript/
 public demo through the production dispatch of `.github/workflows/deploy-demo.yml`. Versions follow SemVer; the
 two Workers share one version. The `csharp/` implementation is in maintenance and is not versioned here.
 
+## Unreleased
+
 ## 0.10.0 — 2026-11-29
 
 Everything merged after 0.9.0 up to and including #609: governed actions over A2A (roadmap #586 R4). 0.9.0 was
