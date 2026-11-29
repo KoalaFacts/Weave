@@ -7,6 +7,7 @@ import sys
 from typing import Any, Sequence
 
 from .a2a import A2aRpcError, execute_a2a_action, get_a2a_action, propose_a2a_action, send_a2a_message
+from .binding import GITHUB_HUMAN, request_binding
 from .client import WeaveHttpError, access_token, fetch_with_key, register
 from .key import KeyFileError, create_key, load_key
 
@@ -15,18 +16,21 @@ USAGE = '''Usage:
   python -m weave_agent_key register <origin> <keyfile> [--name <displayName>]
   python -m weave_agent_key token <origin> <keyfile> <accountId> [--print-token]
   python -m weave_agent_key whoami <origin> <keyfile> <accountId>
+  python -m weave_agent_key connect <origin> <keyfile> [--name <displayName>] [--owner github:<id>]
   python -m weave_agent_key a2a-send <origin> <keyfile> <accountId> <addressId> <text> [--message-id <id>]
   python -m weave_agent_key a2a-propose <origin> <keyfile> <accountId> <credentialRef> <operation> <content> [--message-id <id>]
   python -m weave_agent_key a2a-action <origin> <keyfile> <accountId> <actionId>
   python -m weave_agent_key a2a-execute <origin> <keyfile> <accountId> <actionId>
 
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
+"connect" registers (or finds) the agent, checks that a token is issued and, with --owner, asks that human to own it; the human
+confirms only on Weave's account page after comparing the printed kid.
 "a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.
 "a2a-propose" prints the pending plan and its approvalUrl: only the owner approves there, and nothing is sent until
 "a2a-execute" runs on an approved plan. Repeating "a2a-execute" is safe: it returns the recorded outcome.'''
 
-_ARITY = {'init': 1, 'register': 2, 'token': 3, 'whoami': 3, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4}
-_VALUE_OPTIONS = ('--name', '--message-id')
+_ARITY = {'init': 1, 'register': 2, 'connect': 2, 'token': 3, 'whoami': 3, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4}
+_VALUE_OPTIONS = ('--name', '--message-id', '--owner')
 
 
 class UsageError(Exception):
@@ -70,11 +74,11 @@ def _parse(argv: Sequence[str]) -> tuple[list[str], dict[str, str], bool]:
 
 def _run(argv: Sequence[str]) -> None:
     positionals, values, print_token = _parse(argv)
-    name, message_id = values.get('--name'), values.get('--message-id')
+    name, message_id, owner = values.get('--name'), values.get('--message-id'), values.get('--owner')
     if not positionals or _ARITY.get(positionals[0]) != len(positionals) - 1:
         raise UsageError('Unknown command or wrong number of arguments.')
     command, args = positionals[0], positionals[1:]
-    if (name is not None and command != 'register' or print_token and command != 'token'
+    if (name is not None and command not in ('register', 'connect') or owner is not None and command != 'connect' or print_token and command != 'token'
             or message_id is not None and command not in ('a2a-send', 'a2a-propose')):
         raise UsageError(f'An option does not apply to "{command}".')
     if command == 'init':
@@ -83,6 +87,17 @@ def _run(argv: Sequence[str]) -> None:
     key = load_key(keyfile)
     if command == 'register':
         return _print({'accountId': register(origin, key, name).account_id, 'kid': key.kid})
+    if command == 'connect':
+        # Checked before any request, so a typo never registers an agent first.
+        if owner is not None and not GITHUB_HUMAN.fullmatch(owner):
+            raise UsageError('--owner must be github:<numeric GitHub user ID>.')
+        account_id = register(origin, key, name).account_id
+        current = access_token(origin, key, account_id)
+        binding = None
+        if owner is not None:
+            asked = request_binding(origin, key, current, owner)
+            binding, current = asked.request.view(), asked.token
+        return _print({'accountId': account_id, 'kid': key.kid, 'expiresAt': current.expires_at, 'binding': binding})
     account_id = args[2]
     token = access_token(origin, key, account_id)
     if command == 'token':

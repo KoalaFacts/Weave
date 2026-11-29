@@ -269,5 +269,10 @@ binding (a malformed `--owner` is a usage error before any request), and print `
 token; `cli.test.ts` covers output, refusal line and
 option scope, and dropping the `--owner` scope or format check, the binding call or the arity, or printing the token (also only
 with a binding), each fails a test.
-Limits: no permanent Worker-backed test; the Python side follows.
+3/3 gives the Python helper the same: `request_binding` (`weave_agent_key/binding.py`) and the CLI's `connect`, with the same
+JWS, output and errors; `test_binding.py` and `test_cli.py` cover the request and signature, a token renewal (whose expiry
+`connect` prints), refusal of a malformed human before any request, safe-code-only errors and option scope; dropping the human,
+agent, human-match or request-ID check (or loosening it to a prefix match), the `kid` header, the `iat` window, the `--owner`
+format or scope check, `--name` on `connect`, the renewed token, or printing the token, each fails a test.
+Limits: no permanent Worker-backed test; nothing is published.
 

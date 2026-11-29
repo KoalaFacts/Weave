@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from datetime import datetime, timezone
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,6 +21,7 @@ GARBLED_ACCOUNT = '9b2e1c4d-3f5a-4e6b-8c7d-1a2b3c4d5e6f'
 GARBLED_TOKEN = 'G' * 43
 GARBLED_BODY = b'<html>xyzSECRETbodytext</html>'
 ADDRESS_ID = '3f2b8c1e-6d4a-4b9e-8f7c-2a1d5e9b0c34'
+RENEWED_TOKEN = 'R' * 43
 
 
 def run(*args):
@@ -28,8 +30,14 @@ def run(*args):
     return done.returncode, done.stdout, done.stderr
 
 
+def body_claims(body):
+    return base64.urlsafe_b64decode(json.loads(body)['request'].split('.')[1] + '==').decode()
+
+
 class Relay(BaseHTTPRequestHandler):
     """A minimal stand-in for the relay: enough shape for the CLI, no verification (the vectors test verifies with the mailbox code)."""
+    renew = False
+    display_names = []
 
     def log_message(self, *args):
         pass
@@ -51,14 +59,28 @@ class Relay(BaseHTTPRequestHandler):
             header = json.loads(base64.urlsafe_b64decode(self.headers['DPoP'].split('.')[0] + '=='))
             jwk = header['jwk']
             canonical = json.dumps({'crv': jwk['crv'], 'kty': jwk['kty'], 'x': jwk['x']}, separators=(',', ':')).encode()
+            Relay.display_names.append(json.loads(body).get('displayName'))
             kid = base64.urlsafe_b64encode(hashlib.sha256(canonical).digest()).rstrip(b'=').decode()
             return self.reply(200, {'accountId': ACCOUNT_ID, 'displayName': None, 'description': None, 'kid': kid})
         if self.path == '/v1/token' and parse_qs(body).get('client_id') == [LIMITED_ACCOUNT]:
             return self.reply(429, {'error': 'temporarily_unavailable'}, {'Retry-After': '3600'})
         if self.path == '/v1/token' and parse_qs(body).get('client_id') == [GARBLED_ACCOUNT]:
             return self.reply(200, {'access_token': GARBLED_TOKEN, 'token_type': 'DPoP', 'expires_in': 900})
+        if self.path == '/v1/token' and Relay.renew:
+            Relay.renew = False
+            return self.reply(200, {'access_token': RENEWED_TOKEN, 'token_type': 'DPoP', 'expires_in': 7200})
         if self.path == '/v1/token':
             return self.reply(200, {'access_token': ISSUED_TOKEN, 'token_type': 'DPoP', 'expires_in': 900})
+        if self.path == '/v1/binding-requests' and self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN \
+                and 'github:401' in body_claims(body):
+            Relay.renew = True
+            return self.reply(401, {'status': 401, 'code': 'unauthenticated'})
+        if self.path == '/v1/binding-requests' and self.headers.get('Authorization') in ('DPoP ' + ISSUED_TOKEN, 'DPoP ' + RENEWED_TOKEN):
+            claims = json.loads(base64.urlsafe_b64decode(json.loads(body)['request'].split('.')[1] + '=='))
+            if claims['human'] == 'github:999':
+                return self.reply(409, {'status': 409, 'code': 'conflict', 'reason': 'binding-pending', 'detail': 'xyzSECRETbodytext'})
+            return self.reply(200, {'requestId': ADDRESS_ID, 'agentId': claims['sub'], 'human': claims['human'], 'kid': 'k', 'status': 'pending',
+                                    'createdAt': '2026-11-01T00:00:00Z', 'expiresAt': '2026-11-02T00:00:00Z', 'decidedAt': None})
         if self.path == '/a2a/' + ADDRESS_ID and self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
             message = json.loads(body)['params']['message']
             if message['parts'][0].get('text') == 'refuse me':
@@ -153,6 +175,41 @@ class CliTests(unittest.TestCase):
                 self.assertEqual((code, stdout), (2, ''))
                 self.assertIn('Usage:', stderr)
         self.assertFalse(Path(self.keyfile + '2').exists())
+
+    def test_cli_connect_registers_checks_token_and_asks_the_owner_owner_option_only_for_connect(self):
+        kid = json.loads(run('init', self.keyfile)[1])['kid']
+        Relay.display_names.clear()
+        code, stdout, stderr = run('connect', self.origin, self.keyfile, '--name', 'helper test')
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(Relay.display_names, ['helper test'])
+        printed = json.loads(stdout)
+        self.assertRegex(printed['expiresAt'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$')
+        self.assertEqual(printed, {'accountId': ACCOUNT_ID, 'kid': kid, 'expiresAt': printed['expiresAt'], 'binding': None})
+        self.assertNotIn(ISSUED_TOKEN, stdout + stderr)
+        code, stdout, stderr = run('connect', self.origin, self.keyfile, '--owner', 'github:123456')
+        self.assertEqual(code, 0, stderr)
+        owned = json.loads(stdout)
+        self.assertEqual(owned, {'accountId': ACCOUNT_ID, 'kid': kid, 'expiresAt': owned['expiresAt'], 'binding': {
+            'requestId': ADDRESS_ID, 'agentId': ACCOUNT_ID, 'human': 'github:123456', 'status': 'pending',
+            'createdAt': '2026-11-01T00:00:00Z', 'expiresAt': '2026-11-02T00:00:00Z'}})
+        self.assertNotIn(ISSUED_TOKEN, stdout + stderr)
+        code, stdout, stderr = run('connect', self.origin, self.keyfile, '--owner', 'github:401')
+        self.assertEqual(code, 0, stderr)
+        renewed = json.loads(stdout)
+        lifetime = datetime.fromisoformat(renewed['expiresAt'].replace('Z', '+00:00')) - datetime.now(timezone.utc)
+        self.assertGreater(lifetime.total_seconds(), 3600, 'connect prints the expiry of the token renewed during the binding request')
+        self.assertNotIn(RENEWED_TOKEN, stdout + stderr)
+        code, stdout, stderr = run('connect', self.origin, self.keyfile, '--owner', 'github:999')
+        self.assertEqual((code, stdout), (1, ''))
+        self.assertEqual(stderr, 'weave-agent-key: Binding request answered HTTP 409 conflict\n')
+        fresh = str(Path(self._dir.name) / 'fresh.jwk')
+        self.assertEqual(run('init', fresh)[0], 0)
+        code, stdout, stderr = run('connect', 'https://relay.invalid', fresh, '--owner', 'alice')
+        self.assertEqual((code, stdout), (2, ''), 'a malformed human is a usage error before any request (the origin does not resolve)')
+        self.assertIn('--owner must be github:', stderr)
+        self.assertEqual(run('register', self.origin, self.keyfile, '--owner', 'github:1')[0], 2)
+        self.assertEqual(run('token', self.origin, self.keyfile, ACCOUNT_ID, '--owner=github:1')[0], 2)
+        self.assertEqual(run('connect', self.origin)[0], 2)
 
     def test_cli_a2a_send_prints_status_and_receipt_refusal_exits_one_option_only_for_a2a_commands(self):
         self.assertEqual(run('init', self.keyfile)[0], 0)
