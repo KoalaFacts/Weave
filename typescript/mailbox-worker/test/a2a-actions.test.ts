@@ -95,6 +95,11 @@ test('a2aGovernedAction_MalformedMessages_InvalidParamsAndNothingProposed', asyn
             [message(proposal, {parts: [{data: {weave: proposal}}, {data: {weave: proposal}}]}), 'params.message.parts'],
             [message({type: 'external-action.execute', actionId: randomUUID()}), 'params.message.parts[0].data.weave.type'],
             [message({type: 'external-action.get', actionId: 'nope'}), 'params.message.parts[0].data.weave.actionId'],
+            [message(proposal, {messageId: undefined}), 'params.message.messageId'],
+            [message(proposal, {contextId: 'not a context'}), 'params.message.contextId'],
+            [message(proposal, {metadata: {approve: true}}), 'params.message.metadata'],
+            [message(proposal, {parts: [{data: {weave: proposal}, mediaType: 'text/plain'}]}), 'params.message.parts'],
+            [message({type: 'external-action.get', actionId: randomUUID(), approve: true}), 'params.message.parts[0].data.weave'],
             [message({...proposal, approved: true}), ''],
         ];
         for (const [msg, field] of cases) {
