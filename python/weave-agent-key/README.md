@@ -36,12 +36,21 @@ key = load_key('agent.jwk')
 account_id = register(origin, key, 'My agent').account_id
 token = access_token(origin, key, account_id)
 response, token = fetch_with_key(origin, key, token, 'GET', '/v1/keys')
+
+from weave_agent_key import execute_a2a_action, propose_a2a_action, send_a2a_message
+sent = send_a2a_message(origin, key, token, address_id, 'Hello', message_id='my-retry-key')  # sent.status, sent.receipt
+proposed = propose_a2a_action(origin, key, sent.token, 'linkedin-main', 'publish_text', 'Episode 12 is live.')
+# proposed.action['status'] == 'pending'; the owner approves at proposed.action['approvalUrl']
+executed = execute_a2a_action(origin, key, proposed.token, proposed.action['actionId'])  # sends once if approved; safe to repeat
 ```
 
 - `access_token` sends a fresh single-use assertion (`aud` is the token endpoint, lifetime 60 s) and a DPoP proof. A 429 whose `Retry-After` is at most 60 seconds is waited out once; a longer one raises `RateLimitedError` with `retry_after` for the caller to decide.
 - `fetch_with_key` sends `Authorization: DPoP <token>` and a proof whose `htu` is the URL without query or fragment, `htm` the uppercase method and `ath` the token hash. On a 401 it obtains one new token and repeats the request once; keep using the token it returns. Registration and key-only requests are never retried on 401.
 - Requests never follow redirects, because a proof is bound to the URL it names, and never use an environment proxy (`http_proxy`, `https_proxy`): the token and proof go only to the relay origin. `HelperOptions` replaces the transport, clock, sleep or timeout for tests and embedding hosts.
 - A refused call raises `WeaveHttpError` with `status` and `code` (the relay's `error` or problem `code`, kept only when it is at most 64 characters of `A-Z a-z 0-9 . _ -` and space, otherwise `unexpected-error-code`); the response body is not retained. A success body that is not the expected JSON is `unexpected-response`.
+- `send_a2a_message` sends one A2A v1.0 `SendMessage` (JSON-RPC) to `POST /a2a/<address_id>`, a public address, and returns Weave's delivery `status` (`queued`, `acknowledged`, `delivery-stopped` or `contact-requested`), the `message_id` it sent and the `receipt`; none of these means the recipient read or acted on it. `message_id` is the retry key (default: a new UUID): repeating it returns the same receipt and sends nothing new.
+- `propose_a2a_action`, `get_a2a_action` and `execute_a2a_action` are governed actions over A2A (`POST /a2a/actions`, extension `#governed-actions`): the same operations as `POST /v1/external-actions`, `GET /v1/external-actions/<id>` and `POST /v1/external-actions/<id>/execute`, returning the same action view. A proposal is `pending` with an `approvalUrl` where only the owner approves the exact plan; nothing is sent until then. Its `message_id` is the idempotency key. `execute_a2a_action` sends an approved, unexpired plan exactly once; on a pending plan it sends nothing, and a repeat returns the recorded outcome (an `unknown` one is never sent again). An answer about another action than the one asked for is `unexpected-response`.
+- A JSON-RPC refusal raises `A2aRpcError` with `rpc_code`, Weave's problem `code` and `reason` (for example `conflict` and `unowned-agent`, under the same safe-token rule) and `retry_after`. The answer's text and the relay's error text are never returned. The command line has no A2A commands yet.
 - `load_key` opens the file non-blocking and reads only a regular file, so a FIFO, a device or a symlink to one is refused at once.
 - `HttpRequest` keeps its headers and body out of `repr`, because they carry the access token and DPoP proof.
 
