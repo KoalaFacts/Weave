@@ -7,7 +7,7 @@ import { writesRefused } from './humans.ts';
 import { credentialRefPattern, reauthFutureSkewMs, reauthWindowMs, type OwnerDecision } from './owner-actions.ts';
 import { sealSecret } from './credential-vault.ts';
 import { connectYoutube, youtubeConfigured, type ConnectRefusal } from './youtube-provider.ts';
-import { provider, publishingAdapter, type MediaRules, type SettingRules, type TextRules } from './external-providers.ts';
+import { connectable, provider, type MediaRules, type SettingRules, type TextRules } from './external-providers.ts';
 import { apiTime, nowUtc } from './time.ts';
 import { hasVisibleCharacter, visibleExcerpt } from './visible-text.ts';
 import type { ActionCaller } from './external-actions.ts';
@@ -136,7 +136,7 @@ export async function connectAccount(env: Env, input: ConnectAccountInput, clock
     if (typeof value !== 'object' || value === null || Object.keys(value).length !== 5 || typeof value.humanId !== 'string' || !uuidPattern.test(value.humanId)
         || typeof value.agentId !== 'string' || !uuidPattern.test(value.agentId) || typeof value.authAt !== 'number' || !Number.isSafeInteger(value.authAt)
         || typeof value.provider !== 'string' || !value.fields || typeof value.fields !== 'object' || Array.isArray(value.fields)) return {ok: false, reason: 'not-found'};
-    const adapter = publishingAdapter(env, input.provider);
+    const adapter = connectable(env, input.provider);
     const fields = adapter?.connector.fields ?? [];
     // Exactly the adapter's fields, each printable text once the spaces a paste brings along are trimmed; anything else reads as an unknown form.
     if (adapter && (Object.keys(input.fields).length !== fields.length || fields.some(field => typeof input.fields[field.name] !== 'string')))

@@ -5,15 +5,16 @@
  * reply once. Weave never sends a new email, a CC or a BCC here. The endpoint is fixed, never configuration, and the key
  * stays in these functions and the vault.
  *
- * R2-1: the adapter alone, with unit tests against a fake Resend. Wiring it into the provider list, the owner's connect
- * page and the published schemas is R2-2.
  */
-import type { ProviderResult } from './external-providers.ts';
+import type { ExternalProvider, ProviderResult } from './external-providers.ts';
+import type { Connector } from './publishing.ts';
 
 const api = 'https://api.resend.com';
 const timeoutMs = 10_000, maxJsonBytes = 256 * 1024;
 /** Envoylet's reply limit: 12,000 characters of reply and 4,000 of quoted original. */
 export const maxReplyText = 16_000;
+/** The plan's content: the reply as JSON, room for every character of the text escaped plus the email it answers. */
+export const maxReplyContent = 2 * maxReplyText + 2000;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const apiKeyPattern = /^[A-Za-z0-9_-]{8,256}$/;
 const idempotencyPattern = /^[A-Za-z0-9_-]{1,256}$/;
@@ -137,3 +138,30 @@ export async function sendReply({apiKey, inboxId, actionId, reply}: {apiKey: str
     if (sent.status >= 400 && sent.status < 500 && sent.status !== 408 && sent.status !== 409) return {status: 'rejected', reason: 'resend-refused-' + sent.status};
     throw Error('Unconfirmed Resend response.');
 }
+
+const connector: Connector = {
+    label: 'Resend inbox', replaces: false,
+    fields: [{name: 'apiKey', label: 'API key', secret: true, pattern: '[A-Za-z0-9_\\-]{8,256}'},
+        {name: 'inboxId', label: 'Inbox ID', secret: false, placeholder: '00000000-0000-0000-0000-000000000000'}],
+    help: 'Create a Resend API key that can read and reply in your inbox, then enter it and the inbox ID. Your agent can then propose replies to emails that inbox received; you approve each one here.',
+    verify: async ({apiKey, inboxId}) => typeof apiKey === 'string' && typeof inboxId === 'string' ? verifyInbox(apiKey, inboxId) : null
+};
+
+/** Resend as a governed provider: the operation reply_email, from the one inbox the credential names. */
+export const resend: ExternalProvider & {connector: Connector} = {
+    name: 'resend',
+    contractRevision: 'resend-reply-v1',
+    operations: ['reply_email'],
+    maxContent: maxReplyContent,
+    describeContent: describeReply,
+    async checkContent(_tx, {content}) {
+        const reply = parseReply(content);
+        return typeof reply === 'string' ? reply : null;
+    },
+    async execute(_env, call) {
+        const reply = parseReply(call.content);
+        if (typeof reply === 'string' || call.secret === null) return {status: 'rejected', reason: 'plan-unreadable'};
+        return sendReply({apiKey: call.secret, inboxId: call.targetAccount, actionId: call.actionId, reply});
+    },
+    connector
+};

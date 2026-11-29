@@ -297,7 +297,7 @@ export const privateMcpTools = [
         + 'At most 20 of your plans can be pending or approved at once (429 capacity); one leaves when it is executed, rejected or expires.',
         'weave:actions.write', {credentialRef:{...str(64, 'One of your live credentials.'), minLength:1, pattern:'^[A-Za-z0-9._:-]{1,64}$'},
             operation:{...str(64, "An operation the credential's provider supports, e.g. publish_text."), minLength:1},
-            content:{...str(8000, 'The full content to publish, at most 8000 characters, shown to your owner verbatim.'), minLength:1},
+            content:{...str(34000, 'The full content, shown to your owner verbatim: at most 8000 characters, except reply_email (34000). Write it as the credential\'s content field describes.'), minLength:1},
             idempotencyKey:{...str(128, 'Optional key, unique per proposal and kept as long as the action. Repeating the same key with the same credentialRef, operation and content returns the original action in its current state without a second plan; '
                 + 'the same key with different input is refused (409, reason idempotency-conflict). The HTTP Idempotency-Key header shares these keys.'), minLength:1, pattern:'^[A-Za-z0-9._:-]{1,128}$'}},
         ['credentialRef','operation','content'], externalAction),

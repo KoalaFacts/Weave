@@ -13,6 +13,7 @@ import { atomic, type Env, type Transaction } from './database.ts';
 import { writesRefused } from './humans.ts';
 import { credentialRefPattern, type OwnerDecision, type OwnerHuman } from './owner-actions.ts';
 import { provider as findProvider } from './external-providers.ts';
+import { maxReplyContent } from './resend-provider.ts';
 import { openSecret } from './credential-vault.ts';
 import { openMedia, readMediaRecord } from './external-media.ts';
 import { Problem, fail, hash, invalidField, object } from './wire.ts';
@@ -25,6 +26,8 @@ export const pendingActionsPerAgent = 20;
 /** How many of the human's agents' pending actions the owner page shows, oldest first; the rest wait for their own page or a later visit. */
 export const pendingActionsShownToOwner = 200;
 export const maxContentLength = 8000;
+/** No provider takes longer content than this; it bounds the request before any provider is known. */
+const maxAnyContentLength = maxReplyContent;
 
 export type ActionStatus = 'pending' | 'approved' | 'rejected' | 'dispatching' | 'completed' | 'failed' | 'unknown';
 export type ExternalActionView = {actionId: string; provider: string; operation: string; content: string; credentialRef: string;
@@ -166,7 +169,7 @@ export async function proposeExternalAction(env: Env, caller: ActionCaller, inpu
     const {credentialRef, operation, content} = input as Record<string, unknown>;
     if (typeof credentialRef !== 'string' || !credentialRefPattern.test(credentialRef)) invalidField('credentialRef', 'must be 1 to 64 characters of letters, digits, ".", "_", ":" or "-"');
     if (typeof operation !== 'string') invalidField('operation', 'must be a supported operation');
-    if (typeof content !== 'string' || content.trim() === '' || content.length > maxContentLength) invalidField('content', `must be non-blank text of at most ${maxContentLength} characters`);
+    if (typeof content !== 'string' || content.trim() === '' || content.length > maxAnyContentLength) invalidField('content', `must be non-blank text of at most ${maxContentLength} characters`);
     const requestHash = key === null ? null : await hash(JSON.stringify(['weave-external-proposal-v1', credentialRef, operation, content]));
     return atomic(env.db, async tx => {
         const at = tx.store.now;
@@ -191,6 +194,8 @@ export async function proposeExternalAction(env: Env, caller: ActionCaller, inpu
         const provider = findProvider(env, credential.provider);
         if (!provider) conflict('provider-unavailable');
         if (!provider.operations.includes(operation)) invalidField('operation', 'must be a supported operation');
+        const limit = provider.maxContent ?? maxContentLength;
+        if (content.length > limit) invalidField('content', `must be non-blank text of at most ${limit} characters`);
         const invalid = await provider.checkContent?.(tx, {accountId: caller.accountId, operation, content, targetAccount: credential.target_account});
         if (invalid) invalidField('content', invalid);
         const waiting = await tx.db.prepare(`SELECT count(*) n FROM external_actions WHERE account_id=? AND status IN ('pending','approved') AND expires_at>CAST(? AS INTEGER)`)
