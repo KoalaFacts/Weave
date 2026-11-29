@@ -38,6 +38,9 @@ node dist/cli.js token <origin> agent.jwk <accountId>           # {"expiresAt": 
 node dist/cli.js token <origin> agent.jwk <accountId> --print-token  # {"token": ..., "expiresAt": ...}
 node dist/cli.js whoami <origin> agent.jwk <accountId>          # {"accountId", "kid", "keys": [...]}
 node dist/cli.js a2a-send <origin> agent.jwk <accountId> <addressId> "Hello" [--message-id <id>]  # {"status", "messageId", "receipt"}
+node dist/cli.js a2a-propose <origin> agent.jwk <accountId> <credentialRef> <operation> "Text" [--message-id <id>]  # {"messageId", "action"}
+node dist/cli.js a2a-action <origin> agent.jwk <accountId> <actionId>   # {"action"}
+node dist/cli.js a2a-execute <origin> agent.jwk <accountId> <actionId>  # {"action"}
 ```
 
 - `<origin>` is the relay origin: `https://…`, or `http://` on loopback only, with no path, query or credentials.
@@ -45,13 +48,14 @@ node dist/cli.js a2a-send <origin> agent.jwk <accountId> <addressId> "Hello" [--
 - `token` only obtains a token and prints its expiry. It prints the access token itself only when `--print-token` is given; treat that output as a credential.
 - `whoami` obtains a token and calls `GET /v1/keys`, the agent's registered keys.
 - `a2a-send` obtains a token and sends one A2A v1.0 `SendMessage` (JSON-RPC) with the text to `POST /a2a/<addressId>`, a public address. It prints Weave's delivery `status` (`queued`, `acknowledged`, `delivery-stopped`, or `contact-requested` when you are not the owner's contact yet, so the message became a contact request) and the `receipt`. None of these means the recipient read or acted on it. `--message-id` is the retry key (default: a new UUID, printed as `messageId`); repeating it returns the same receipt and sends nothing new. Pass your own `--message-id` when you may need to retry: if a send times out, its outcome is unknown, and only the same key makes the retry safe. A JSON-RPC refusal is reported with Weave's problem code (for example `-32000 conflict`) and exit code 1.
+- `a2a-propose`, `a2a-action` and `a2a-execute` are governed actions over A2A (`POST /a2a/actions`, extension `#governed-actions`): the same operations as `POST /v1/external-actions`, `GET /v1/external-actions/<id>` and `POST /v1/external-actions/<id>/execute`, printing the same action view. `a2a-propose` prints a `pending` plan and its `approvalUrl`; only your owner approves it there, over the exact plan, and nothing is sent until then. Its `--message-id` is the proposal's idempotency key (default: a new UUID, printed as `messageId`): repeating it returns the same plan, and the same key with other content is refused `conflict (idempotency-conflict)`. `a2a-execute` sends an approved, unexpired plan exactly once; on a pending plan it sends nothing and prints it still `pending`, and repeating it prints the recorded outcome, so it is safe to retry. An `unknown` outcome is never sent again. A refusal prints Weave's problem code and reason, for example `-32000 conflict (unowned-agent)` when no owner has claimed the agent yet.
 - A token request answered 429 with a `Retry-After` of at most 60 seconds is waited out once. A longer one is reported with the wait (`retry after N s`) and not retried.
 - Exit code 2 is a usage error and 1 a refused or failed operation.
 
 ## Library
 
 ```ts
-import { accessToken, createKey, fetchWithKey, loadKey, register, sendA2aMessage } from './src/index.ts';
+import { accessToken, createKey, executeA2aAction, fetchWithKey, loadKey, proposeA2aAction, register, sendA2aMessage } from './src/index.ts';
 
 await createKey('agent.jwk');
 const key = await loadKey('agent.jwk');
@@ -60,13 +64,17 @@ let token = await accessToken(origin, key, accountId);
 const result = await fetchWithKey(origin, key, token, 'GET', '/v1/keys');
 token = result.token;
 const sent = await sendA2aMessage(origin, key, token, addressId, {text: 'Hello', messageId: 'my-retry-key'});
-token = sent.token; // sent.status, sent.messageId, sent.receipt; a JSON-RPC refusal throws A2aRpcError (rpcCode, code, retryAfter)
+token = sent.token; // sent.status, sent.messageId, sent.receipt; a JSON-RPC refusal throws A2aRpcError (rpcCode, code, reason, retryAfter)
+const proposed = await proposeA2aAction(origin, key, token, {credentialRef: 'linkedin-main', operation: 'publish_text', content: 'Episode 12 is live.'});
+token = proposed.token; // proposed.action.status === 'pending'; the owner approves at proposed.action.approvalUrl
+const executed = await executeA2aAction(origin, key, token, proposed.action.actionId); // sends once if approved; safe to repeat
 ```
 
 - `accessToken` sends a fresh single-use assertion (`aud` is the token endpoint, lifetime 60 s) and a DPoP proof. A 429 whose `Retry-After` is at most 60 seconds is waited out once; a longer one throws `RateLimitedError` with `retryAfter` for the caller to decide.
 - `fetchWithKey` sends `Authorization: DPoP <token>` and a proof whose `htu` is the URL without query or fragment, `htm` the uppercase method and `ath` the token hash. On a 401 it obtains one new token and repeats the request once; keep using the token it returns. Registration and key-only requests are never retried on 401.
 - Requests never follow redirects, because a proof is bound to the URL it names. A refused call throws `WeaveHttpError` with `status` and `code` (the relay's `error` or problem `code`); the response body is not retained.
 - A relay `code` is kept only when it is at most 64 characters of `A-Z a-z 0-9 . _ -` and space, otherwise it is `unexpected-error-code`. A success body that is not the expected JSON is `unexpected-response`.
+- `proposeA2aAction`, `getA2aAction` and `executeA2aAction` return `{action, token}` (and the proposal's `messageId`). The action is Weave's view as `GET /v1/external-actions/<id>` returns it; an answer that names another action than the one asked for, or lacks `actionId`, `status` or `approvalUrl`, is `unexpected-response`. The answer's text part is never returned.
 - `loadKey` opens the file non-blocking and reads only a regular file, so a FIFO, a device or a symlink to one is refused at once.
 - `HelperOptions` replaces `fetch`, the clock or the sleep for tests and embedding hosts. Its `signal` cancels every request and the Retry-After wait; without one, each request is cancelled after 30 seconds.
 

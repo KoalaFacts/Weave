@@ -32,6 +32,7 @@ Run on the final source of every PR (after main is merged in):
 
 1. `typescript/mailbox-worker`: `npm ci`, `npm run build`, `npm run typecheck`, `npm test` (full).
 2. `typescript/auth-worker`: `npm ci`, `npm run build`, `npm run typecheck`, `npm run test:portable`, `npm run test:workerd`.
+2a. `typescript/agent-key` (when it or an endpoint it calls changes): `npm ci`, `npm run typecheck`, `npm test`.
 3. C# changes: AGENTS.md's build/test commands (`python3 -m unittest discover -s scripts/tests -v`, `dotnet restore csharp/Weave.slnx --locked-mode`, `dotnet build csharp/Weave.slnx --no-restore -c Release`, `dotnet test --solution csharp/Weave.slnx --no-build -c Release`).
 4. Docs checker: `cd scripts/docs && npm ci && npm run typecheck && npm test && npm run check`.
 
