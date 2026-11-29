@@ -6,6 +6,13 @@ two Workers share one version. The `csharp/` implementation is in maintenance an
 
 ## Unreleased
 
+## 0.11.0 — 2026-11-29
+
+Everything merged after 0.10.0 up to and including #611: streaming to a public address (roadmap #586 R5-1). 0.10.0 was
+recorded but not deployed on its own, so this is also the first deploy of governed actions over A2A. No schema change and
+no opt-in flag on the dispatch. A new A2A method on an existing route that leaves every `/v1` and MCP contract unchanged
+is an addition, hence a minor version.
+
 ### Added
 
 - Streaming to a public address (roadmap #586 R5-1): `/a2a/{addressId}` also takes A2A `SendStreamingMessage`, which sends
