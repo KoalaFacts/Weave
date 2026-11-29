@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { A2aRpcError, sendA2aMessage } from './a2a.ts';
+import { executeA2aAction, getA2aAction, proposeA2aAction } from './a2a-actions.ts';
 import { accessToken, fetchWithKey, register, responseJson, WeaveHttpError } from './client.ts';
 import { createKey, KeyFileError, loadKey } from './key.ts';
 
@@ -10,9 +11,14 @@ const usage = `Usage:
   weave-agent-key token <origin> <keyfile> <accountId> [--print-token]
   weave-agent-key whoami <origin> <keyfile> <accountId>
   weave-agent-key a2a-send <origin> <keyfile> <accountId> <addressId> <text> [--message-id <id>]
+  weave-agent-key a2a-propose <origin> <keyfile> <accountId> <credentialRef> <operation> <content> [--message-id <id>]
+  weave-agent-key a2a-action <origin> <keyfile> <accountId> <actionId>
+  weave-agent-key a2a-execute <origin> <keyfile> <accountId> <actionId>
 
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
-"a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.`;
+"a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.
+"a2a-propose" prints the pending plan and its approvalUrl: only the owner approves there, and nothing is sent until
+"a2a-execute" runs on an approved plan. Repeating "a2a-execute" is safe: it returns the recorded outcome.`;
 
 class UsageError extends Error {}
 
@@ -25,9 +31,9 @@ async function main(argv: string[]): Promise<void> {
     } catch (error) { throw new UsageError((error as Error).message); }
     const [command, ...args] = parsed.positionals;
     const {name, 'print-token': printToken, 'message-id': messageId} = parsed.values;
-    const arity: Record<string, number> = {init: 1, register: 2, token: 3, whoami: 3, 'a2a-send': 5};
+    const arity: Record<string, number> = {init: 1, register: 2, token: 3, whoami: 3, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4};
     if (command === undefined || arity[command] !== args.length) throw new UsageError('Unknown command or wrong number of arguments.');
-    if (name !== undefined && command !== 'register' || printToken && command !== 'token' || messageId !== undefined && command !== 'a2a-send') throw new UsageError(`An option does not apply to "${command}".`);
+    if (name !== undefined && command !== 'register' || printToken && command !== 'token' || messageId !== undefined && command !== 'a2a-send' && command !== 'a2a-propose') throw new UsageError(`An option does not apply to "${command}".`);
     if (command === 'init') return print(await createKey(args[0]!));
     const [origin, keyfile, accountId] = args as [string, string, string];
     const key = await loadKey(keyfile);
@@ -39,6 +45,13 @@ async function main(argv: string[]): Promise<void> {
         const sent = await sendA2aMessage(origin, key, token, addressId, {text, ...(messageId === undefined ? {} : {messageId})});
         return print({status: sent.status, messageId: sent.messageId, receipt: sent.receipt});
     }
+    if (command === 'a2a-propose') {
+        const [, , , credentialRef, operation, content] = args as [string, string, string, string, string, string];
+        const proposed = await proposeA2aAction(origin, key, token, {credentialRef, operation, content, ...(messageId === undefined ? {} : {messageId})});
+        return print({messageId: proposed.messageId, action: proposed.action});
+    }
+    if (command === 'a2a-action' || command === 'a2a-execute')
+        return print({action: (await (command === 'a2a-action' ? getA2aAction : executeA2aAction)(origin, key, token, args[3]!)).action});
     const {response} = await fetchWithKey(origin, key, token, 'GET', '/v1/keys');
     if (!response.ok) throw new WeaveHttpError('Key list', response.status, null);
     const list = await responseJson('Key list', response) as {items?: unknown} | null;

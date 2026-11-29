@@ -220,5 +220,24 @@ a retry with the same `messageId` → the same receipt and one delivery; an unkn
 `typescript/agent-key/test/a2a.test.ts` and `cli.test.ts` cover the request shape and refusals. Mutation checks: dropping
 the address check, the safe-code filter, the status check, the `id` or `jsonrpc` check, or the `Retry-After` value each
 fails one helper test. Limits: the Python helper has
-no A2A client yet; governed actions over A2A are R7-2; nothing is published to npm.
+no A2A client yet; governed actions over A2A are R7-2 (below); nothing is published to npm.
+
+R7-2 adds `proposeA2aAction(origin, key, token, {credentialRef, operation, content, messageId?, contextId?})`,
+`getA2aAction` and `executeA2aAction(origin, key, token, actionId)` (`src/a2a-actions.ts`) and the CLI commands
+`a2a-propose`, `a2a-action` and `a2a-execute`. Each sends one `SendMessage` to `/a2a/actions` that declares the
+`#governed-actions` extension and carries one data part `{weave: {type, ...}}`, so it is the same operation as the HTTP
+API (roadmap R4). They return `{action, token}`, the proposal also its `messageId` (the idempotency key, a new UUID when
+omitted). The action ID must be a lowercase UUID before anything is sent, and an answer whose action is not the one asked
+for, or lacks `actionId`, `status` or `approvalUrl`, is `unexpected-response`. `A2aRpcError` now also carries Weave's
+problem `reason` (for example `unowned-agent`, `idempotency-conflict`) under the same safe-token filter, and its message
+names the operation. The helper adds no approval path: the owner approves only at `approvalUrl` on Weave's page.
+
+Verification: `test/agent-key-a2a.test.ts` drives the helper against the built Worker in Miniflare with a recorded fake
+provider: an unowned agent is refused `conflict (unowned-agent)`; a proposal is pending and sends nothing; the same
+`messageId` returns the same plan and other content with it is `idempotency-conflict`; execute before approval stays
+pending and sends nothing; after the owner approves on the owner page execute sends exactly once and a repeat sends
+nothing; `getA2aAction` equals `GET /v1/external-actions/{id}`; an unknown action is refused. `test/a2a-actions.test.ts`
+and `cli.test.ts` in the helper cover the request shape, input checks and refusals. Mutation checks: dropping the
+answered-action match, the extension, the action-ID shape check on the answer, the action-ID input check or the reason's
+safe-token filter each fails a helper test. Limits: the Python helper has no A2A client yet; nothing is published to npm.
 

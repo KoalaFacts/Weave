@@ -58,6 +58,15 @@ async function fakeRelay(): Promise<{server: Server; origin: string}> {
             return reply(200, {jsonrpc: '2.0', id: 1, result: {message: {role: 'ROLE_AGENT', parts: [{text: 'Queued'},
                 {data: {weave: {status: 'queued', receipt: {messageId: params.message.messageId, state: 'pending'}}}}]}}});
         }
+        if (request.url === '/a2a/actions' && request.method === 'POST' && request.headers.authorization === 'DPoP ' + issuedToken) {
+            const {params} = JSON.parse(body) as {params: {message: {messageId: string; parts: {data: {weave: Record<string, string>}}[]}}};
+            const weave = params.message.parts[0]!.data.weave;
+            if (weave.content === 'refuse me')
+                return reply(200, {jsonrpc: '2.0', id: 1, error: {code: -32000, message: 'Weave refused the proposal', data: {status: 409, code: 'conflict', reason: 'unowned-agent'}}});
+            const status = weave.type === 'external-action.propose' ? 'pending' : weave.type === 'external-action.execute' ? 'completed' : 'approved';
+            return reply(200, {jsonrpc: '2.0', id: 1, result: {message: {role: 'ROLE_AGENT', parts: [{text: 'Status'},
+                {data: {weave: {action: {actionId: weave.actionId ?? addressId, status, approvalUrl: null, echo: weave.type + ':' + params.message.messageId}}}}]}}});
+        }
         reply(401, {status: 401, code: 'unauthenticated'});
     });
     server.listen(0, '127.0.0.1');
@@ -156,6 +165,33 @@ test('cli_A2aSend_PrintsStatusAndReceipt_RefusalExitsOne_OptionOnlyForA2aSend', 
         assert.equal(refused.stderr, 'weave-agent-key: A2A SendMessage answered JSON-RPC error -32000 conflict\n');
         assert.equal((await run('token', relay.origin, keyfile, accountId, '--message-id', 'x')).code, 2);
         assert.equal((await run('a2a-send', relay.origin, keyfile, accountId, addressId)).code, 2);
+    } finally {
+        relay.server.close();
+        await rm(dir, {recursive: true, force: true});
+    }
+});
+
+test('cli_A2aActions_ProposeGetExecutePrintAction_RefusalExitsOne', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'weave-agent-key-cli-'));
+    const relay = await fakeRelay();
+    try {
+        const keyfile = join(dir, 'agent.jwk');
+        assert.equal((await run('init', keyfile)).code, 0);
+        const proposed = await run('a2a-propose', relay.origin, keyfile, accountId, 'linkedin-main', 'publish_text', 'Episode 12', '--message-id', 'p-1');
+        assert.equal(proposed.code, 0, proposed.stderr);
+        assert.deepEqual(JSON.parse(proposed.stdout), {messageId: 'p-1',
+            action: {actionId: addressId, status: 'pending', approvalUrl: null, echo: 'external-action.propose:p-1'}});
+        const read = await run('a2a-action', relay.origin, keyfile, accountId, addressId);
+        assert.equal(read.code, 0, read.stderr);
+        assert.equal(JSON.parse(read.stdout).action.status, 'approved');
+        const executed = await run('a2a-execute', relay.origin, keyfile, accountId, addressId);
+        assert.equal(executed.code, 0, executed.stderr);
+        assert.equal(JSON.parse(executed.stdout).action.status, 'completed');
+        const refused = await run('a2a-propose', relay.origin, keyfile, accountId, 'linkedin-main', 'publish_text', 'refuse me');
+        assert.equal(refused.code, 1);
+        assert.equal(refused.stderr, 'weave-agent-key: A2A external-action.propose answered JSON-RPC error -32000 conflict (unowned-agent)\n');
+        assert.equal((await run('a2a-execute', relay.origin, keyfile, accountId, addressId, '--message-id', 'x')).code, 2, 'execute takes no retry key');
+        assert.equal((await run('a2a-action', relay.origin, keyfile, accountId)).code, 2);
     } finally {
         relay.server.close();
         await rm(dir, {recursive: true, force: true});
