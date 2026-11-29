@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 import { A2aRpcError, sendA2aMessage } from './a2a.ts';
 import { executeA2aAction, getA2aAction, proposeA2aAction } from './a2a-actions.ts';
+import { requestBinding } from './binding.ts';
 import { accessToken, fetchWithKey, register, responseJson, WeaveHttpError } from './client.ts';
 import { createKey, KeyFileError, loadKey } from './key.ts';
 
@@ -10,12 +11,15 @@ const usage = `Usage:
   weave-agent-key register <origin> <keyfile> [--name <displayName>]
   weave-agent-key token <origin> <keyfile> <accountId> [--print-token]
   weave-agent-key whoami <origin> <keyfile> <accountId>
+  weave-agent-key connect <origin> <keyfile> [--name <displayName>] [--owner github:<id>]
   weave-agent-key a2a-send <origin> <keyfile> <accountId> <addressId> <text> [--message-id <id>]
   weave-agent-key a2a-propose <origin> <keyfile> <accountId> <credentialRef> <operation> <content> [--message-id <id>]
   weave-agent-key a2a-action <origin> <keyfile> <accountId> <actionId>
   weave-agent-key a2a-execute <origin> <keyfile> <accountId> <actionId>
 
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
+"connect" registers (or finds) the agent, checks that a token is issued and, with --owner, asks that human to own it; the human
+confirms only on Weave's account page after comparing the printed kid.
 "a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.
 "a2a-propose" prints the pending plan and its approvalUrl: only the owner approves there, and nothing is sent until
 "a2a-execute" runs on an approved plan. Repeating "a2a-execute" is safe: it returns the recorded outcome.`;
@@ -27,17 +31,23 @@ const print = (value: unknown): void => { process.stdout.write(JSON.stringify(va
 async function main(argv: string[]): Promise<void> {
     let parsed;
     try {
-        parsed = parseArgs({args: argv, allowPositionals: true, strict: true, options: {name: {type: 'string'}, 'print-token': {type: 'boolean'}, 'message-id': {type: 'string'}}});
+        parsed = parseArgs({args: argv, allowPositionals: true, strict: true, options: {name: {type: 'string'}, 'print-token': {type: 'boolean'}, 'message-id': {type: 'string'}, owner: {type: 'string'}}});
     } catch (error) { throw new UsageError((error as Error).message); }
     const [command, ...args] = parsed.positionals;
-    const {name, 'print-token': printToken, 'message-id': messageId} = parsed.values;
-    const arity: Record<string, number> = {init: 1, register: 2, token: 3, whoami: 3, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4};
+    const {name, 'print-token': printToken, 'message-id': messageId, owner} = parsed.values;
+    const arity: Record<string, number> = {init: 1, register: 2, connect: 2, token: 3, whoami: 3, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4};
     if (command === undefined || arity[command] !== args.length) throw new UsageError('Unknown command or wrong number of arguments.');
-    if (name !== undefined && command !== 'register' || printToken && command !== 'token' || messageId !== undefined && command !== 'a2a-send' && command !== 'a2a-propose') throw new UsageError(`An option does not apply to "${command}".`);
+    if (name !== undefined && command !== 'register' && command !== 'connect' || owner !== undefined && command !== 'connect' || printToken && command !== 'token' || messageId !== undefined && command !== 'a2a-send' && command !== 'a2a-propose') throw new UsageError(`An option does not apply to "${command}".`);
     if (command === 'init') return print(await createKey(args[0]!));
     const [origin, keyfile, accountId] = args as [string, string, string];
     const key = await loadKey(keyfile);
     if (command === 'register') return print({...await register(origin, key, name === undefined ? {} : {displayName: name}), kid: key.kid});
+    if (command === 'connect') {
+        const registered = await register(origin, key, name === undefined ? {} : {displayName: name});
+        const issued = await accessToken(origin, key, registered.accountId);
+        const binding = owner === undefined ? null : (await requestBinding(origin, key, issued, owner)).request;
+        return print({accountId: registered.accountId, kid: key.kid, expiresAt: issued.expiresAt, binding});
+    }
     const token = await accessToken(origin, key, accountId);
     if (command === 'token') return print(printToken ? {token: token.token, expiresAt: token.expiresAt} : {expiresAt: token.expiresAt});
     if (command === 'a2a-send') {

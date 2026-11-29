@@ -51,6 +51,13 @@ async function fakeRelay(): Promise<{server: Server; origin: string}> {
         if (request.url === '/v1/token' && request.method === 'POST') return reply(200, {access_token: issuedToken, token_type: 'DPoP', expires_in: 900});
         if (request.url === '/v1/keys' && request.method === 'GET' && request.headers.authorization === 'DPoP ' + issuedToken)
             return reply(200, {items: [{kid: 'k', label: null, createdAt: '2026-11-01T00:00:00Z', lastUsedAt: null, coolingUntil: null}]});
+        if (request.url === '/v1/binding-requests' && request.method === 'POST' && request.headers.authorization === 'DPoP ' + issuedToken) {
+            const jws = String((JSON.parse(body) as {request: string}).request);
+            const claims = JSON.parse(Buffer.from(jws.split('.')[1] ?? '', 'base64url').toString()) as {human: string; sub: string};
+            if (claims.human === 'github:999') return reply(409, {status: 409, code: 'conflict', field: 'request', reason: 'binding-pending', detail: garbledBody});
+            return reply(200, {requestId: addressId, agentId: claims.sub, human: claims.human, kid: 'k', status: 'pending',
+                createdAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-02T00:00:00Z', decidedAt: null});
+        }
         if (request.url === '/a2a/' + addressId && request.method === 'POST' && request.headers.authorization === 'DPoP ' + issuedToken) {
             const {params} = JSON.parse(body) as {params: {message: {messageId: string; parts: {text: string}[]}}};
             if (params.message.parts[0]?.text === 'refuse me')
@@ -192,6 +199,33 @@ test('cli_A2aActions_ProposeGetExecutePrintAction_RefusalExitsOne', async () => 
         assert.equal(refused.stderr, 'weave-agent-key: A2A external-action.propose answered JSON-RPC error -32000 conflict (unowned-agent)\n');
         assert.equal((await run('a2a-execute', relay.origin, keyfile, accountId, addressId, '--message-id', 'x')).code, 2, 'execute takes no retry key');
         assert.equal((await run('a2a-action', relay.origin, keyfile, accountId)).code, 2);
+    } finally {
+        relay.server.close();
+        await rm(dir, {recursive: true, force: true});
+    }
+});
+
+test('cli_Connect_RegistersChecksTokenAndAsksTheOwner_OwnerOptionOnlyForConnect', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'weave-agent-key-cli-'));
+    const relay = await fakeRelay();
+    try {
+        const keyfile = join(dir, 'agent.jwk');
+        const {kid} = JSON.parse((await run('init', keyfile)).stdout) as {kid: string};
+        const plain = await run('connect', relay.origin, keyfile, '--name', 'helper test');
+        assert.equal(plain.code, 0, plain.stderr);
+        assert.deepEqual(JSON.parse(plain.stdout), {accountId, kid, expiresAt: JSON.parse(plain.stdout).expiresAt, binding: null});
+        assert.ok(!(plain.stdout + plain.stderr).includes(issuedToken));
+        const owned = await run('connect', relay.origin, keyfile, '--owner', 'github:123456');
+        assert.equal(owned.code, 0, owned.stderr);
+        assert.deepEqual(JSON.parse(owned.stdout).binding, {requestId: addressId, agentId: accountId, human: 'github:123456', status: 'pending',
+            createdAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-02T00:00:00Z'});
+        const refused = await run('connect', relay.origin, keyfile, '--owner', 'github:999');
+        assert.equal(refused.code, 1);
+        assert.equal(refused.stdout, '');
+        assert.equal(refused.stderr, 'weave-agent-key: Binding request answered HTTP 409 conflict\n');
+        assert.equal((await run('connect', relay.origin, keyfile, '--owner', 'alice')).code, 1, 'a malformed human is refused');
+        assert.equal((await run('register', relay.origin, keyfile, '--owner', 'github:1')).code, 2);
+        assert.equal((await run('connect', relay.origin)).code, 2);
     } finally {
         relay.server.close();
         await rm(dir, {recursive: true, force: true});
