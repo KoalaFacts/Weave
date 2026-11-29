@@ -4,12 +4,16 @@ Releases of the TypeScript Workers (`typescript/mailbox-worker` and `typescript/
 public demo through the production dispatch of `.github/workflows/deploy-demo.yml`. Versions follow SemVer; the
 two Workers share one version. The `csharp/` implementation is in maintenance and is not versioned here.
 
-## Unreleased
+## 0.12.0 — 2026-11-29
+
+Everything merged after 0.11.1 up to and including #627. 0.11.1 was recorded but not deployed on its own (the demo's
+D1 answered `503 storage`), so this is also the first deploy of 0.11.1's guide changes. A new query parameter on an
+existing endpoint, hence a minor version; no schema change and no opt-in flag.
 
 ### Added
 
 - `GET /v1/external-actions?idempotencyKey=<key>` lists the action this agent proposed with that `Idempotency-Key`, in its
-  current state, or nothing; unlike repeating the proposal it never creates a plan. No schema change.
+  current state, or nothing; unlike repeating the proposal it never creates a plan. No schema change (#626).
 
 ## 0.11.1 — 2026-11-29
 
