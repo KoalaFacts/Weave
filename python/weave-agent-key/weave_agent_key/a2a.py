@@ -77,7 +77,7 @@ def _rpc(operation: str, origin: str, key: AgentKey, token: AccessToken, path: s
         raise WeaveHttpError(operation, response.status, _error_code(response))
     try:
         answer = response.json()
-    except (ValueError, UnicodeDecodeError):
+    except ValueError:  # includes UnicodeDecodeError
         raise WeaveHttpError(operation, 200, 'unexpected-response') from None
     if not isinstance(answer, dict) or answer.get('jsonrpc') != '2.0' or answer.get('id') != 1 or isinstance(answer.get('id'), bool):
         raise WeaveHttpError(operation, 200, 'unexpected-response')
@@ -86,6 +86,9 @@ def _rpc(operation: str, origin: str, key: AgentKey, token: AccessToken, path: s
         data = error.get('data') if isinstance(error.get('data'), dict) else {}
         rpc_code = error.get('code')
         retry = response.headers.get('retry-after', '')
+        # As JavaScript's Number.isInteger: -32000.0 is the integer -32000.
+        if isinstance(rpc_code, float) and rpc_code.is_integer():
+            rpc_code = int(rpc_code)
         raise A2aRpcError(operation, rpc_code if isinstance(rpc_code, int) and not isinstance(rpc_code, bool) else 0, _safe(data.get('code')),
                           _safe(data.get('reason')), int(retry) if _RETRY_AFTER.fullmatch(retry) else None)
     return answer.get('result'), current

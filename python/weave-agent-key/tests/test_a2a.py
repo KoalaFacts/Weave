@@ -145,6 +145,28 @@ class A2aTests(unittest.TestCase):
                 call(ORIGIN, self.key, TOKEN, ACTION_ID, self.relay(answer(reply({'action': other}))))
             self.assertEqual(caught.exception.code, 'unexpected-response')
 
+    def test_answer_javascript_would_not_parse_unexpected_response_never_a_raw_python_error(self):
+        deep = b'[' * 100000 + b']' * 100000
+        # Otherwise valid answers whose receipt carries NaN or Infinity, which Python's json would read and JSON.parse refuses.
+        bodies = [deep] + [json.dumps(reply({'status': 'queued', 'receipt': {'messageId': 'r1', 'n': value}})).encode()
+                           for value in (float('nan'), float('inf'))]
+        for body in bodies:
+            with self.subTest(body[:40]):
+                with self.assertRaises(WeaveHttpError) as caught:
+                    send_a2a_message(ORIGIN, self.key, TOKEN, ADDRESS_ID, 'x', options=self.relay(HttpResponse(200, {'Content-Type': 'application/json'}, body)))
+                self.assertEqual((caught.exception.status, caught.exception.code), (200, 'unexpected-response'))
+        with self.assertRaises(WeaveHttpError) as caught:
+            get_a2a_action(ORIGIN, self.key, TOKEN, ACTION_ID, self.relay(HttpResponse(403, {'Content-Type': 'application/json'}, deep)))
+        self.assertEqual((caught.exception.status, caught.exception.code), (403, None))
+
+    def test_json_rpc_error_integral_float_code_read_as_integer_like_javascript(self):
+        for code, expected in ((-32000.0, -32000), (-32000.5, 0)):
+            with self.subTest(code):
+                with self.assertRaises(A2aRpcError) as caught:
+                    send_a2a_message(ORIGIN, self.key, TOKEN, ADDRESS_ID, 'x',
+                                     options=self.relay(answer({'jsonrpc': '2.0', 'id': 1, 'error': {'code': code, 'data': {'code': 'conflict'}}})))
+                self.assertEqual(caught.exception.rpc_code, expected)
+
 
 if __name__ == '__main__':
     unittest.main()
