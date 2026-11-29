@@ -52,6 +52,8 @@ def _parse(argv: Sequence[str]) -> tuple[list[str], dict[str, str], bool]:
                 index += 1
                 if index == len(argv):
                     raise UsageError(f"Option '{option} <value>' argument missing")
+                if argv[index].startswith('-'):
+                    raise UsageError(f"Option '{option}' value '{argv[index]}' looks like an option; use {option}=<value>")
                 values[option] = argv[index]
             else:
                 values[option] = arg[len(option) + 1:]

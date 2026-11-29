@@ -164,7 +164,9 @@ class CliTests(unittest.TestCase):
         self.assertEqual(stderr, 'weave-agent-key: A2A SendMessage answered JSON-RPC error -32000 conflict\n')
         for args in (('token', self.origin, self.keyfile, ACCOUNT_ID, '--message-id', 'x'),
                      ('a2a-send', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID),
-                     ('a2a-send', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID, 'hello', '--message-id')):
+                     ('a2a-send', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID, 'hello', '--message-id'),
+                     ('a2a-send', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID, 'hello', '--message-id', '--print-token'),
+                     ('register', self.origin, self.keyfile, '--name', '--message-id=x')):
             with self.subTest(args):
                 code, stdout, stderr = run(*args)
                 self.assertEqual((code, stdout), (2, ''))

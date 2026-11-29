@@ -28,7 +28,7 @@ python -m weave_agent_key a2a-action <origin> agent.jwk <accountId> <actionId>  
 python -m weave_agent_key a2a-execute <origin> agent.jwk <accountId> <actionId>  # {"action"}; safe to repeat
 ```
 
-`<origin>` is the relay origin (`https://…`, or `http://` on loopback only). `token` prints the access token only when `--print-token` is given. The `a2a-*` commands are the library calls below, with the same output as the TypeScript helper's commands: `a2a-propose` prints the pending plan and its `approvalUrl`, where only the owner approves; `--message-id` (the retry key) applies only to `a2a-send` and `a2a-propose`. Exit code 2 is a usage error and 1 a refused or failed operation.
+`<origin>` is the relay origin (`https://…`, or `http://` on loopback only). `token` prints the access token only when `--print-token` is given. The `a2a-*` commands are the library calls below, with the same output as the TypeScript helper's commands: `a2a-propose` prints the pending plan and its `approvalUrl`, where only the owner approves; `--message-id` (the retry key) applies only to `a2a-send` and `a2a-propose`. An option value that starts with `-` must be written `--option=<value>`, as Node's parser requires. Exit code 2 is a usage error and 1 a refused or failed operation.
 
 ## Library
 
