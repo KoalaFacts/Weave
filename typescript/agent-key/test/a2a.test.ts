@@ -30,7 +30,7 @@ test('sendA2aMessage_Queued_PostsOneJsonRpcSendMessageAndReturnsStatusAndReceipt
     const seen: Seen[] = [];
     const result = await sendA2aMessage(origin, key, token, addressId, {text: 'hello', messageId: 'retry-key-1', contextId: 'ctx'},
         relay(() => json(reply({status: 'queued', receipt: {messageId: 'r1', state: 'pending'}})), seen));
-    assert.deepEqual({status: result.status, receipt: result.receipt}, {status: 'queued', receipt: {messageId: 'r1', state: 'pending'}});
+    assert.deepEqual({status: result.status, messageId: result.messageId, receipt: result.receipt}, {status: 'queued', messageId: 'retry-key-1', receipt: {messageId: 'r1', state: 'pending'}});
     assert.equal(JSON.stringify(result).includes(secret), false, 'the answer text is not returned');
     assert.equal(seen.length, 1);
     assert.equal(seen[0]?.url, `${origin}/a2a/${addressId}`);
@@ -68,6 +68,10 @@ test('sendA2aMessage_JsonRpcError_A2aRpcErrorWithSafeWeaveCodeOnly', async () =>
         [{code: -32000, message: secret, data: {code: '\u001b[31m' + secret}}, -32000, 'unexpected-error-code'],
         [{code: 'x', data: null}, 0, null],
     ];
+    const limited = new Response(JSON.stringify({jsonrpc: '2.0', id: 1, error: {code: -32000, message: 'Weave refused the message', data: {status: 429, code: 'rate-limited'}}}),
+        {headers: {'Content-Type': 'application/json', 'Retry-After': '42'}});
+    await assert.rejects(sendA2aMessage(origin, key, token, addressId, {text: 'x'}, relay(() => limited)),
+        (thrown: unknown) => thrown instanceof A2aRpcError && thrown.code === 'rate-limited' && thrown.retryAfter === 42);
     for (const [error, rpcCode, code] of cases)
         await assert.rejects(sendA2aMessage(origin, key, token, addressId, {text: 'x'}, relay(() => json({jsonrpc: '2.0', id: 1, error}))),
             (thrown: unknown) => thrown instanceof A2aRpcError && thrown.rpcCode === rpcCode && thrown.code === code && !thrown.message.includes('xyz'),
@@ -77,7 +81,8 @@ test('sendA2aMessage_JsonRpcError_A2aRpcErrorWithSafeWeaveCodeOnly', async () =>
 test('sendA2aMessage_UnexpectedAnswer_UnexpectedResponseWithoutEchoingBody', async () => withKey(async key => {
     const answers: Response[] = [
         new Response(secret, {status: 200}),
-        json({jsonrpc: '2.0', id: 2, result: {}}),
+        json({...reply({status: 'queued', receipt: {}}), id: 2}),
+        json({...reply({status: 'queued', receipt: {}}), jsonrpc: '1.0'}),
         json(reply({status: 'read', receipt: {}})),
         json(reply({status: 'queued'})),
         json({jsonrpc: '2.0', id: 1, result: {task: {id: secret}}}),
@@ -85,6 +90,8 @@ test('sendA2aMessage_UnexpectedAnswer_UnexpectedResponseWithoutEchoingBody', asy
     for (const answer of answers)
         await assert.rejects(sendA2aMessage(origin, key, token, addressId, {text: 'x'}, relay(() => answer)),
             (error: unknown) => error instanceof WeaveHttpError && error.code === 'unexpected-response' && !error.message.includes('xyz'));
-    await assert.rejects(sendA2aMessage(origin, key, token, addressId, {text: 'x'}, relay(() => json({code: secret}, 429))),
-        (error: unknown) => error instanceof WeaveHttpError && error.status === 429 && error.code === null && !error.message.includes('xyz'));
+    await assert.rejects(sendA2aMessage(origin, key, token, addressId, {text: 'x'}, relay(() => json({code: '<b>' + secret}, 429))),
+        (error: unknown) => error instanceof WeaveHttpError && error.status === 429 && error.code === 'unexpected-error-code' && !error.message.includes('xyz'));
+    await assert.rejects(sendA2aMessage(origin, key, token, addressId, {text: 'x'}, relay(() => json({status: 403, code: 'forbidden'}, 403))),
+        (error: unknown) => error instanceof WeaveHttpError && error.status === 403 && error.code === 'forbidden');
 }));

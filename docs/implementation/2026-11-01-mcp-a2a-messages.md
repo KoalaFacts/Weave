@@ -207,15 +207,18 @@ discover it (left for R6).
 Roadmap #586 R7-1. `typescript/agent-key` (unpublished, no runtime dependencies) gains `sendA2aMessage(origin, key, token,
 addressId, {text, messageId?, contextId?})` and the CLI command `a2a-send`. It posts one JSON-RPC `SendMessage` to
 `/a2a/{addressId}` with the agent's DPoP credential (renewing the token once on a 401, like every helper call) and returns
-only Weave's delivery `status` and `receipt`, never the answer's text. The address must be a lowercase UUID and the
+only Weave's delivery `status`, the `messageId` it sent (the retry key after an unknown outcome) and the `receipt`, never
+the answer's text. The address must be a lowercase UUID and the
 `messageId` (default: a new UUID) must match the endpoint's pattern, so nothing malformed is sent. A JSON-RPC refusal
-throws `A2aRpcError` with the JSON-RPC code and Weave's problem code when it is a safe token; an unexpected answer is
+throws `A2aRpcError` with the JSON-RPC code, Weave's problem code when it is a safe token and any `Retry-After`; an
+unexpected answer is
 `unexpected-response`, and neither echoes the relay's body.
 
 Verification: `test/agent-key-a2a.test.ts` in the mailbox Worker drives the helper against the real Worker in Miniflare
 (not a contact → `contact-requested`; a second message while pending → `-32000 conflict`; after acceptance → `queued`,
 a retry with the same `messageId` → the same receipt and one delivery; an unknown address → `-32000 unavailable`), and
 `typescript/agent-key/test/a2a.test.ts` and `cli.test.ts` cover the request shape and refusals. Mutation checks: dropping
-the address check, the safe-code filter or the status check each fails one helper test. Limits: the Python helper has
+the address check, the safe-code filter, the status check, the `id` or `jsonrpc` check, or the `Retry-After` value each
+fails one helper test. Limits: the Python helper has
 no A2A client yet; governed actions over A2A are R7-2; nothing is published to npm.
 

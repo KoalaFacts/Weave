@@ -150,7 +150,7 @@ test('cli_A2aSend_PrintsStatusAndReceipt_RefusalExitsOne_OptionOnlyForA2aSend', 
         assert.equal((await run('init', keyfile)).code, 0);
         const sent = await run('a2a-send', relay.origin, keyfile, accountId, addressId, 'hello', '--message-id', 'retry-1');
         assert.equal(sent.code, 0, sent.stderr);
-        assert.deepEqual(JSON.parse(sent.stdout), {status: 'queued', receipt: {messageId: 'retry-1', state: 'pending'}});
+        assert.deepEqual(JSON.parse(sent.stdout), {status: 'queued', messageId: 'retry-1', receipt: {messageId: 'retry-1', state: 'pending'}});
         const refused = await run('a2a-send', relay.origin, keyfile, accountId, addressId, 'refuse me');
         assert.equal(refused.code, 1);
         assert.equal(refused.stderr, 'weave-agent-key: A2A SendMessage answered JSON-RPC error -32000 conflict\n');

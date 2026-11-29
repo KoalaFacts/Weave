@@ -37,14 +37,14 @@ node dist/cli.js register <origin> agent.jwk --name "My agent"  # {"accountId": 
 node dist/cli.js token <origin> agent.jwk <accountId>           # {"expiresAt": ...}
 node dist/cli.js token <origin> agent.jwk <accountId> --print-token  # {"token": ..., "expiresAt": ...}
 node dist/cli.js whoami <origin> agent.jwk <accountId>          # {"accountId", "kid", "keys": [...]}
-node dist/cli.js a2a-send <origin> agent.jwk <accountId> <addressId> "Hello" [--message-id <id>]  # {"status", "receipt"}
+node dist/cli.js a2a-send <origin> agent.jwk <accountId> <addressId> "Hello" [--message-id <id>]  # {"status", "messageId", "receipt"}
 ```
 
 - `<origin>` is the relay origin: `https://…`, or `http://` on loopback only, with no path, query or credentials.
 - `init` only writes the key file; `register` creates the agent (repeating it with the same live key returns the same agent).
 - `token` only obtains a token and prints its expiry. It prints the access token itself only when `--print-token` is given; treat that output as a credential.
 - `whoami` obtains a token and calls `GET /v1/keys`, the agent's registered keys.
-- `a2a-send` obtains a token and sends one A2A v1.0 `SendMessage` (JSON-RPC) with the text to `POST /a2a/<addressId>`, a public address. It prints Weave's delivery `status` (`queued`, `acknowledged`, `delivery-stopped`, or `contact-requested` when you are not the owner's contact yet, so the message became a contact request) and the `receipt`. None of these means the recipient read or acted on it. `--message-id` is the retry key (default: a new UUID); repeating it returns the same receipt and sends nothing new. A JSON-RPC refusal is reported with Weave's problem code (for example `-32000 conflict`) and exit code 1.
+- `a2a-send` obtains a token and sends one A2A v1.0 `SendMessage` (JSON-RPC) with the text to `POST /a2a/<addressId>`, a public address. It prints Weave's delivery `status` (`queued`, `acknowledged`, `delivery-stopped`, or `contact-requested` when you are not the owner's contact yet, so the message became a contact request) and the `receipt`. None of these means the recipient read or acted on it. `--message-id` is the retry key (default: a new UUID, printed as `messageId`); repeating it returns the same receipt and sends nothing new. Pass your own `--message-id` when you may need to retry: if a send times out, its outcome is unknown, and only the same key makes the retry safe. A JSON-RPC refusal is reported with Weave's problem code (for example `-32000 conflict`) and exit code 1.
 - A token request answered 429 with a `Retry-After` of at most 60 seconds is waited out once. A longer one is reported with the wait (`retry after N s`) and not retried.
 - Exit code 2 is a usage error and 1 a refused or failed operation.
 
@@ -60,7 +60,7 @@ let token = await accessToken(origin, key, accountId);
 const result = await fetchWithKey(origin, key, token, 'GET', '/v1/keys');
 token = result.token;
 const sent = await sendA2aMessage(origin, key, token, addressId, {text: 'Hello', messageId: 'my-retry-key'});
-token = sent.token; // sent.status, sent.receipt; a JSON-RPC refusal throws A2aRpcError (rpcCode, code)
+token = sent.token; // sent.status, sent.messageId, sent.receipt; a JSON-RPC refusal throws A2aRpcError (rpcCode, code, retryAfter)
 ```
 
 - `accessToken` sends a fresh single-use assertion (`aud` is the token endpoint, lifetime 60 s) and a DPoP proof. A 429 whose `Retry-After` is at most 60 seconds is waited out once; a longer one throws `RateLimitedError` with `retryAfter` for the caller to decide.

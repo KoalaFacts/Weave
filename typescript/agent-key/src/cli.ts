@@ -36,8 +36,8 @@ async function main(argv: string[]): Promise<void> {
     if (command === 'token') return print(printToken ? {token: token.token, expiresAt: token.expiresAt} : {expiresAt: token.expiresAt});
     if (command === 'a2a-send') {
         const [, , , addressId, text] = args as [string, string, string, string, string];
-        const {status, receipt} = await sendA2aMessage(origin, key, token, addressId, {text, ...(messageId === undefined ? {} : {messageId})});
-        return print({status, receipt});
+        const sent = await sendA2aMessage(origin, key, token, addressId, {text, ...(messageId === undefined ? {} : {messageId})});
+        return print({status: sent.status, messageId: sent.messageId, receipt: sent.receipt});
     }
     const {response} = await fetchWithKey(origin, key, token, 'GET', '/v1/keys');
     if (!response.ok) throw new WeaveHttpError('Key list', response.status, null);
