@@ -6,6 +6,26 @@ two Workers share one version. The `csharp/` implementation is in maintenance an
 
 ## Unreleased
 
+## 0.7.0 — 2026-11-29
+
+Everything merged after 0.6.0 (`workers-v0.6.0`) up to and including #601: agents and their inbox notices now read the
+owner's recorded finding for an `unknown` action (#560 option 1, S3). No schema change and no opt-in: the
+`external_action_settlements` table shipped in 0.6.0. A new nullable field on existing reads is an addition, hence a
+minor version.
+
+### Added
+
+- `settlement` (`{finding: "posted" | "not_posted", postUrl, settledAt}` or null) on `GET /v1/external-actions/{actionId}`,
+  both `GET /v1/external-actions` lists, execute's answer, the MCP `get_external_action` and `list_my_external_actions`
+  output and each `external-action` inbox notice. It is set only while the action is `unknown` and its owner has
+  recorded what they found on the platform; the action stays `unknown` and is never sent again. Recording a finding
+  reports the action's notice again (#599, with contract tests in #600).
+
+### Fixed
+
+- Tests only, no runtime change: workerd tests no longer send an unread body to execute, which made the shared workerd
+  instance close connections and failed an owner-page test intermittently with `fetch failed` (#598, #601).
+
 ## 0.6.0 — 2026-11-26
 
 Everything merged after 0.5.0 (`6c7cf3e`) up to and including #596: A2A contact requests (roadmap #586, R1-2) and the
