@@ -708,6 +708,14 @@ adapters first.
   Resend's `/reply` sends to the original's single reply-to address (or its sender when none is listed), which is
   what the execute-time check compares with the approved `to`; only fakes exercised it.
 
+## Governed actions over A2A (2026-11-29, roadmap #586 R4)
+
+R4-1: `POST /a2a/actions` (`src/a2a-actions.ts`) lets an A2A client propose an external action or read one of its own with a JSON-RPC `SendMessage` whose Message declares the extension `#governed-actions` ([protocol](../../protocol/weave-mailbox/v1/README.md#governed-actions)). It calls `proposeExternalAction` and `getExternalAction` with the HTTP API's `keyCaller`, so validation, the owner and credential checks, limits and errors are those of `/v1/external-actions`; the Message `messageId` is the proposal's idempotency key. The JSON-RPC envelope checks are shared with the inbound endpoint (`readSendMessage`, `rpcFailure` in `src/a2a-endpoint.ts`). Nothing is dispatched; execute stays on `/v1` and MCP (R4-2 next).
+
+Decision: one Weave-hosted endpoint, not a per-address one, because the agent acts for itself, not as a recipient; an explicit extension and a typed data part rather than free text, so no wording in a Message is ever read as a request, and approval stays on Weave's page.
+
+Verification: `test/a2a-actions.test.ts` (built Worker, real D1): a proposal is pending, sends nothing to the provider, and equals the HTTP view of the same action; `external-action.get` reads it; a retry of the same Message returns the same action and a changed one with the same `messageId` is a conflict; another agent's action is unavailable; an unauthenticated call is 401; an unowned agent is refused `unowned-agent`; a missing or empty extension, `ROLE_AGENT`, `taskId`, a text part, two parts, an unknown type such as `external-action.execute`, a bad action ID, an extra field, a missing `messageId`, a bad `contextId`, non-empty `metadata`, another `mediaType` and an extra `get` field are invalid params and propose nothing. Mutations caught: the extension check removed, the idempotency key dropped, and (review) the messageId, contextId, metadata and get-field checks each removed.
+
 ## Reusing Hermes messaging adapters
 
 Use the [existing `PublishingAdapter` contract](../../typescript/mailbox-worker/src/publishing.ts) for each outgoing channel. Its connector verifies the signed-in owner's credential and a stable target. Its rules describe the payload that can be approved, and its publish function returns a confirmed receipt or a definite refusal. An uncertain outcome is recorded by Weave and never replayed. Preserve each imported module's revision, source path and license alongside the port.

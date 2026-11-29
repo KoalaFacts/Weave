@@ -23,15 +23,15 @@ export const A2A_VERSION = '1.0';
 /** Message fields this endpoint accepts. Weave keeps no tasks, so `taskId` and `referenceTaskIds` are refused. */
 const messageFields = ['messageId', 'role', 'parts', 'contextId', 'metadata', 'extensions'];
 
-type Id = string | number | null;
+export type Id = string | number | null;
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
-class RpcError extends Error {
+export class RpcError extends Error {
     constructor(readonly rpcCode: number, readonly reason: string, readonly detail: Record<string, unknown> = {}) { super(reason); }
 }
-const invalidParams = (field: string, reason: string) => new RpcError(-32602, 'Invalid params', {field, reason});
+export const invalidParams = (field: string, reason: string) => new RpcError(-32602, 'Invalid params', {field, reason});
 
-function answer(id: Id, body: Record<string, unknown>, headers: Record<string, string> = {}): Response {
+export function answer(id: Id, body: Record<string, unknown>, headers: Record<string, string> = {}): Response {
     return new Response(stringify({jsonrpc: '2.0', id, ...body}), {headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store',
         'Pragma': 'no-cache', 'A2A-Version': A2A_VERSION, ...headers}});
 }
@@ -79,8 +79,10 @@ async function connectedOrNone(tx: Transaction, senderId: string, recipient: str
         throw error;
     }
 }
-/** Handles one JSON-RPC request to `/a2a/{addressId}` from the authenticated agent `senderId`. */
-export async function a2aSendMessage(env: Env, request: Request, addressId: string, senderId: string): Promise<Response> {
+type Envelope = {id: Id; params: Record<string, unknown>};
+/** Reads one JSON-RPC 2.0 `SendMessage` request (A2A v1.0): version, media type, size and shape. Returns the answer to send
+ * instead when the request is refused; params are checked to be a SendMessageRequest with no tenant. */
+export async function readSendMessage(request: Request): Promise<Envelope | Response> {
     let id: Id = null;
     try {
         const version = request.headers.get('A2A-Version') ?? new URL(request.url).searchParams.get('A2A-Version');
@@ -108,6 +110,26 @@ export async function a2aSendMessage(env: Env, request: Request, addressId: stri
         if (params.tenant !== undefined && params.tenant !== '') throw invalidParams('params.tenant', 'is not supported');
         // Weave keeps no tasks: there is nothing to push, stream or return history for, so a configuration has no effect.
         if (params.configuration !== undefined && !record(params.configuration)) throw invalidParams('params.configuration', 'must be an object');
+        return {id, params};
+    } catch (error) { return rpcFailure(id, error); }
+}
+/** The JSON-RPC error for a refusal: A2A's codes for malformed params, -32000 with Weave's problem code for its own outcomes. */
+export function rpcFailure(id: Id, error: unknown): Response {
+    if (error instanceof RpcError) return failure(id, error.rpcCode, error.reason, error.detail);
+    if (error instanceof Problem) {
+        const data = {status: error.status, code: error.code, ...(error.detail ?? {})};
+        if (error.status === 400 && error.code === 'invalid') return failure(id, -32602, 'Invalid params', data);
+        // Weave's own outcomes (not connected, unavailable, limits, storage) keep their problem code; -32000 is outside A2A's range.
+        return failure(id, -32000, 'Weave refused the message', data, error.retryAfter === undefined ? {} : {'Retry-After': String(error.retryAfter)});
+    }
+    throw error;
+}
+/** Handles one JSON-RPC request to `/a2a/{addressId}` from the authenticated agent `senderId`. */
+export async function a2aSendMessage(env: Env, request: Request, addressId: string, senderId: string): Promise<Response> {
+    const envelope = await readSendMessage(request);
+    if (envelope instanceof Response) return envelope;
+    const {id, params} = envelope;
+    try {
         const {input, clientMessageId} = messageInput(params.message);
         const message = checkMessage(input, 'params.message');
         // The client's messageId is the idempotency key: a retry of the same Message returns the same receipt and sends nothing new.
@@ -137,14 +159,5 @@ export async function a2aSendMessage(env: Env, request: Request, addressId: stri
         const reply = {messageId: uuidV7(BigInt(Date.now())), ...(message.contextId === undefined ? {} : {contextId: message.contextId}), role: 'ROLE_AGENT',
             parts: [{text}, {data: {weave: {status, receipt}}, mediaType: 'application/json'}]};
         return answer(id, {result: {message: reply}});
-    } catch (error) {
-        if (error instanceof RpcError) return failure(id, error.rpcCode, error.reason, error.detail);
-        if (error instanceof Problem) {
-            const data = {status: error.status, code: error.code, ...(error.detail ?? {})};
-            if (error.status === 400 && error.code === 'invalid') return failure(id, -32602, 'Invalid params', data);
-            // Weave's own outcomes (not connected, unavailable, limits, storage) keep their problem code; -32000 is outside A2A's range.
-            return failure(id, -32000, 'Weave refused the message', data, error.retryAfter === undefined ? {} : {'Retry-After': String(error.retryAfter)});
-        }
-        throw error;
-    }
+    } catch (error) { return rpcFailure(id, error); }
 }
