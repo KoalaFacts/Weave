@@ -246,6 +246,7 @@ test('a2aSendStreamingMessage_AcceptedContact_OneSseEventWithTheSendMessageAnswe
         assert.equal(response.headers.get('A2A-Version'),'1.0');
         const text=await response.text();
         // Exactly one event, then the stream ends: Weave keeps no task, so nothing else follows.
+        assert.ok(text.endsWith('\n\n'),'the event is terminated by a blank line');
         const events=text.split('\n\n').filter(Boolean);
         assert.equal(events.length,1,text);assert.match(events[0],/^data: /);
         const event=JSON.parse(events[0].slice('data: '.length));

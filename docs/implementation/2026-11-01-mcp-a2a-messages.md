@@ -197,5 +197,7 @@ keeps `SendMessage` only.
 Verification: workerd tests `a2aSendStreamingMessage_AcceptedContact_OneSseEventWithTheSendMessageAnswerThenEnd`,
 `a2aSendStreamingMessage_Refused_PlainJsonRpcErrorNoStreamNothingStored` and
 `a2aGovernedAction_SendStreamingMessage_MethodNotFoundAndNothingProposed`. Mutation checks: answering the stream as plain
-JSON fails the first; accepting the method on `/a2a/actions` fails the third. Limit: no long-lived stream of the
-receipt's later states.
+JSON fails the first; accepting the method on `/a2a/actions` fails the third. Limits: no long-lived stream of the
+receipt's later states; nothing advertises `capabilities.streaming`, because Weave serves no card of its own (the card is
+the owner's, and `a2aInterface` has no capabilities field), so a client that streams only when a card says so will not
+discover it (left for R6).
