@@ -116,7 +116,7 @@ test('a2aPush_EndpointFailsOrRedirects_SendStillQueuedAndNotRetried',async()=>{
 });
 
 test('a2aPush_RefusedSend_NothingPushed',async()=>withReceiver(async(h,pushed)=>{
-    const {a,b,generation,token}=await pair(h);
+    const {a,b,generation}=await pair(h);
     await declare(h,b,[{url:endpoint,protocolBinding:'JSONRPC'}]);
     assert.equal((await h.request('/v1/messages',a,'POST',{version:2,recipientAccountId:b.accountId,contactGeneration:generation,
         connectionToken:'a'.repeat(64),payload:payload('wrong token')})).status,409);
