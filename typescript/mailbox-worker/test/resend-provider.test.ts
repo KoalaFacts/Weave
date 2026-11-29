@@ -81,6 +81,23 @@ test('sendReply_NoReplyToField_UsesSender', async () => {
     await withResend({original: () => Response.json(inbound({reply_to: []}))}, async () => assert.equal((await send()).status, 'completed'));
 });
 
+test('mailAddress_QuotedDisplayName_ReturnsAddress', () => {
+    assert.equal(mailAddress('"Doe, John" <John@Example.com>'), 'john@example.com');
+    assert.equal(mailAddress('"Ops; \\"Desk\\": <x@y>" <ops@example.com>'), 'ops@example.com');
+    assert.equal(mailAddress('Doe, John <john@example.com>'), null);
+    assert.equal(mailAddress('Desk: <john@example.com>'), null);
+    assert.equal(mailAddress('a@b.co <john@example.com>'), null);
+    assert.equal(mailAddress('"Doe <john@example.com>'), null);
+    assert.equal(mailAddress('"A, B" <a@b.co>, C <c@d.co>'), null);
+});
+
+test('sendReply_QuotedSenderWithComma_RepliesOnce', async () => {
+    await withResend({original: () => Response.json(inbound({from: '"Doe, John" <Ana@Example.com>', reply_to: []}))}, async calls => {
+        assert.equal((await send()).status, 'completed');
+        assert.equal(calls.filter(call => call.method === 'POST').length, 1);
+    });
+});
+
 test('sendReply_OriginalNotRepliable_RejectsWithNothingSent', async () => {
     const cases: [() => Response, string][] = [
         [() => Response.json(inbound({direction: 'outbound'})), 'resend-reply-not-supported'],

@@ -691,13 +691,15 @@ adapters first.
   operation still 8,000 (`maxContent` on `ExternalProvider`; OpenAPI and the MCP schema publish 98,000 as the
   ceiling, and content over it is refused with `must be at most 8000 characters (98000 for reply_email)`).
 - **Execute:** after `dispatching` is committed, Weave re-reads the original email; unless it is inbound with exactly one
-  reply-to address (or, with none listed, its sender) equal to `to`, the action fails with nothing sent
+  reply-to address (or, with none listed, its sender) equal to `to`, the action fails with nothing sent (an address is
+  bare, `Name <address>` with no `,;@:"` in the name, or `"quoted name" <address>` with any characters quoted, e.g.
+  `"Doe, John" <john@example.com>`; Envoylet request `reply-display-name-comma`)
   (`resend-reply-not-supported`, `resend-recipient-mismatch`, `resend-email-not-found`, `resend-email-unreadable`,
   `resend-refused-<status>`, `resend-unavailable`). Then one `POST …/reply` with `{text, cc: [], bcc: []}` and the action
   ID as `Idempotency-Key` (hex-encoded if it ever falls outside Resend's `[A-Za-z0-9_-]{1,256}`). A 2xx with an email ID
   completes (receipt = that ID); other 4xx except 408 and 409 fail; 408, 409 (the same key still executing at Resend),
   5xx, a timeout, a network error or an unreadable 2xx leave the action `unknown`, never sent again.
-- **Verification:** `test/resend-provider.test.ts` (10 unit tests against a fake Resend) and `test/resend.test.ts` (5
+- **Verification:** `test/resend-provider.test.ts` (12 unit tests against a fake Resend) and `test/resend.test.ts` (5
   workerd tests: connect seals the key and lists `reply_email`; per-operation limits; approve → execute re-reads, then
   replies once with the action key; a changed original fails with nothing sent; refusals fail and uncertain answers stay
   `unknown`, never re-sent). Mutation checks are listed on the PR.

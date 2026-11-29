@@ -25,10 +25,10 @@ export type Reply = {text: string; email: {threadId: string; emailId: string; to
 
 const replyShape = 'must be JSON {text, email: {threadId, emailId, to}}';
 
-/** The bare address of `value` (a bare address or `Name <address>`), lower-cased; null when it is not exactly one address. */
+/** The bare address of `value` (a bare address, `Name <address>` with no `,;@:"` in the name, or `"quoted name" <address>`), lower-cased; null when it is not exactly one address. */
 export function mailAddress(value: unknown): string | null {
     if (typeof value !== 'string' || value.length > 512 || /[\r\n]/.test(value)) return null;
-    const raw = value.trim(), display = /^[^<>,;]*<([^<>]+)>$/.exec(raw);
+    const raw = value.trim(), display = /^(?:"(?:[^"\\]|\\.)*"\s*|[^<>,;@:"]*)<([^<>]+)>$/.exec(raw);
     const bare = (display ? display[1] : raw).trim();
     return mailbox.test(bare) ? bare.toLowerCase() : null;
 }
