@@ -213,17 +213,27 @@ test('cli_Connect_RegistersChecksTokenAndAsksTheOwner_OwnerOptionOnlyForConnect'
         const {kid} = JSON.parse((await run('init', keyfile)).stdout) as {kid: string};
         const plain = await run('connect', relay.origin, keyfile, '--name', 'helper test');
         assert.equal(plain.code, 0, plain.stderr);
-        assert.deepEqual(JSON.parse(plain.stdout), {accountId, kid, expiresAt: JSON.parse(plain.stdout).expiresAt, binding: null});
+        const printed = JSON.parse(plain.stdout) as {expiresAt: unknown};
+        assert.equal(typeof printed.expiresAt, 'string');
+        assert.ok(!Number.isNaN(Date.parse(String(printed.expiresAt))));
+        assert.deepEqual(printed, {accountId, kid, expiresAt: printed.expiresAt, binding: null});
         assert.ok(!(plain.stdout + plain.stderr).includes(issuedToken));
         const owned = await run('connect', relay.origin, keyfile, '--owner', 'github:123456');
         assert.equal(owned.code, 0, owned.stderr);
-        assert.deepEqual(JSON.parse(owned.stdout).binding, {requestId: addressId, agentId: accountId, human: 'github:123456', status: 'pending',
-            createdAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-02T00:00:00Z'});
+        const ownedOut = JSON.parse(owned.stdout) as {expiresAt: unknown};
+        assert.equal(typeof ownedOut.expiresAt, 'string');
+        assert.deepEqual(ownedOut, {accountId, kid, expiresAt: ownedOut.expiresAt, binding: {requestId: addressId, agentId: accountId,
+            human: 'github:123456', status: 'pending', createdAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-02T00:00:00Z'}});
+        assert.ok(!(owned.stdout + owned.stderr).includes(issuedToken));
         const refused = await run('connect', relay.origin, keyfile, '--owner', 'github:999');
         assert.equal(refused.code, 1);
         assert.equal(refused.stdout, '');
         assert.equal(refused.stderr, 'weave-agent-key: Binding request answered HTTP 409 conflict\n');
-        assert.equal((await run('connect', relay.origin, keyfile, '--owner', 'alice')).code, 1, 'a malformed human is refused');
+        const fresh = join(dir, 'fresh.jwk');
+        assert.equal((await run('init', fresh)).code, 0);
+        const malformed = await run('connect', 'https://relay.invalid', fresh, '--owner', 'alice');
+        assert.equal(malformed.code, 2, 'a malformed human is a usage error before any request (the origin does not resolve)');
+        assert.match(malformed.stderr, /--owner must be github:/);
         assert.equal((await run('register', relay.origin, keyfile, '--owner', 'github:1')).code, 2);
         assert.equal((await run('connect', relay.origin)).code, 2);
     } finally {

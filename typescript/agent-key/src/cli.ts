@@ -43,10 +43,13 @@ async function main(argv: string[]): Promise<void> {
     const key = await loadKey(keyfile);
     if (command === 'register') return print({...await register(origin, key, name === undefined ? {} : {displayName: name}), kid: key.kid});
     if (command === 'connect') {
+        // Checked before any request, so a typo never registers an agent first.
+        if (owner !== undefined && !/^github:[1-9][0-9]{0,19}$/.test(owner)) throw new UsageError('--owner must be github:<numeric GitHub user ID>.');
         const registered = await register(origin, key, name === undefined ? {} : {displayName: name});
-        const issued = await accessToken(origin, key, registered.accountId);
-        const binding = owner === undefined ? null : (await requestBinding(origin, key, issued, owner)).request;
-        return print({accountId: registered.accountId, kid: key.kid, expiresAt: issued.expiresAt, binding});
+        let current = await accessToken(origin, key, registered.accountId);
+        let binding = null;
+        if (owner !== undefined) ({request: binding, token: current} = await requestBinding(origin, key, current, owner));
+        return print({accountId: registered.accountId, kid: key.kid, expiresAt: current.expiresAt, binding});
     }
     const token = await accessToken(origin, key, accountId);
     if (command === 'token') return print(printToken ? {token: token.token, expiresAt: token.expiresAt} : {expiresAt: token.expiresAt});

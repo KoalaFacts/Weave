@@ -265,7 +265,9 @@ human before any request, and safe-code-only errors; dropping the human check, t
 request-ID shape check or the `kid` header, or moving `iat` outside 60 s, each fails a test; the #621 verifier also drove it
 against the built Worker once (pending, same `requestId` on repeat, `409` for another human). 2/3 adds the CLI's `connect
 <origin> <keyfile> [--name] [--owner github:<id>]`: register (or find) the agent, obtain a token, optionally request the
-binding, and print `{accountId, kid, expiresAt, binding}`, never the token; `cli.test.ts` covers output, refusal line and
-option scope, and dropping the `--owner` scope check, the binding call or the arity, or printing the token, each fails a test.
+binding (a malformed `--owner` is a usage error before any request), and print `{accountId, kid, expiresAt, binding}`, never the
+token; `cli.test.ts` covers output, refusal line and
+option scope, and dropping the `--owner` scope or format check, the binding call or the arity, or printing the token (also only
+with a binding), each fails a test.
 Limits: no permanent Worker-backed test; the Python side follows.
 
