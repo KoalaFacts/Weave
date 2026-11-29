@@ -55,7 +55,7 @@ test('proposeA2aAction_NoMessageId_NewUuidEachCall', async () => withKey(async k
     assert.notEqual(sentMessage(seen[0]).messageId, sentMessage(seen[1]).messageId);
 }));
 
-test('getA2aActionAndExecuteA2aAction_SendOnlyTypeAndActionId', async () => withKey(async key => {
+test('getA2aActionAndExecuteA2aAction_ValidActionId_SendOnlyTypeAndActionId', async () => withKey(async key => {
     const seen: Seen[] = [];
     const options = relay(() => json(reply({action: {...pending, status: 'completed'}})), seen);
     assert.equal((await getA2aAction(origin, key, token, actionId, options)).action.status, 'completed');

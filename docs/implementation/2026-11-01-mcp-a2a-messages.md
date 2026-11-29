@@ -238,6 +238,6 @@ provider: an unowned agent is refused `conflict (unowned-agent)`; a proposal is 
 pending and sends nothing; after the owner approves on the owner page execute sends exactly once and a repeat sends
 nothing; `getA2aAction` equals `GET /v1/external-actions/{id}`; an unknown action is refused. `test/a2a-actions.test.ts`
 and `cli.test.ts` in the helper cover the request shape, input checks and refusals. Mutation checks: dropping the
-answered-action match, the extension, the action-ID shape check on the answer, the action-ID path guard or the reason's
+answered-action match, the extension, the action-ID shape check on the answer, the action-ID input check or the reason's
 safe-token filter each fails a helper test. Limits: the Python helper has no A2A client yet; nothing is published to npm.
 

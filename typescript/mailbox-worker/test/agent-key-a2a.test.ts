@@ -111,7 +111,7 @@ test('helperA2aActions_ProposeExecuteBeforeAndAfterOwnerApproval_SentExactlyOnce
         const {response} = await fetchWithKey(origin, key, token, 'GET', '/v1/external-actions/' + proposed.action.actionId, undefined, options);
         assert.deepEqual(read.action, await response.json(), 'the helper returns the same action view as HTTP');
 
-        // Another agent's action is unavailable, like HTTP's 404.
+        // An unknown action is refused, like HTTP's 404.
         await assert.rejects(getA2aAction(origin, key, token, randomUUID(), options),
             (error: unknown) => error instanceof A2aRpcError && error.rpcCode === -32000 && error.code !== null);
     } finally { await rm(dir, {recursive: true, force: true}); await h.close(); }

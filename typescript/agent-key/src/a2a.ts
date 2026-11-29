@@ -28,7 +28,7 @@ export class A2aRpcError extends Error {
 }
 
 const statuses = new Set<string>(['queued', 'acknowledged', 'delivery-stopped', 'contact-requested']);
-// Weave's address and action IDs are lowercase UUIDs; anything else could change the path.
+// Weave's address and action IDs are lowercase UUIDs; an address ID is a path segment, so anything else could change the path.
 export const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const messageIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
 export const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
