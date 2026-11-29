@@ -6,6 +6,13 @@ two Workers share one version. The `csharp/` implementation is in maintenance an
 
 ## Unreleased
 
+## 0.10.0 — 2026-11-29
+
+Everything merged after 0.9.0 up to and including #609: governed actions over A2A (roadmap #586 R4). 0.9.0 was
+recorded but never deployed on its own, so this is also the first deploy of its wake push. No schema change and no opt-in
+flag on the dispatch. A new A2A route and extension that leave every `/v1` and MCP contract unchanged are additions,
+hence a minor version.
+
 ### Added
 
 - Governed actions over A2A (roadmap #586 R4-1): `POST /a2a/actions` takes a JSON-RPC `SendMessage` whose Message declares
