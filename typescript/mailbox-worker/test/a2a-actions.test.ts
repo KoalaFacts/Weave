@@ -183,3 +183,15 @@ test('a2aGovernedAction_Execute_UnknownOutcomeNeverSentAgain_OtherAgentRefused',
         assert.equal(calls.length, 0);
     });
 });
+
+test('a2aGovernedAction_SendStreamingMessage_MethodNotFoundAndNothingProposed', async () => {
+    await scenario(async (h, calls) => {
+        const {agent} = await ownedAgent(h);
+        const response = await h.fetchAs(agent, 'http://localhost/a2a/actions', {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({jsonrpc: '2.0', id: 3, method: 'SendStreamingMessage', params: {message: message(proposal)}})});
+        const body = await response.json() as any;
+        assert.equal(body.error.code, -32601); assert.equal(body.error.data.reason, 'only SendMessage is supported');
+        const listed = await h.ok('/v1/external-actions?waiting=true', agent);
+        assert.equal(listed.actions.length, 0); assert.equal(calls.length, 0);
+    });
+});

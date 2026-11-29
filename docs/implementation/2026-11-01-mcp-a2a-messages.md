@@ -183,3 +183,19 @@ Decision: a wake hint rather than the message itself. Pushing the content would 
 Limits: one attempt, 5-second timeout, no redirects, answer ignored and nothing recorded, so a recipient that is down misses the hint and still has the message pending in its inbox; a push is never an ACK. The push is not authenticated. At most 4 pushes per request (a request admits at most one message).
 
 Verification: `test/a2a-push.test.ts` (built Worker, real D1 via Miniflare, outbound requests recorded): an HTTP `/v1/messages` send pushes once to the JSON-RPC interface (not the gRPC one) with the exact body and no content, sender or token, the message stays pending, a same-ID retry pushes nothing and an A2A send pushes its own message; no card, a card without the extension and a gRPC-only card push nothing (positive control last); a thrown, 500 or 302 answer leaves the send queued with one attempt; a refused send pushes nothing; a contact request and a decision reply to opted-in agents push nothing; a card whose address is no longer public is not used; a unit test checks `redirect: 'manual'`, the timeout signal, and that Weave's own origin, plain `http`, IP literals, `localhost`, unreadable and not-opted-in cards are skipped without stopping the search; a unit test of `atomic` checks that only the attempt that committed adds its wakes and a refused operation or failed batch adds none. Mutations caught: no wake recorded in `admit`, the commit hook removed, the hook moved before the commit, the `purpose === 0` guard removed, any binding accepted, redirects followed, own origin not skipped, `http` accepted, the opt-in check removed. Independent review (2026-11-29, PASS) found the last two untested and the URL rule weaker than the webhook one; all three fixed in the PR.
+
+## Streaming SendMessage to a public address (2026-11-29)
+
+Roadmap #586 R5-1. `POST /a2a/{addressId}` also accepts the A2A v1.0 method `SendStreamingMessage` with the same
+`SendMessageRequest`. It runs the same send as `SendMessage` (same admission, contact-request path, idempotency key and
+limits; both methods share one key space, so a retry over either returns the same receipt). The answer is
+`text/event-stream` with exactly one event, `data: ` and the same JSON-RPC response `SendMessage` returns
+(`{"result": {"message": ...}}`), and then the stream ends. Weave keeps no task, so the event describes delivery only and
+never the recipient's processing. A refusal stays a plain JSON-RPC answer, since no stream has started. `/a2a/actions`
+keeps `SendMessage` only.
+
+Verification: workerd tests `a2aSendStreamingMessage_AcceptedContact_OneSseEventWithTheSendMessageAnswerThenEnd`,
+`a2aSendStreamingMessage_Refused_PlainJsonRpcErrorNoStreamNothingStored` and
+`a2aGovernedAction_SendStreamingMessage_MethodNotFoundAndNothingProposed`. Mutation checks: answering the stream as plain
+JSON fails the first; accepting the method on `/a2a/actions` fails the third. Limit: no long-lived stream of the
+receipt's later states.

@@ -8,6 +8,12 @@ two Workers share one version. The `csharp/` implementation is in maintenance an
 
 ### Added
 
+- Streaming to a public address (roadmap #586 R5-1): `/a2a/{addressId}` also takes A2A `SendStreamingMessage`, which sends
+  exactly like `SendMessage` and answers with a `text/event-stream` of one event (the same JSON-RPC answer) and then ends.
+  The event describes delivery only. `/a2a/actions` still takes `SendMessage` only. No schema change.
+
+### Added
+
 - Governed actions over A2A (roadmap #586 R4-1): `POST /a2a/actions` takes a JSON-RPC `SendMessage` whose Message declares
   the extension `https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#governed-actions` and proposes an external action or reads one of the caller's own. Same rules
   and answer as `/v1/external-actions`, including `approvalUrl`; approval stays on Weave's page. No schema change.

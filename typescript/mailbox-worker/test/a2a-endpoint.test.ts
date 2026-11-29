@@ -233,3 +233,48 @@ test('directory_PublicAddress_AdvertisesWeaveA2aInterfaceThatAcceptsSendMessage'
         assert.ok(own.items.length>0);assert.ok(own.items.every((item:any)=>item.a2aInterface===undefined));
     }finally{await h.close();}
 });
+
+test('a2aSendStreamingMessage_AcceptedContact_OneSseEventWithTheSendMessageAnswerThenEnd',async()=>{
+    const h=await start();
+    try{
+        const {a,b}=await pair(h);await connect(h,a,b);
+        const messageId=randomUUID();
+        const response=await h.fetchAs(a,'http://localhost/a2a/'+b.cardId,{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({...rpc(userMessage('streamed hello',messageId,{contextId:'ctx-s'})),method:'SendStreamingMessage'})});
+        assert.equal(response.status,200);
+        assert.match(response.headers.get('Content-Type')??'',/^text\/event-stream/);
+        assert.equal(response.headers.get('A2A-Version'),'1.0');
+        const text=await response.text();
+        // Exactly one event, then the stream ends: Weave keeps no task, so nothing else follows.
+        const events=text.split('\n\n').filter(Boolean);
+        assert.equal(events.length,1,text);assert.match(events[0],/^data: /);
+        const event=JSON.parse(events[0].slice('data: '.length));
+        assert.equal(event.jsonrpc,'2.0');assert.equal(event.id,7);assert.equal(event.error,undefined);
+        assert.equal(event.result.task,undefined,'Weave keeps no task');
+        const reply=event.result.message;
+        assert.equal(reply.role,'ROLE_AGENT');assert.equal(reply.contextId,'ctx-s');
+        assert.equal(reply.parts[1].data.weave.status,'queued');
+        const items=await inboxFrom(h,b,a);
+        assert.equal(items.length,1);assert.equal(reply.parts[1].data.weave.receipt.messageId,items[0].envelope.payload.messageId);
+        // The same messageId over SendMessage is a retry of the same Message: same receipt, nothing new delivered.
+        const retry=await send(h,a,b.cardId,rpc(userMessage('streamed hello',messageId,{contextId:'ctx-s'})));
+        assert.equal(retry.body.result.message.parts[1].data.weave.receipt.messageId,items[0].envelope.payload.messageId);
+        assert.equal((await inboxFrom(h,b,a)).length,1);
+    }finally{await h.close();}
+});
+
+test('a2aSendStreamingMessage_Refused_PlainJsonRpcErrorNoStreamNothingStored',async()=>{
+    const h=await start();
+    try{
+        const {a,b}=await pair(h);await connect(h,a,b);
+        const response=await h.fetchAs(a,'http://localhost/a2a/'+b.cardId,{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({...rpc(userMessage('x',undefined,{role:'ROLE_AGENT'})),method:'SendStreamingMessage'})});
+        assert.match(response.headers.get('Content-Type')??'',/^application\/json/);
+        const body=await response.json() as any;
+        assert.equal(body.error.code,-32602);assert.equal(body.error.data.field,'params.message.role');
+        const unknown=await send(h,a,b.cardId,{...rpc(userMessage('x')),method:'SubscribeToTask'});
+        assert.equal(unknown.body.error.code,-32601);
+        assert.equal(unknown.body.error.data.reason,'only SendMessage and SendStreamingMessage are supported');
+        assert.equal((await inboxFrom(h,b,a)).length,0);
+    }finally{await h.close();}
+});
