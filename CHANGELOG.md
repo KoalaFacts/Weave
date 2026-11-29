@@ -6,13 +6,21 @@ two Workers share one version. The `csharp/` implementation is in maintenance an
 
 ## Unreleased
 
+## 0.8.0 — 2026-11-29
+
+Everything merged after 0.7.0 (`workers-v0.7.0`) up to and including #603: email replies as a governed action
+(roadmap #586 R2). No schema change and no opt-in: the existing credential and action tables carry it. A new provider
+and operation, and a higher published `content` ceiling that no previously valid request exceeds, are additions, hence
+a minor version.
+
 ### Added
 
 - Email replies as a governed action (roadmap #586 R2): an owner connects a Resend API key and inbox on Weave's page
   (provider `resend`); the agent proposes `reply_email` with `{text, email: {threadId, emailId, to}}`; after the owner
   approves that exact reply, execute re-reads the original (inbound, its one reply-to equal to `to`) and replies once
   with no CC or BCC. A 408, 409 or 5xx answer leaves the action `unknown`, never sent again. `content` may be up to
-  98000 characters for `reply_email`; every other operation still takes 8000. No schema change.
+  98000 characters for `reply_email`; every other operation still takes 8000. An address with a quoted display name
+  (`"Doe, John" <john@example.com>`) is accepted. No schema change (#603).
 
 ## 0.7.0 — 2026-11-29
 
