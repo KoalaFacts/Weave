@@ -241,6 +241,26 @@ The past-actions list stopped at the 20 newest, so an app could not show older h
   the cursor without the ownership check, accepting `before` on the waiting list, accepting a repeated `before`.
 - Cost: as the newest page, plus one by-ID read of the cursor row.
 
+## Finding an action by its key (2026-11-29)
+
+A caller whose keyed propose answer was lost could learn whether the plan exists only by repeating the proposal, which
+creates a pending plan when the first request never reached Weave (Envoylet#456 relies on that).
+
+- `GET /v1/external-actions?idempotencyKey=<key>` returns `{actions: [...]}` with the one action this agent proposed with
+  that `Idempotency-Key`, in its current state (any status, with its tracked `publication`), or an empty list when this
+  agent never used the key. It never proposes and never reserves the key. Another agent's key lists nothing, as an
+  unused one does: the key lookup is scoped to the calling account and the action row is checked again.
+- The key has the header's syntax (1 to 128 characters of letters, digits, `.`, `_`, `:`, `-`). Malformed or repeated is
+  `400 invalid` with `field: idempotencyKey`; given with `waiting` or `before` it is `400 invalid`, `not with waiting or
+  before`.
+- No schema change (the existing `external_action_keys` table); HTTP only. Over MCP, repeating `propose_external_action`
+  with the same `idempotencyKey` still returns the original action.
+- Verification (`test/external-actions.test.ts`, through the worker's HTTP entry):
+  `findExternalActionByKey_KeyedProposal_ListsThatActionInItsCurrentState` (the same view as the by-ID read, and still
+  found after rejection), `findExternalActionByKey_UnusedOrAnotherAgentsKey_ListsNothingAndCreatesNothing` (the action
+  count is unchanged and the key stays free for a later proposal),
+  `findExternalActionByKey_MalformedRepeatedOrCombined_InvalidField`.
+
 ## Listing over MCP (2026-11-22)
 
 Both lists were HTTP only, so an agent connected over MCP that lost a propose answer, or wanted to show recent posts,
