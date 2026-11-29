@@ -1507,3 +1507,54 @@ test('ownerPendingAction_ActionBeyondTheOverviewCap_FoundByIdForItsOwnerOnly', (
     await h.db.prepare('UPDATE humans SET frozen_at=updated_at WHERE human_id=?').bind(humanId).run();
     assert.deepEqual(await ownerPendingAction(environment(h), humanId, actionId), {frozen: true});
 }));
+
+// An app whose keyed propose answer was lost looks the plan up by its key without proposing again (KoalaFacts/Weave#365, Envoylet#456).
+const byKey = async (h: Harness, as: AgentCredential, key: string) => {
+    const response = await h.request('/v1/external-actions?idempotencyKey=' + encodeURIComponent(key), as);
+    assert.equal(response.status, 200, await response.clone().text());
+    return (await response.json() as {actions: {actionId: string; status: string}[]}).actions;
+};
+
+test('findExternalActionByKey_KeyedProposal_ListsThatActionInItsCurrentState', () => scenario(async ({h}) => {
+    const {agent, humanId} = await ownedAgent(h);
+    const proposed = await (await proposeKeyed(h, agent, 'envoylet:reply-7')).json() as {actionId: string};
+    await proposeKeyed(h, agent, 'envoylet:reply-8', {credentialRef: 'linkedin-main', operation: 'publish_text', content: 'Another plan.'});
+    const viaId = await (await h.request('/v1/external-actions/' + proposed.actionId, agent)).json();
+    assert.deepEqual(await byKey(h, agent, 'envoylet:reply-7'), [viaId], 'the same view as reading the action by its ID');
+    assert.deepEqual(await decide(h, humanId, {kind: 'reject-action', requestId: proposed.actionId}), {ok: true});
+    assert.deepEqual((await byKey(h, agent, 'envoylet:reply-7')).map(a => a.actionId + ':' + a.status), [proposed.actionId + ':rejected'], 'a settled action is still found');
+}));
+
+test('findExternalActionByKey_UnusedOrAnotherAgentsKey_ListsNothingAndCreatesNothing', () => scenario(async ({h}) => {
+    const {agent} = await ownedAgent(h);
+    const other = await ownedAgent(h);
+    await proposeKeyed(h, other.agent, 'shared-key');
+    await propose(h, agent);
+    const before = await actionCount(h);
+    assert.deepEqual(await byKey(h, agent, 'shared-key'), [], 'another agent\'s key is indistinguishable from an unused one');
+    assert.deepEqual(await byKey(h, agent, 'never-used'), []);
+    assert.equal(await actionCount(h), before, 'a lookup never proposes');
+    const repeat = await (await proposeKeyed(h, agent, 'never-used')).json() as {actionId: string};
+    assert.deepEqual((await byKey(h, agent, 'never-used')).map(a => a.actionId), [repeat.actionId], 'the key stays free for a later proposal');
+}));
+
+test('findExternalActionByKey_MalformedRepeatedOrCombined_InvalidField', () => scenario(async ({h}) => {
+    const {agent} = await ownedAgent(h);
+    const own = (await (await proposeKeyed(h, agent, 'k1')).json() as {actionId: string}).actionId;
+    const cases: [string, string][] = [
+        ['idempotencyKey=', 'must be 1 to 128 characters of letters, digits, ".", "_", ":" or "-"'],
+        ['idempotencyKey=' + 'a'.repeat(129), 'must be 1 to 128 characters of letters, digits, ".", "_", ":" or "-"'],
+        ['idempotencyKey=a%20b', 'must be 1 to 128 characters of letters, digits, ".", "_", ":" or "-"'],
+        ['idempotencyKey=k1&idempotencyKey=k1', 'must be given once'],
+        ['idempotencyKey=k1&waiting=true', 'not with waiting or before'],
+        ['idempotencyKey=k1&waiting=false', 'not with waiting or before'],
+        ['idempotencyKey=k1&before=' + own, 'not with waiting or before'],
+        [`idempotencyKey=k1&waiting=false&before=${own}`, 'not with waiting or before']];
+    for (const [query, reason] of cases) {
+        const response = await h.request('/v1/external-actions?' + query, agent);
+        assert.equal(response.status, 400, query);
+        const problem = await response.json() as {code: string; field: string; reason: string};
+        assert.deepEqual([problem.code, problem.field, problem.reason], ['invalid', 'idempotencyKey', reason], query);
+    }
+    assert.deepEqual((await byKey(h, agent, 'a'.repeat(128))), [], 'a 128-character key is accepted');
+}));

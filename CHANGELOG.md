@@ -6,6 +6,11 @@ two Workers share one version. The `csharp/` implementation is in maintenance an
 
 ## Unreleased
 
+### Added
+
+- `GET /v1/external-actions?idempotencyKey=<key>` lists the action this agent proposed with that `Idempotency-Key`, in its
+  current state, or nothing; unlike repeating the proposal it never creates a plan. No schema change.
+
 ## 0.11.1 — 2026-11-29
 
 Everything merged after 0.11.0 (`workers-v0.11.0`) up to and including #624. The Workers' only change is the served
