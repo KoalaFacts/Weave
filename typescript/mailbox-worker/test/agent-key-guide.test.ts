@@ -113,6 +113,7 @@ test('agent-start.md is served as uncached non-sniffable markdown', async () => 
         assert.match(response.headers.get('content-type') ?? '', /^text\/markdown/);
         assert.equal(response.headers.get('cache-control'), 'no-store');
         assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+        await response.body?.cancel();
     } finally { await h.close(); }
 });
 test('home page has two nonce-bound scripts, no leftover placeholder and creates no account', async () => {
