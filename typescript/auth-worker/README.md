@@ -180,17 +180,6 @@ AS metadata and browser PKCE login, GitHub sign-in and explicit consent for
 **two independent humans**, private tools, contact, six messages with ACK and cold
 restart/replay.
 
-### Protected GitHub Actions one-time OAuth release selector (not executed)
+### Worker code updates and retired workflow selector
 
-The **Deploy / demo Workers** workflow (`deploy-demo.yml`) exposes `enable_first_party_oauth`
-(default **false**) only through manual dispatch on protected `main`,
-with `configuration_scope=production`, `database_mode=completed-only`
-and a separately approved `production` environment. The Node24
-release-intent gate validates these constraints before other release work
-and again after the environment approval. Only the protected production
-job receives `WEAVE_APPROVED_FIRST_PARTY_OAUTH_BINDING=true`; normal
-`publish/demo` pushes and repository releases cannot activate OAuth.
-This checkbox is NOT approval to create resources, install secrets or migrate
-D1. The live AS, KV, SQLite DO, GitHub OAuth app, sign-in secrets, both Service Bindings and
-preflight/rollback must be separately authorized, provisioned and reviewed.
-No cloud change occurs by adding this release selector.
+The former `deploy-demo.yml` GitHub Actions workflow and its `enable_first_party_oauth` selector have been retired. `weave-auth-demo` code updates now run through Cloudflare Workers Builds on `main` (`node scripts/update-demo.ts`), preserving existing bindings, settings and secrets. `typescript/mailbox-worker/scripts/oauth-rollout-intent.ts` remains in the repository for explicit release-intent validation.
