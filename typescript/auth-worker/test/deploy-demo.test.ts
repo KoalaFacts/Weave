@@ -62,6 +62,7 @@ test('Cloudflare canonical database_id preflight reads only existing Weave accou
     };
     const manifest=await preflightIssuerDeployment(env,req as typeof fetch);
     assert.equal(manifest.workers_dev,true);
+    assert.equal(manifest.preview_urls,false);
     assert.equal(targets.length,4);
     assert.deepEqual(targets.map(x=>x.split(' ')[0]),['GET','GET','GET','GET']);
 });

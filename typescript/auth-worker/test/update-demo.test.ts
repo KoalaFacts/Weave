@@ -31,6 +31,7 @@ test('preflightUpdate_RunningWorker_RebuildsItsConfigurationFromItsOwnBindingsBy
     const {manifest}=await preflightUpdate(env,cloudflare(settings(running),calls));
     assert.deepEqual(calls.map(call=>call.split(' ')[0]),['GET']);
     assert.equal(manifest.name,'weave-auth-demo');
+    assert.equal(manifest.preview_urls,false);
     assert.deepEqual((manifest.kv_namespaces as unknown[]),[{binding:'OAUTH_KV',id:kvId}]);
     assert.equal((manifest.vars as Record<string,string>).GITHUB_CLIENT_ID,clientId);
     assert.deepEqual(manifest.services,[{binding:'MAILBOX',service:'demo',entrypoint:'HumanDirectory'}]);
