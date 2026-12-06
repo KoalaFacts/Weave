@@ -1,8 +1,7 @@
 /**
- * Release record: after a production deploy, tag the deployed commit `workers-v<version>` and publish a GitHub Release whose
- * notes are that version's CHANGELOG section. It runs only for a commit whose newest production deployment from main
- * succeeded (Actions does not mark older deployments inactive, so this proves it deployed, not that it is still
- * served), and never moves an existing tag: a tag that names another commit means the version was not bumped.
+ * Release record: tag a `main` commit `workers-v<version>` after Cloudflare Workers Builds deployment and publish a
+ * GitHub Release whose notes are that version's CHANGELOG section. It never moves an existing tag: a tag that names
+ * another commit means the version was not bumped.
  */
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -22,11 +21,10 @@ export function releaseNotes(changelog: string, version: string): string {
 }
 
 export type TagRelease = {repository: string; sha: string; token: string; version: string; notes: string;
-    /** Skip quietly (resolve with '') when the commit has no production deployment from main at all. */
-    ifDeployed?: boolean; fetchImpl?: typeof fetch; log?: (line: string) => void};
+    fetchImpl?: typeof fetch; log?: (line: string) => void};
 
 /** Resolves with the release URL (created or already present for this commit); throws with the reason nothing was recorded. */
-export async function tagRelease({repository, sha, token, version, notes, ifDeployed = false, fetchImpl = fetch, log = console.log}: TagRelease): Promise<string> {
+export async function tagRelease({repository, sha, token, version, notes, fetchImpl = fetch, log = console.log}: TagRelease): Promise<string> {
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository) || !/^[0-9a-f]{40}$/.test(sha) || !token || !semver.test(version) || !notes)
         throw Error('Repository, commit SHA, token, SemVer version and notes are required.');
     const api = `https://api.github.com/repos/${repository}`;
@@ -41,21 +39,6 @@ export async function tagRelease({repository, sha, token, version, notes, ifDepl
     const ok = (result: {status: number}, path: string): void => {
         if (result.status < 200 || result.status > 299) throw Error(`GitHub request ${path} failed (HTTP ${result.status}); no release recorded.`);
     };
-
-    // The commit must have deployed: its newest production deployment from main ended in success (statuses come newest first).
-    const deploymentsPath = '/deployments?' + new URLSearchParams({environment: 'production', sha, per_page: '20'});
-    const deployments = await call(deploymentsPath);
-    ok(deployments, '/deployments');
-    const own = Array.isArray(deployments.body)
-        ? (deployments.body as {id?: unknown; sha?: unknown; ref?: unknown}[]).filter(d => d.sha === sha && d.ref === 'main' && Number.isSafeInteger(d.id))
-        : [];
-    if (own.length === 0 && ifDeployed) { log('No production deployment of this commit from main; nothing to release.'); return ''; }
-    if (own.length === 0) throw Error('No production deployment of this commit from main; deploy it before recording a release.');
-    const newest = own.reduce((a, b) => (b.id as number) > (a.id as number) ? b : a);
-    const statuses = await call(`/deployments/${newest.id as number}/statuses?per_page=1`);
-    ok(statuses, '/deployments/statuses');
-    const state = Array.isArray(statuses.body) ? (statuses.body[0] as {state?: unknown} | undefined)?.state : undefined;
-    if (state !== 'success') throw Error(`This commit's newest production deployment is ${String(state ?? 'without status')}, not success; no release recorded.`);
 
     // The .NET tool's releases use plain v<version> tags; the Workers' own prefix keeps the two version lines apart.
     const tag = `workers-v${version}`;
@@ -99,6 +82,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const version = await workersVersion(root);
     const notes = releaseNotes(await readFile(resolve(root, 'CHANGELOG.md'), 'utf8'), version);
     const url = await tagRelease({repository: process.env.GITHUB_REPOSITORY ?? '', sha: process.env.WEAVE_RELEASE_SHA ?? '', token: process.env.GITHUB_TOKEN ?? '',
-        version, notes, ifDeployed: process.env.WEAVE_RELEASE_IF_DEPLOYED === 'true'});
+        version, notes});
     if (url) console.log(`Released workers-v${version}: ${url}`);
 }

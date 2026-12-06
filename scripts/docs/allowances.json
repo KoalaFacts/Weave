@@ -39,6 +39,11 @@
       "file": "examples/plugins/echo/README.md",
       "target": "examples/plugins/echo/rust/target/debug/weave-echo-plugin-example",
       "reason": "Build output that exists only after the documented cargo build."
+    },
+    {
+      "file": "docs/implementation/2026-11-05-propose-idempotency.md",
+      "target": "../../.github/workflows/deploy-demo.yml",
+      "reason": "Historical record: links deploy-demo.yml as it existed when written; deploy-demo.yml was retired on 2026-12-06 in favor of Cloudflare Workers Builds and historical records are not rewritten."
     }
   ]
 }

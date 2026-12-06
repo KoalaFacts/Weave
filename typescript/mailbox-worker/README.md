@@ -52,17 +52,11 @@ No account token, Cloudflare secret or real registration data is needed for thes
 
 ### Deploy the existing Worker and D1 database
 
-The [Deploy / demo Workers workflow](../../.github/workflows/deploy-demo.yml) targets only the existing Worker **demo**, account subdomain **weave-389**, and its existing lowercase **db** binding. It creates no Worker, database, domain or DNS record. After code is reviewed, verified and merged, choose an explicit release signal:
+Cloudflare Workers Builds deploys `demo` (`typescript/mailbox-worker`) on account subdomain **weave-389** using its existing lowercase **db** D1 binding and creates no Worker, database, domain or DNS record. On `main`, the Workers Build runs `node scripts/deploy.ts` with `CLOUDFLARE_ACCOUNT_ID` and `WEAVE_DEPLOY_DATABASE_MODE=completed-only` (its build token carries Worker deployment permissions). `weave-auth-demo` (`typescript/auth-worker`) is likewise deployed on `main` by Cloudflare Workers Builds using `node scripts/update-demo.ts` without touching its existing secrets.
 
-- Manually dispatch on `main`, selecting `configuration_scope: repository` for repository configuration or `production` for the existing GitHub environment. Production environment protection rules still apply.
-- Push an already-merged commit to `publish/demo`. This is a privileged release branch, not a scratch branch: its push automatically runs verification and then the repository-scoped **completed-only deployment** using existing repository Cloudflare secrets. It will fail closed rather than convert records or apply missing schema. It does not select the production environment. Ordinary `main` pushes do not deploy.
-- When GitHub clients cannot call `workflow_dispatch`, the verified repository member `ldsenow` can post the **exact** `/weave-deploy-demo` comment on [issue #236](https://github.com/KoalaFacts/Weave/issues/236). This uses the already configured **protected `production` environment**, requires both the owner gate and exact current `main` SHA before and after protection, and forces **completed-only** without one-time OAuth bootstrap. Comments by other users, on other issues/PRs, or with a different body cannot release. It reuses `CLOUDFLARE_API_TOKEN`, never creates a secret or migration permission, and serializes with the existing deployment lock. Wait for the real deployed `/connect`, guide, MCP and D1 smoke evidence before calling it published.
+The former `deploy-demo.yml` GitHub Actions workflow, the `publish/demo` release branch and the `#236` `/weave-deploy-demo` comment trigger have been retired in favor of Cloudflare Workers Builds; release tagging uses [Release / Workers](../../.github/workflows/release-workers.yml) manually on `main`. After a deployment, verify the live endpoint with `node scripts/verify-agent-entry.ts` and `node scripts/verify-public-mcp.ts` rather than treating local CI/fixture success as remote deployment evidence.
 
-The workflow verifies that the selected SHA is checked out and is already an ancestor of `main` before the existing Worker tests and audit. Advance the release branch without force; do not bypass a divergent head or failed check. No `weave-demo` environment is required. Confirm the authorized target and configuration scope before either release signal; do not recreate credentials or print their values.
-
-Every ordinary demo release path (manual dispatch, `publish/demo` and the
-protected owner comment) now uses **completed-only**. It cannot select schema
-migration or the old maintain-mode conversion. This mode
+Every ordinary deployment runs in **completed-only** mode. It cannot select schema migration or the old maintain-mode conversion. This mode
 requires the original migration checksum, a completed ledger record, an absent
 migration write gate and an empty schema plan at preflight, before the ledger check
 and before active deployment. A residual migration trigger is rejected, never removed.
@@ -77,18 +71,18 @@ deployment replaces it, and a failed check leaves that version serving. (Pausing
 to add about a minute of 503 responses to every release while protecting nothing.)
 The one-time OAuth bootstrap still deploys maintenance first, because it adds bindings.
 
-Seven owner-approved exceptions, each off by default and set per run: a manual production dispatch with
-`apply_external_action_keys_schema: true` lets completed-only apply exactly the approved `external_action_keys`
-table and unique index (`schema-366`, `scripts/approved-external-action-keys.ts`), `apply_owner_grants_schema: true`
+Seven owner-approved additive schema exceptions remain available in code, each off by default and gated explicitly per run through environment variables when an authorized operator runs `node scripts/deploy.ts` (`WEAVE_RELEASE_CONFIGURATION_SCOPE=production`):
+`WEAVE_APPROVED_EXTERNAL_ACTION_KEYS_SCHEMA=true` lets completed-only apply exactly the approved `external_action_keys`
+table and unique index (`schema-366`, `scripts/approved-external-action-keys.ts`), `WEAVE_APPROVED_OWNER_GRANTS_SCHEMA=true`
 exactly the approved `owner_grants` table and its index (`scripts/approved-owner-grants.ts`, see the
-[owner app grants record](../../docs/implementation/2026-11-01-owner-grants.md#owner-app-grants-2026-11-17)), and
-`apply_app_webhooks_schema: true` exactly the approved `app_webhooks` table and its index
-(`scripts/approved-app-webhooks.ts`, see [push webhooks for apps](../../docs/implementation/2026-11-01-owner-grants.md#push-webhooks-for-apps-2026-11-23)), `apply_app_webhook_deliveries_schema: true` exactly the approved `app_webhook_deliveries` table and its index
-(`scripts/approved-app-webhook-deliveries.ts`, same record), `apply_owner_grant_approvals_schema: true` exactly the
+[owner app grants record](../../docs/implementation/2026-11-01-owner-grants.md#owner-app-grants-2026-11-17)),
+`WEAVE_APPROVED_APP_WEBHOOKS_SCHEMA=true` exactly the approved `app_webhooks` table and its index
+(`scripts/approved-app-webhooks.ts`, see [push webhooks for apps](../../docs/implementation/2026-11-01-owner-grants.md#push-webhooks-for-apps-2026-11-23)), `WEAVE_APPROVED_APP_WEBHOOK_DELIVERIES_SCHEMA=true` exactly the approved `app_webhook_deliveries` table and its index
+(`scripts/approved-app-webhook-deliveries.ts`, same record), `WEAVE_APPROVED_OWNER_GRANT_APPROVALS_SCHEMA=true` exactly the
 approved `owner_grant_approvals` table and its index (`scripts/approved-owner-grant-approvals.ts`, see
 [apps that decide for the owner](../../docs/implementation/2026-11-01-owner-grants.md#apps-that-decide-for-the-owner-2026-11-23)),
-`apply_owner_grant_decisions_schema: true` exactly the approved `owner_grant_decisions` table and its index
-(`scripts/approved-owner-grant-decisions.ts`, same record), and `apply_external_action_settlements_schema: true` exactly
+`WEAVE_APPROVED_OWNER_GRANT_DECISIONS_SCHEMA=true` exactly the approved `owner_grant_decisions` table and its index
+(`scripts/approved-owner-grant-decisions.ts`, same record), and `WEAVE_APPROVED_EXTERNAL_ACTION_SETTLEMENTS_SCHEMA=true` exactly
 the approved `external_action_settlements` table and its index (`scripts/approved-external-action-settlements.ts`, see
 [settling an unknown outcome](../../docs/implementation/2026-11-05-action-approval-page.md#settling-an-unknown-outcome-2026-11-25)); nothing else. All share `scripts/approved-schema-change.ts`; with several on, one batch applies them, and every pending
 statement must belong to an enabled change. It compares full
@@ -105,7 +99,7 @@ The separately approved human D1 migration workflow was removed on 2026-11-22 (g
 external operations. `completed-only` still requires deployment and ledger-check
 approval; it is not a read-only inspection.
 
-Use these existing GitHub configuration names in the selected scope:
+For direct operator deployment or verification outside Workers Builds, set these variables in the execution environment:
 
 | Kind | Name | Value |
 | --- | --- | --- |

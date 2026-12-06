@@ -23,11 +23,6 @@ function github(answers: Record<string, Answer>) {
     }) as typeof fetch;
     return {calls, options: {repository: 'KoalaFacts/Weave', sha, token: 'ghs_synthetic', version: '0.2.0', notes: 'notes', log: () => {}, fetchImpl}};
 }
-const deployed = (state = 'success', deployments: unknown[] = [{id: 7, sha, ref: 'main'}]): Record<string, Answer> => ({
-    'GET /deployments': {status: 200, body: deployments},
-    'GET /deployments/7/statuses': {status: 200, body: [{state}, {state: 'success'}]},
-    'GET /deployments/9/statuses': {status: 200, body: [{state: 'failure'}]}
-});
 const created = {'POST /releases': {status: 201, body: {html_url: 'https://github.com/KoalaFacts/Weave/releases/tag/workers-v0.2.0'}}};
 
 test('releaseNotes_VersionSection_ReturnsItsBodyOnly', () => {
@@ -41,41 +36,13 @@ test('releaseNotes_MissingOrEmptySection_Throws', () => {
     assert.throws(() => releaseNotes('## 0.2.0\n\n## 0.1.0\n- x\n', '0.2.0'), /section is empty/);
 });
 
-test('tagRelease_DeployedCommitWithoutTag_CreatesReleaseAtThatCommit', async () => {
-    const g = github({...deployed(), ...created});
+test('tagRelease_CommitWithoutTag_CreatesReleaseAtThatCommit', async () => {
+    const g = github(created);
     assert.equal(await tagRelease(g.options), 'https://github.com/KoalaFacts/Weave/releases/tag/workers-v0.2.0');
-    const deploymentsQuery = new URLSearchParams(g.calls[0].path.split('?')[1]);
-    assert.deepEqual([deploymentsQuery.get('environment'), deploymentsQuery.get('sha')], ['production', sha]);
+    assert.equal(g.calls[0].path, '/git/ref/tags/workers-v0.2.0');
     assert.deepEqual([g.calls[0].auth, g.calls[0].redirect], ['Bearer ghs_synthetic', 'error']);
     const post = g.calls.find(call => call.method === 'POST');
     assert.deepEqual(post?.body, {tag_name: 'workers-v0.2.0', target_commitish: sha, name: 'workers-v0.2.0', body: 'notes', draft: false, prerelease: false, make_latest: 'false'});
-});
-
-test('tagRelease_NewestDeploymentFailedAfterAnOlderSuccess_RecordsNothing', async () => {
-    const g = github({...deployed('success', [{id: 7, sha, ref: 'main'}, {id: 9, sha, ref: 'main'}]), ...created});
-    await assert.rejects(tagRelease(g.options), /newest production deployment is failure/);
-    assert.equal(g.calls.some(call => call.method === 'POST'), false);
-});
-
-test('tagRelease_NoSuccessfulProductionDeployment_RecordsNothing', async () => {
-    for (const [answers, reason] of [
-        [deployed('in_progress'), /is in_progress, not success/],
-        [deployed('success', []), /No production deployment of this commit/],
-        [deployed('success', [{id: 7, sha, ref: 'weave/feature'}]), /No production deployment of this commit/],
-        [deployed('success', [{id: 7, sha: other, ref: 'main'}]), /No production deployment of this commit/],
-        [{'GET /deployments': {status: 500}}, /HTTP 500/]
-    ] as const) {
-        const g = github({...answers, ...created});
-        await assert.rejects(tagRelease(g.options), reason);
-        assert.equal(g.calls.some(call => call.method === 'POST'), false);
-    }
-});
-
-test('tagRelease_IfDeployedWithoutProductionDeployment_SkipsButStillRefusesAFailedOne', async () => {
-    const skipped = github({...deployed('success', [{id: 7, sha, ref: 'weave/feature'}]), ...created});
-    assert.equal(await tagRelease({...skipped.options, ifDeployed: true}), '');
-    assert.equal(skipped.calls.some(call => call.method === 'POST'), false);
-    await assert.rejects(tagRelease({...github({...deployed('failure'), ...created}).options, ifDeployed: true}), /is failure, not success/);
 });
 
 test('tagRelease_TagOnAnotherCommit_RefusesToReuseTheVersion', async () => {
@@ -84,41 +51,41 @@ test('tagRelease_TagOnAnotherCommit_RefusesToReuseTheVersion', async () => {
         {'GET /git/ref/tags/workers-v0.2.0': {status: 200, body: {object: {type: 'tag', sha: 'c'.repeat(40)}}},
             ['GET /git/tags/' + 'c'.repeat(40)]: {status: 200, body: {object: {type: 'commit', sha: other}}}}
     ]) {
-        const g = github({...deployed(), ...tagAnswers, ...created});
+        const g = github({...tagAnswers, ...created});
         await assert.rejects(tagRelease(g.options), new RegExp(`workers-v0\\.2\\.0 already tags commit ${other}; bump the version`));
         assert.equal(g.calls.some(call => call.method === 'POST'), false);
     }
 });
 
 test('tagRelease_TagAndReleaseAlreadyForThisCommit_ReturnsExistingRelease', async () => {
-    const g = github({...deployed(), 'GET /git/ref/tags/workers-v0.2.0': {status: 200, body: {object: {type: 'commit', sha}}},
+    const g = github({'GET /git/ref/tags/workers-v0.2.0': {status: 200, body: {object: {type: 'commit', sha}}},
         'GET /releases/tags/workers-v0.2.0': {status: 200, body: {html_url: 'https://example.test/existing'}}, ...created});
     assert.equal(await tagRelease(g.options), 'https://example.test/existing');
     assert.equal(g.calls.some(call => call.method === 'POST'), false);
 });
 
 test('tagRelease_TagForThisCommitWithoutRelease_CreatesTheRelease', async () => {
-    const g = github({...deployed(), 'GET /git/ref/tags/workers-v0.2.0': {status: 200, body: {object: {type: 'commit', sha}}}, ...created});
+    const g = github({'GET /git/ref/tags/workers-v0.2.0': {status: 200, body: {object: {type: 'commit', sha}}}, ...created});
     assert.equal(await tagRelease(g.options), 'https://github.com/KoalaFacts/Weave/releases/tag/workers-v0.2.0');
 });
 
 test('tagRelease_TagLookupOrCreateFails_Throws', async () => {
-    await assert.rejects(tagRelease(github({...deployed(), 'GET /git/ref/tags/workers-v0.2.0': {status: 403}, ...created}).options), /git\/ref\/tags failed \(HTTP 403\)/);
-    await assert.rejects(tagRelease(github({...deployed(), 'POST /releases': {status: 422}}).options), /\/releases failed \(HTTP 422\)/);
-    const g = github({...deployed(), 'GET /git/ref/tags/workers-v0.2.0': {status: 200, body: {object: {type: 'commit', sha}}}, 'GET /releases/tags/workers-v0.2.0': {status: 500}, ...created});
+    await assert.rejects(tagRelease(github({'GET /git/ref/tags/workers-v0.2.0': {status: 403}, ...created}).options), /git\/ref\/tags failed \(HTTP 403\)/);
+    await assert.rejects(tagRelease(github({'POST /releases': {status: 422}}).options), /\/releases failed \(HTTP 422\)/);
+    const g = github({'GET /git/ref/tags/workers-v0.2.0': {status: 200, body: {object: {type: 'commit', sha}}}, 'GET /releases/tags/workers-v0.2.0': {status: 500}, ...created});
     await assert.rejects(tagRelease(g.options), /releases\/tags failed \(HTTP 500\)/);
     assert.equal(g.calls.some(call => call.method === 'POST'), false);
 });
 
 test('tagRelease_PrereleaseVersion_MarksPrerelease', async () => {
-    const g = github({...deployed(), ...created});
+    const g = github(created);
     await tagRelease({...g.options, version: '0.2.0-rc.1'});
     assert.equal((g.calls.find(call => call.method === 'POST')?.body as {prerelease?: unknown}).prerelease, true);
 });
 
 test('tagRelease_InvalidInput_CallsNothing', async () => {
     for (const bad of [{sha: 'abc'}, {version: '0.2'}, {version: 'workers-v0.2.0'}, {token: ''}, {notes: ''}, {repository: 'not a repo'}]) {
-        const g = github({...deployed(), ...created});
+        const g = github(created);
         await assert.rejects(tagRelease({...g.options, ...bad}), /are required/);
         assert.equal(g.calls.length, 0);
     }
