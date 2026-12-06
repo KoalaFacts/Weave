@@ -18,6 +18,7 @@ test('creates an exact approved demo authorization manifest without secrets', ()
     assert.equal(config.name, 'weave-auth-demo');
     assert.equal(config.main, 'src/index.ts');
     assert.equal(config.workers_dev, true);
+    assert.equal(config.preview_urls, false);
     assert.equal(config.account_id, env.CLOUDFLARE_ACCOUNT_ID);
     assert.deepEqual(config.vars, {
         OAUTH_ISSUER: env.OAUTH_ISSUER,

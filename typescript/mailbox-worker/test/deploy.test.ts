@@ -34,7 +34,7 @@ function fixture({status=200,failAt=0,bindingResult=[dbBinding],databaseResult=d
     return f;
 }
 test('deployment configuration targets only the existing Worker and retains demo limits',()=>{
-    const config=deploymentConfig(base,env);assert.equal(config.name,'demo');assert.equal(config.d1_databases[0].binding,'db');assert.equal(config.workers_dev,true);assert.equal(config.vars.WEAVE_HOST,undefined);assert.equal(config.d1_databases[0].migrations_dir,undefined);
+    const config=deploymentConfig(base,env);assert.equal(config.name,'demo');assert.equal(config.d1_databases[0].binding,'db');assert.equal(config.workers_dev,true);assert.equal(base.preview_urls,false);assert.equal(config.preview_urls,false);assert.equal(config.vars.WEAVE_HOST,undefined);assert.equal(config.d1_databases[0].migrations_dir,undefined);
     assert.throws(()=>deploymentConfig(base,{...env,CLOUDFLARE_ACCOUNT_ID:''}),/CLOUDFLARE_ACCOUNT_ID/);
 });
 test('checked-in configuration carries no registration or cleanup settings and ignores inherited ones',()=>{

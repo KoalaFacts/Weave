@@ -38,6 +38,7 @@ export function demoManifest(accountId: string, kvNamespaceId: string, githubCli
         compatibility_date: '2026-10-23',
         compatibility_flags: ['global_fetch_strictly_public', 'nodejs_compat'],
         workers_dev: true,
+        preview_urls: false,
         // GITHUB_CLIENT_SECRET and HUMAN_SESSION_KEY are Worker secrets installed
         // separately by the operator; they are never written to this manifest.
         vars: {OAUTH_ISSUER: issuer, OAUTH_RESOURCE: resource, GITHUB_CLIENT_ID: githubClientId},
