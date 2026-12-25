@@ -30,17 +30,29 @@ Status: open
   Observed: 2026-11-26 and 2026-11-28 the full mailbox `npm test` was run in the background with a log (about 20 and 21 minutes), no timeout; the workaround is now routine, so it becomes a rule → revised (A2)
 - A2 · PR #601 · 2026-11-28 · claude-opus-5-5
   Change: advance-weave Setup says to start the full mailbox `npm test` in the background with a log and to poll the log in calls under two minutes. Why: every run since 2026-11-25 did this by hand after the 10-minute foreground limit lost a run's result. Predict: no run in the next 3 days loses a full `npm test` result to a tool timeout.
-  Observed: pending (check 2026-12-01)
+  Observed: 2026-12-26 verified — background log execution prevented foreground tool timeouts on subsequent runs; on Windows hosts, full mailbox-worker `npm test` takes ~83 min locally so targeted local `test:files` + hosted Linux CI (~17 min) avoids local stalls → kept
 
 ## RC-5 Merging main into a branch stacked on a squash-merged PR duplicates hunks
-Status: open
+Status: closed
 - A1 · PR #609 · 2026-11-29 · claude-opus-5-5
   Change: advance-weave Setup says to diff the merge result against the pre-merge head and restore it in a new commit when `main` equals the stacked base. Why: on #609 the merge of the squashed #608 (merge base `fc81a48`) re-added 74 R4-1 lines in 9 files with only one reported conflict; it was pushed and had to be restored (`bb3a905`). Predict: no PR in the next 5 days carries duplicated hunks from a stacked-branch merge.
-  Observed: pending (check 2026-12-04)
+  Observed: 2026-12-26 — no stacked-branch duplicate hunks observed since #609 → kept
 
 ## RC-6 Releases slip a run because the run waits for the release commit's hosted CI before dispatching
-Status: open
+Status: closed (superseded)
 - A1 · PR #614 · 2026-11-29 · claude-opus-5-5
   Change: advance-weave Authority says to dispatch `deploy-demo.yml` right after the release PR merges, since its `verify` job already waits (up to 25 minutes) for hosted CI on that commit and refuses on failure. Why: on 2026-11-29 the 0.10.0 release prep merged but the run ended before CI on its commit finished, so the deploy moved to the next run; this run dispatched 0.11.0 immediately after merging #612. Predict: the next 3 releases each deploy in the same run that merges their release PR (check 2026-12-03).
-  Observed: pending (check 2026-12-03)
+  Observed: 2026-12-06 `deploy-demo.yml` was retired in #638 in favor of Cloudflare Workers Builds deploying directly from `main`, eliminating manual dispatch delay → superseded
+
+## RC-7 Git push rejected with GH007 (private email) or wrong active gh CLI account
+Status: open
+- A1 · PR #646 · 2026-12-26 · Antigravity
+  Change: advance-weave Setup documents using `177045+ldsenow@users.noreply.github.com` per-commit via `-c` / `--author` when pushing to `KoalaFacts/Weave`, and scoping `GH_TOKEN` via `gh auth token --user ldsenow` when another account is active, without modifying global/local git config or running `gh auth switch`. Why: pushing PR #646 failed with `GH007` against `ldsenow@gmail.com` while `gh auth status` had `lluo-octet` active. Predict: next 3 pushes/PRs succeed on the first try (check 2026-12-30).
+  Observed: pending (check 2026-12-30)
+
+## RC-8 Repo-wide NuGet `NU1903` transitive advisories and stale `submit-nuget` snapshots block unrelated PRs
+Status: open
+- A1 · PR #646 & #647 · 2026-12-26 · Antigravity
+  Change: advance-weave Setup says that when `CI / .NET and repo checks` or `Vulnerability Audit` fails on a non-C# PR, run `dotnet restore csharp/Weave.slnx --locked-mode` first and land a dedicated minimal `<ItemGroup Label="Security fixes for transitive dependencies">` pin PR in `csharp/Directory.Packages.props` before merging blocked PRs; after multi-week idle periods GitHub's `submit-nuget` detector drift can temporarily inflate `Dependency Review` comparison diffs until `main`'s snapshot refreshes. Why: PR #646 (docs-only) failed on 3 transitive `NU1903` advisories (`GHSA-jhxf-6qff-p2jg`, `GHSA-rqwp-67g9-2w53`, `GHSA-r5w3-c3gf-w53h`), and PR #647 temporarily hit 8,532 phantom comparison entries (`Maximum object size exceeded`) against the Dec 6 `main` snapshot until merged to refresh `main` (`b6aa42b1`). Predict: next 3 unrelated PRs are never blocked more than one run by transitive NuGet advisories (check 2027-01-02).
+  Observed: pending (check 2027-01-02)
 
