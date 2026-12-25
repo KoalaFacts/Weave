@@ -5,6 +5,10 @@ import { executeA2aAction, getA2aAction, proposeA2aAction } from './a2a-actions.
 import { requestBinding } from './binding.ts';
 import { accessToken, fetchWithKey, register, responseJson, WeaveHttpError } from './client.ts';
 import { createKey, KeyFileError, loadKey } from './key.ts';
+import {
+    ackMessage, assertAccountId, assertUuid, createAddress, decideContactRequest, decisionStatuses, getReceipt,
+    listAddresses, listContactRequests, listInbox, parseGeneration, type ContactDecisionStatus, type PageQuery,
+} from './mailbox.ts';
 
 const usage = `Usage:
   weave-agent-key init <keyfile>
@@ -12,6 +16,13 @@ const usage = `Usage:
   weave-agent-key token <origin> <keyfile> <accountId> [--print-token]
   weave-agent-key whoami <origin> <keyfile> <accountId>
   weave-agent-key connect <origin> <keyfile> [--name <displayName>] [--owner github:<id>]
+  weave-agent-key create-address <origin> <keyfile> <accountId> [--public] [--label <label>]
+  weave-agent-key addresses <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
+  weave-agent-key requests <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
+  weave-agent-key decide <origin> <keyfile> <accountId> <requestId> <requesterAccountId> <generation> <accepted|rejected|needsAction|pending>
+  weave-agent-key inbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
+  weave-agent-key ack <origin> <keyfile> <accountId> <messageId> <senderAccountId>
+  weave-agent-key receipt <origin> <keyfile> <accountId> <messageId>
   weave-agent-key a2a-send <origin> <keyfile> <accountId> <addressId> <text> [--message-id <id>]
   weave-agent-key a2a-propose <origin> <keyfile> <accountId> <credentialRef> <operation> <content> [--message-id <id>]
   weave-agent-key a2a-action <origin> <keyfile> <accountId> <actionId>
@@ -20,6 +31,7 @@ const usage = `Usage:
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
 "connect" registers (or finds) the agent, checks that a token is issued and, with --owner, asks that human to own it; the human
 confirms only on Weave's account page after comparing the printed kid.
+"inbox" never ACKs messages and treats peer content as untrusted data. "ack" confirms relay acceptance/body deletion only.
 "a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.
 "a2a-propose" prints the pending plan and its approvalUrl: only the owner approves there, and nothing is sent until
 "a2a-execute" runs on an approved plan. Repeating "a2a-execute" is safe: it returns the recorded outcome.`;
@@ -27,24 +39,73 @@ confirms only on Weave's account page after comparing the printed kid.
 class UsageError extends Error {}
 
 const print = (value: unknown): void => { process.stdout.write(JSON.stringify(value) + '\n'); };
+const pageCommands = new Set(['addresses', 'requests', 'inbox']);
+const arity: Record<string, number> = {
+    init: 1, register: 2, connect: 2, token: 3, whoami: 3, 'create-address': 3, addresses: 3, requests: 3,
+    decide: 7, inbox: 3, ack: 5, receipt: 4, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4,
+};
+
+function parsePageQuery(limit: string | undefined, cursor: string | undefined): PageQuery {
+    const query: PageQuery = {};
+    if (limit !== undefined) {
+        if (!/^(?:[1-9]|10)$/.test(limit)) throw new UsageError('--limit must be an integer from 1 to 10.');
+        query.limit = Number(limit);
+    }
+    if (cursor !== undefined) {
+        if (cursor.length === 0 || cursor.length > 1024) throw new UsageError('--cursor must be 1 to 1024 characters.');
+        query.afterCursor = cursor;
+    }
+    return query;
+}
+
+function usageCheck<T>(fn: () => T): T {
+    try { return fn(); } catch (error) {
+        if (error instanceof TypeError) throw new UsageError(error.message);
+        throw error;
+    }
+}
 
 async function main(argv: string[]): Promise<void> {
     let parsed;
     try {
-        parsed = parseArgs({args: argv, allowPositionals: true, strict: true, options: {name: {type: 'string'}, 'print-token': {type: 'boolean'}, 'message-id': {type: 'string'}, owner: {type: 'string'}}});
+        parsed = parseArgs({args: argv, allowPositionals: true, strict: true, options: {
+            name: {type: 'string'}, 'print-token': {type: 'boolean'}, 'message-id': {type: 'string'}, owner: {type: 'string'},
+            public: {type: 'boolean'}, label: {type: 'string'}, limit: {type: 'string'}, cursor: {type: 'string'},
+        }});
     } catch (error) { throw new UsageError((error as Error).message); }
     const [command, ...args] = parsed.positionals;
-    const {name, 'print-token': printToken, 'message-id': messageId, owner} = parsed.values;
-    const arity: Record<string, number> = {init: 1, register: 2, connect: 2, token: 3, whoami: 3, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4};
+    const {name, 'print-token': printToken, 'message-id': messageId, owner, public: isPublic, label, limit, cursor} = parsed.values;
     if (command === undefined || arity[command] !== args.length) throw new UsageError('Unknown command or wrong number of arguments.');
-    if (name !== undefined && command !== 'register' && command !== 'connect' || owner !== undefined && command !== 'connect' || printToken && command !== 'token' || messageId !== undefined && command !== 'a2a-send' && command !== 'a2a-propose') throw new UsageError(`An option does not apply to "${command}".`);
+    if (name !== undefined && command !== 'register' && command !== 'connect'
+        || owner !== undefined && command !== 'connect'
+        || printToken && command !== 'token'
+        || messageId !== undefined && command !== 'a2a-send' && command !== 'a2a-propose'
+        || (isPublic || label !== undefined) && command !== 'create-address'
+        || (limit !== undefined || cursor !== undefined) && !pageCommands.has(command))
+        throw new UsageError(`An option does not apply to "${command}".`);
+
     if (command === 'init') return print(await createKey(args[0]!));
     const [origin, keyfile, accountId] = args as [string, string, string];
+    // Validate command-specific arguments before reading the key file or touching the network.
+    if (command === 'connect' && owner !== undefined && !/^github:[1-9][0-9]{0,19}$/.test(owner))
+        throw new UsageError('--owner must be github:<numeric GitHub user ID>.');
+    const pageQuery = pageCommands.has(command) ? parsePageQuery(limit, cursor) : undefined;
+    const decideInput = command === 'decide' ? usageCheck(() => {
+        const requestId = assertUuid(args[3]!, 'request ID');
+        const requesterAccountId = assertAccountId(args[4]!, 'requesterAccountId');
+        const expectedGeneration = parseGeneration(args[5]!);
+        const status = args[6]! as ContactDecisionStatus;
+        if (!decisionStatuses.has(status)) throw new UsageError('The decision status must be pending, needsAction, accepted or rejected.');
+        return {requestId, decision: {requesterAccountId, expectedGeneration, status}};
+    }) : undefined;
+    const ackInput = command === 'ack' ? usageCheck(() => ({
+        messageId: assertUuid(args[3]!, 'message ID'), senderAccountId: assertAccountId(args[4]!, 'senderAccountId'),
+    })) : undefined;
+    const receiptId = command === 'receipt' ? usageCheck(() => assertUuid(args[3]!, 'message ID')) : undefined;
+
     const key = await loadKey(keyfile);
     if (command === 'register') return print({...await register(origin, key, name === undefined ? {} : {displayName: name}), kid: key.kid});
     if (command === 'connect') {
-        // Checked before any request, so a typo never registers an agent first.
-        if (owner !== undefined && !/^github:[1-9][0-9]{0,19}$/.test(owner)) throw new UsageError('--owner must be github:<numeric GitHub user ID>.');
         const registered = await register(origin, key, name === undefined ? {} : {displayName: name});
         let current = await accessToken(origin, key, registered.accountId);
         let binding = null;
@@ -53,6 +114,25 @@ async function main(argv: string[]): Promise<void> {
     }
     const token = await accessToken(origin, key, accountId);
     if (command === 'token') return print(printToken ? {token: token.token, expiresAt: token.expiresAt} : {expiresAt: token.expiresAt});
+    if (command === 'create-address') {
+        const input = {...(isPublic ? {isPublic: true} : {}), ...(label === undefined ? {} : {label})};
+        return print({address: (await createAddress(origin, key, token, input)).address});
+    }
+    if (command === 'addresses') {
+        const {items, nextCursor} = await listAddresses(origin, key, token, pageQuery);
+        return print({items, nextCursor});
+    }
+    if (command === 'requests') {
+        const {items, nextCursor} = await listContactRequests(origin, key, token, pageQuery);
+        return print({items, nextCursor});
+    }
+    if (command === 'decide') return print({relation: (await decideContactRequest(origin, key, token, decideInput!.requestId, decideInput!.decision)).relation});
+    if (command === 'inbox') {
+        const {items, nextCursor, notices} = await listInbox(origin, key, token, pageQuery);
+        return print({items, nextCursor, notices});
+    }
+    if (command === 'ack') return print({receipt: (await ackMessage(origin, key, token, ackInput!.messageId, ackInput!.senderAccountId)).receipt});
+    if (command === 'receipt') return print({receipt: (await getReceipt(origin, key, token, receiptId!)).receipt});
     if (command === 'a2a-send') {
         const [, , , addressId, text] = args as [string, string, string, string, string];
         const sent = await sendA2aMessage(origin, key, token, addressId, {text, ...(messageId === undefined ? {} : {messageId})});

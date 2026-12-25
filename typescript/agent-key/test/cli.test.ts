@@ -11,6 +11,10 @@ import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const accountId = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const peerId = '11111111-2222-4333-8444-555555555555';
+const requestId = '22222222-3333-4444-8555-66666666aaaa';
+const messageId = '33333333-4444-7555-8666-77777777bbbb';
+const missingMessageId = '44444444-5555-7666-8777-88888888cccc';
 const issuedToken = 'T'.repeat(43);
 const limitedAccount = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const garbledAccount = '9b2e1c4d-3f5a-4e6b-8c7d-1a2b3c4d5e6f';
@@ -28,7 +32,7 @@ function headerOf(request: IncomingMessage): Record<string, unknown> {
     return JSON.parse(Buffer.from(String(request.headers.dpop).split('.')[0] ?? '', 'base64url').toString());
 }
 
-/** A minimal stand-in for the relay: enough shape for the CLI, no verification (the mailbox integration test verifies). */
+/** A minimal stand-in for the relay: enough shape for the CLI, no verification (the mailbox integration tests verify). */
 async function fakeRelay(): Promise<{server: Server; origin: string}> {
     const server = createServer(async (request, response) => {
         const reply = (status: number, value: unknown, headers: Record<string, string> = {}) => {
@@ -57,6 +61,35 @@ async function fakeRelay(): Promise<{server: Server; origin: string}> {
             if (claims.human === 'github:999') return reply(409, {status: 409, code: 'conflict', field: 'request', reason: 'binding-pending', detail: garbledBody});
             return reply(200, {requestId: addressId, agentId: claims.sub, human: claims.human, kid: 'k', status: 'pending',
                 createdAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-02T00:00:00Z', decidedAt: null});
+        }
+        const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+        if (request.headers.authorization === 'DPoP ' + issuedToken) {
+            if (url.pathname === '/v1/addresses' && request.method === 'POST') {
+                const input = JSON.parse(body) as {label?: string; isPublic?: boolean};
+                return reply(200, {addressId, accountId, label: input.label ?? null, isPublic: input.isPublic ?? false,
+                    effectiveFrom: null, effectiveTo: null, directUri: null});
+            }
+            if (url.pathname === '/v1/addresses' && request.method === 'GET')
+                return reply(200, {items: [{addressId, accountId, label: url.searchParams.get('limit'), isPublic: true}], nextCursor: url.searchParams.get('afterCursor')});
+            if (url.pathname === '/v1/contacts/requests' && request.method === 'GET')
+                return reply(200, {items: [{requestId, requesterAccountId: peerId, recipientAccountId: accountId, status: 'pending', generation: 1}], nextCursor: null});
+            if (url.pathname === `/v1/contacts/requests/${requestId}/decision` && request.method === 'POST') {
+                const input = JSON.parse(body) as {status: string; expectedGeneration: number; reply: null};
+                return reply(200, {request: {requestId, status: input.status}, generation: input.expectedGeneration,
+                    isBlocked: false, isConnected: input.status === 'accepted', echoReply: input.reply});
+            }
+            if (url.pathname === '/v1/inbox' && request.method === 'GET')
+                return reply(200, {items: [{senderAccountId: peerId, envelope: {payload: {messageId}}}], nextCursor: null, notices: []});
+            if (url.pathname === `/v1/inbox/${messageId}/ack` && request.method === 'POST') {
+                const input = JSON.parse(body) as {senderAccountId: string};
+                return reply(200, {messageId, senderAccountId: input.senderAccountId, recipientAccountId: accountId,
+                    state: 'acknowledged', terminalAt: '2026-11-01T00:05:00Z'});
+            }
+            if (url.pathname === `/v1/outbox/${messageId}` && request.method === 'GET')
+                return reply(200, {messageId, senderAccountId: accountId, recipientAccountId: peerId,
+                    state: 'acknowledged', terminalAt: '2026-11-01T00:05:00Z'});
+            if (url.pathname === `/v1/outbox/${missingMessageId}` && request.method === 'GET')
+                return reply(404, {status: 404, code: 'unavailable', detail: garbledBody});
         }
         if (request.url === '/a2a/' + addressId && request.method === 'POST' && request.headers.authorization === 'DPoP ' + issuedToken) {
             const {params} = JSON.parse(body) as {params: {message: {messageId: string; parts: {text: string}[]}}};
@@ -224,7 +257,7 @@ test('cli_Connect_RegistersChecksTokenAndAsksTheOwner_OwnerOptionOnlyForConnect'
         assert.equal(typeof ownedOut.expiresAt, 'string');
         assert.deepEqual(ownedOut, {accountId, kid, expiresAt: ownedOut.expiresAt, binding: {requestId: addressId, agentId: accountId,
             human: 'github:123456', status: 'pending', createdAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-02T00:00:00Z'}});
-        assert.ok(!(owned.stdout + owned.stderr).includes(issuedToken));
+        assert.ok(!(owned.stdout + plain.stderr).includes(issuedToken));
         const refused = await run('connect', relay.origin, keyfile, '--owner', 'github:999');
         assert.equal(refused.code, 1);
         assert.equal(refused.stdout, '');
@@ -236,6 +269,78 @@ test('cli_Connect_RegistersChecksTokenAndAsksTheOwner_OwnerOptionOnlyForConnect'
         assert.match(malformed.stderr, /--owner must be github:/);
         assert.equal((await run('register', relay.origin, keyfile, '--owner', 'github:1')).code, 2);
         assert.equal((await run('connect', relay.origin)).code, 2);
+    } finally {
+        relay.server.close();
+        await rm(dir, {recursive: true, force: true});
+    }
+});
+
+test('cli_MailboxCommands_RoundTripOptionScopingAndRefusalWithoutSecrets', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'weave-agent-key-cli-'));
+    const relay = await fakeRelay();
+    try {
+        const keyfile = join(dir, 'agent.jwk');
+        assert.equal((await run('init', keyfile)).code, 0);
+        const {d} = JSON.parse(await readFile(keyfile, 'utf8')) as {d: string};
+
+        const created = await run('create-address', relay.origin, keyfile, accountId, '--public', '--label', 'Public desk');
+        assert.equal(created.code, 0, created.stderr);
+        assert.deepEqual(JSON.parse(created.stdout).address, {addressId, accountId, label: 'Public desk', isPublic: true,
+            effectiveFrom: null, effectiveTo: null, directUri: null});
+
+        const addrs = await run('addresses', relay.origin, keyfile, accountId, '--limit', '3', '--cursor', 'cur-9');
+        assert.equal(addrs.code, 0, addrs.stderr);
+        assert.deepEqual(JSON.parse(addrs.stdout), {items: [{addressId, accountId, label: '3', isPublic: true}], nextCursor: 'cur-9'});
+
+        const reqs = await run('requests', relay.origin, keyfile, accountId, '--limit', '5');
+        assert.equal(reqs.code, 0, reqs.stderr);
+        assert.equal(JSON.parse(reqs.stdout).items[0].requestId, requestId);
+
+        const decided = await run('decide', relay.origin, keyfile, accountId, requestId, peerId, '1', 'accepted');
+        assert.equal(decided.code, 0, decided.stderr);
+        assert.deepEqual(JSON.parse(decided.stdout).relation, {request: {requestId, status: 'accepted'}, generation: 1,
+            isBlocked: false, isConnected: true, echoReply: null});
+
+        const inbox = await run('inbox', relay.origin, keyfile, accountId, '--limit', '2');
+        assert.equal(inbox.code, 0, inbox.stderr);
+        assert.equal(JSON.parse(inbox.stdout).items[0].senderAccountId, peerId);
+
+        const acked = await run('ack', relay.origin, keyfile, accountId, messageId, peerId);
+        assert.equal(acked.code, 0, acked.stderr);
+        assert.equal(JSON.parse(acked.stdout).receipt.state, 'acknowledged');
+
+        const got = await run('receipt', relay.origin, keyfile, accountId, messageId);
+        assert.equal(got.code, 0, got.stderr);
+        assert.equal(JSON.parse(got.stdout).receipt.state, 'acknowledged');
+
+        const missing = await run('receipt', relay.origin, keyfile, accountId, missingMessageId);
+        assert.equal(missing.code, 1);
+        assert.equal(missing.stdout, '');
+        assert.equal(missing.stderr, 'weave-agent-key: Receipt answered HTTP 404 unavailable\n');
+
+        // Option scoping and pre-request validation (unreachable origin confirms exit 2 happens before loadKey/fetch).
+        const badCalls = [
+            ['addresses', 'https://relay.invalid', keyfile, accountId, '--public'],
+            ['inbox', 'https://relay.invalid', keyfile, accountId, '--label', 'x'],
+            ['create-address', 'https://relay.invalid', keyfile, accountId, '--limit', '1'],
+            ['receipt', 'https://relay.invalid', keyfile, accountId, messageId, '--cursor', 'c'],
+            ['inbox', 'https://relay.invalid', keyfile, accountId, '--limit', '11'],
+            ['addresses', 'https://relay.invalid', keyfile, accountId, '--limit', '0'],
+            ['decide', 'https://relay.invalid', keyfile, accountId, 'NOT-UUID', peerId, '1', 'accepted'],
+            ['decide', 'https://relay.invalid', keyfile, accountId, requestId, peerId, '0', 'accepted'],
+            ['decide', 'https://relay.invalid', keyfile, accountId, requestId, peerId, '1', 'approved'],
+            ['ack', 'https://relay.invalid', keyfile, accountId, 'BAD', peerId],
+            ['receipt', 'https://relay.invalid', keyfile, accountId, messageId.toUpperCase()],
+        ];
+        for (const args of badCalls) {
+            const r = await run(...args);
+            assert.equal(r.code, 2, `expected exit 2 for ${args.join(' ')}, got ${r.code}: ${r.stderr}`);
+        }
+        for (const r of [created, addrs, reqs, decided, inbox, acked, got, missing]) {
+            assert.ok(!(r.stdout + r.stderr).includes(d), 'private key leaked');
+            assert.ok(!(r.stdout + r.stderr).includes(issuedToken), 'token leaked');
+            assert.ok(!(r.stdout + r.stderr).includes('xyz'), 'relay body leaked');
+        }
     } finally {
         relay.server.close();
         await rm(dir, {recursive: true, force: true});

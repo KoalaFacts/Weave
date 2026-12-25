@@ -3,3 +3,8 @@ export { accessToken, dpopProof, fetchWithKey, RateLimitedError, register, servi
 export { A2aRpcError, sendA2aMessage, type A2aDeliveryStatus, type A2aOutgoing, type A2aSendResult } from './a2a.ts';
 export { executeA2aAction, getA2aAction, GOVERNED_ACTIONS_EXTENSION, proposeA2aAction, type A2aActionResult, type A2aProposal, type ExternalAction } from './a2a-actions.ts';
 export { requestBinding, type BindingRequest, type BindingRequestResult } from './binding.ts';
+export {
+    ackMessage, createAddress, decideContactRequest, getReceipt, listAddresses, listContactRequests, listInbox,
+    type AddressInput, type AddressView, type ContactDecisionInput, type ContactDecisionStatus, type ContactRelationView,
+    type ContactRequestView, type InboxItemView, type ListAddressesQuery, type PageQuery, type ReceiptState, type ReceiptView,
+} from './mailbox.ts';

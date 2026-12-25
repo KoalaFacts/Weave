@@ -279,3 +279,36 @@ results) and says both helpers
 have the A2A commands; `agent-key-guide.test.ts` pins both, and the 0.11.0 sentence fails it.
 Limits: no permanent Worker-backed test; nothing is published.
 
+## Two-agent mailbox messaging in the TypeScript agent key helper (2026-12-26)
+
+`typescript/agent-key` adds first-class messaging helpers (`src/mailbox.ts`, zero runtime dependencies) and CLI commands for
+the core two-agent exchange lifecycle over `/v1`, closing the gap where external developers had to hand-craft `fetchWithKey`
+calls between `connect` and `a2a-send`:
+
+- `createAddress` (`POST /v1/addresses`) / CLI `create-address [--public] [--label <label>]`
+- `listAddresses` (`GET /v1/addresses`) / CLI `addresses [--limit <1-10>] [--cursor <cursor>]`
+- `listContactRequests` (`GET /v1/contacts/requests`) / CLI `requests [--limit <1-10>] [--cursor <cursor>]`
+- `decideContactRequest` (`POST /v1/contacts/requests/{requestId}/decision`, sending explicit `reply: null`) / CLI `decide <requestId> <requesterAccountId> <generation> <status>`
+- `listInbox` (`GET /v1/inbox`, reading never ACKs; peer content is untrusted data) / CLI `inbox [--limit <1-10>] [--cursor <cursor>]`
+- `ackMessage` (`POST /v1/inbox/{messageId}/ack`) / CLI `ack <messageId> <senderAccountId>`
+- `getReceipt` (`GET /v1/outbox/{messageId}`) / CLI `receipt <messageId>`
+
+Every path UUID, account ID, `limit` (1–10), `afterCursor` (1–1024), decision status, and positive safe-integer generation
+(never rounding values above `Number.MAX_SAFE_INTEGER`) is validated before any network request (CLI exits 2 before loading
+the key file). Non-2xx errors pass through `errorCode` safe-token filtering; unexpected JSON or mismatched response identity
+fields (`accountId`, `requestId`, `messageId`, `senderAccountId`, `recipientAccountId`, receipt `state`, generation) throw
+`WeaveHttpError` `unexpected-response` without echoing relay bodies.
+
+Verification: `typescript/agent-key/test/mailbox.test.ts` (request shape, pre-request guards, safe-code filtering, identity
+mismatch checks, 401 token renewal), `typescript/agent-key/test/cli.test.ts` (round-trip JSON, option scoping, pre-request
+exit 2, refusal exit 1, zero key/token/body leakage; 38 pass, 0 fail, 3 POSIX-only skipped on Windows), and
+`typescript/mailbox-worker/test/agent-key-mailbox.test.ts` (two independent agents `alice` and `bob` against the built
+Worker in Miniflare + D1: publish address, `contact-requested`, list requests, stale generation `409 conflict`, accept,
+`queued`, read inbox twice without ACK, wrong `senderAccountId` ACK `404 unavailable`, valid ACK removes from inbox,
+`getReceipt` confirms `acknowledged` with non-null `terminalAt`, unknown receipt `404 unavailable`; 21/21 pass across the
+four `agent-key-*` suites). Mutation checks: 6/6 caught (dropping `uuidPattern`, `parseGeneration` safe-integer bound,
+`reply: null`, `getReceipt` sender check, `listPath` limit range, and CLI `--public`/`--label` option scope).
+
+Limits: Python parity (`python/weave-agent-key`) and the matching `agent-start.md` guide update are the next slice; nothing
+is published to npm. No Worker runtime or D1 schema change.
+
