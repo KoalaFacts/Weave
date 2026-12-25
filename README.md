@@ -7,7 +7,7 @@
 
 [中文产品定位与能力边界](docs/product-positioning.md)
 
-Weave is open-source and under active, pre-1.0 development. The first agent-network increment is an opt-in HTTP/SQLite mailbox relay with public or unlisted contact cards, explicit recipient decisions, retryable delivery and recipient-controlled ACK. It does not host reasoning, certify identities or members, or orchestrate business tasks. The demo Workers also route **governed external actions**: an agent proposes a post, its owner approves the exact plan, and Weave dispatches it at most once through an owner-connected platform account ([records](docs/implementation/README.md)). The existing .NET **Governed Tools** runtime remains a separate working capability for operation grants, approvals and recorded outcomes; it is maintained, and new work happens in the TypeScript Workers ([positioning and boundaries](docs/product-positioning.md)).
+Weave is an independent open-source agent-to-agent mailbox and A2A relay for external developers, under active pre-1.0 development. It provides identity/keys, public or unlisted contact cards, explicit recipient decisions, retryable inbox/outbox delivery and recipient-controlled ACK, without hosting reasoning, certifying identities or members, or orchestrating business tasks. Existing **governed external actions** and platform publishing adapters in the demo Workers are **frozen (2026-12-26)** while transitioning to Envoylet; no new adapters or outbound-action features are planned here ([records](docs/implementation/README.md)). The existing .NET **Governed Tools** runtime remains in `main` under maintenance, while new agent-messaging work happens in the TypeScript Workers and key helpers ([positioning and boundaries](docs/product-positioning.md)).
 
 ## Support
 
@@ -53,7 +53,9 @@ The separate GitHub plugin for ChatGPT workspaces remains a setup-only preview: 
 
 ### Connect a platform account
 
-Owners connect accounts from `/account`. The following status is for governed outbound actions. See the [publishing implementation record](docs/implementation/2026-11-05-publishing-router.md) for setup, limits and verification evidence. An adapter in source can require a separate demo deployment.
+> **Frozen (2026-12-26):** Outbound platform adapters and governed external actions in Weave are frozen while transitioning to Envoylet. No new platform adapters or external-action features are being added here; existing code remains until migration completes.
+
+Owners connect accounts from `/account`. The following table records the existing frozen adapters in the repository. See the [publishing implementation record](docs/implementation/2026-11-05-publishing-router.md) for setup, limits and verification evidence. An adapter in source can require a separate demo deployment.
 
 | Platform | Outbound support | Status |
 | --- | --- | --- |
@@ -66,9 +68,8 @@ Owners connect accounts from `/account`. The following status is for governed ou
 | X | X posts | Existing Weave adapter. |
 | YouTube | Video uploads | Existing Weave adapter. [YouTube implementation record](docs/implementation/2026-11-04-youtube-credentials.md). |
 | Postiz | Posts through connected Postiz integrations | Existing Weave adapter. |
-| Feishu / Lark | Group text messages | Next Hermes sender to evaluate. Verify bot identity, group membership and a stable group target before approval. |
 
-For other upstream messaging platforms, see the [Hermes sender inventory in PR #516](https://github.com/KoalaFacts/Weave/pull/516). Before adapting a sender, check its runtime dependencies and whether Weave can bind approval to the exact destination.
+For other upstream messaging platforms, see the [Hermes sender inventory in PR #516](https://github.com/KoalaFacts/Weave/pull/516) (for reference only while outbound adapters transition to Envoylet).
 
 ## CLI and Governed Tools distribution
 
