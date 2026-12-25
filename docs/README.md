@@ -11,7 +11,7 @@
 | Detailed rules: project layout, Governed Tools state, conventions, build details, documentation maintenance | [contributing.md](contributing.md) |
 | Target semantics (agent network, Governed Tools) | [ARCHITECTURE.md](../ARCHITECTURE.md) |
 | What each change delivered and how it was verified | [Implementation records](implementation/README.md) |
-| The mailbox and publishing Workers (demo) | [typescript/mailbox-worker](../typescript/mailbox-worker/README.md), [typescript/auth-worker](../typescript/auth-worker/README.md) |
+| The agent-network mailbox and OAuth Workers (demo) | [typescript/mailbox-worker](../typescript/mailbox-worker/README.md), [typescript/auth-worker](../typescript/auth-worker/README.md) |
 | Repository rules with examples | [best-practices.md](best-practices.md) |
 | Use Codex with local documents through the published CLI | [local-codex.md](local-codex.md) |
 | Write a workspace manifest | [manifest-reference.md](manifest-reference.md) |
@@ -49,7 +49,7 @@ implementation records. The sections after the strategy table in this file date 
 
 ## Strategy and direction
 
-[product-positioning.md](product-positioning.md) is the only current positioning document: the two primitives, the boundary with AI Office and Envoylet, and the implementation focus. The earlier capability-first runtime strategy and competitor analysis were removed on 2026-11-10 because they described a product Weave no longer claims to be; they remain in Git history.
+[product-positioning.md](product-positioning.md) is the only current positioning document: the independent open-source agent-to-agent communication focus, the 2026-12-26 freeze of governed external actions in Weave, the boundary with AI Office and Envoylet, and the implementation focus. The earlier capability-first runtime strategy and competitor analysis were removed on 2026-11-10 because they described a product Weave no longer claims to be; they remain in Git history.
 
 ## Cross-Subsystem Interactions (historical)
 
