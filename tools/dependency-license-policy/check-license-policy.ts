@@ -38,6 +38,12 @@ const VERIFIED_ACTION_LICENSES = new Map([
     version: '949feb2413d6458794dcd2491c4babbbce0c15c1',
     license: 'MIT',
   }],
+  // MIT verified at https://github.com/actions/setup-node/blob/8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce/LICENSE (v7.2.0)
+  ['pkg:githubactions/actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce', {
+    name: 'actions/setup-node',
+    version: '8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce',
+    license: 'MIT',
+  }],
   // MIT verified at https://github.com/actions/upload-artifact/blob/043fb46d1a93c77aae656e7c1c64a875d1fc6a0a/LICENSE
   ['pkg:githubactions/actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a', {
     name: 'actions/upload-artifact',
