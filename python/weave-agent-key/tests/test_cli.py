@@ -20,6 +20,10 @@ REQUEST_ID = '22222222-3333-4444-8555-66666666aaaa'
 MESSAGE_ID = '33333333-4444-7555-8666-77777777bbbb'
 MISSING_MESSAGE_ID = '44444444-5555-7666-8777-88888888cccc'
 ISSUED_TOKEN = 'T' * 43
+VALID_KID = 'K' * 43
+CONFLICT_KID = 'X' * 43
+VALID_RECOVERY_CODE = 'C' * 43
+WRONG_RECOVERY_CODE = 'W' * 43
 LIMITED_ACCOUNT = '7c9e6679-7425-40de-944b-e07fc1f90ae7'
 GARBLED_ACCOUNT = '9b2e1c4d-3f5a-4e6b-8c7d-1a2b3c4d5e6f'
 GARBLED_TOKEN = 'G' * 43
@@ -33,6 +37,12 @@ RENEWED_TOKEN = 'R' * 43
 def run(*args):
     env = {**os.environ, 'PYTHONPATH': str(support.PACKAGE_ROOT), 'PYTHONIOENCODING': 'utf-8'}
     done = subprocess.run([sys.executable, '-m', 'weave_agent_key', *args], capture_output=True, text=True, encoding='utf-8', env=env, timeout=30)
+    return done.returncode, done.stdout, done.stderr
+
+
+def run_with(args, *, env_extra=None, stdin_text=None):
+    env = {**os.environ, 'PYTHONPATH': str(support.PACKAGE_ROOT), 'PYTHONIOENCODING': 'utf-8', **(env_extra or {})}
+    done = subprocess.run([sys.executable, '-m', 'weave_agent_key', *args], input=stdin_text, capture_output=True, text=True, encoding='utf-8', env=env, timeout=30)
     return done.returncode, done.stdout, done.stderr
 
 
@@ -77,6 +87,31 @@ class Relay(BaseHTTPRequestHandler):
             return self.reply(200, {'access_token': RENEWED_TOKEN, 'token_type': 'DPoP', 'expires_in': 7200})
         if self.path == '/v1/token':
             return self.reply(200, {'access_token': ISSUED_TOKEN, 'token_type': 'DPoP', 'expires_in': 900})
+        if self.path == '/v1/key-requests':
+            if 'Authorization' in self.headers:
+                return self.reply(400, {'status': 400, 'code': 'unexpected-auth'})
+            submitted = json.loads(body)
+            if submitted['code'] == WRONG_RECOVERY_CODE:
+                return self.reply(404, {'status': 404, 'code': 'unavailable', 'detail': 'xyzSECRETbodytext'})
+            header = json.loads(base64.urlsafe_b64decode(self.headers['DPoP'].split('.')[0] + '=='))
+            jwk = header['jwk']
+            canonical = json.dumps({'crv': jwk['crv'], 'kty': jwk['kty'], 'x': jwk['x']}, separators=(',', ':')).encode()
+            kid = base64.urlsafe_b64encode(hashlib.sha256(canonical).digest()).rstrip(b'=').decode()
+            return self.reply(200, {'kid': kid, 'label': submitted.get('label'), 'createdAt': '2026-11-01T00:00:00Z',
+                                    'lastUsedAt': None, 'coolingUntil': None})
+        if self.path == '/v1/keys' and self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
+            submitted = json.loads(body)
+            proof_header = json.loads(base64.urlsafe_b64decode(submitted['proof'].split('.')[0] + '=='))
+            endorse_header = json.loads(base64.urlsafe_b64decode(submitted['endorsement'].split('.')[0] + '=='))
+            jwk = proof_header['jwk']
+            canonical = json.dumps({'crv': jwk['crv'], 'kty': jwk['kty'], 'x': jwk['x']}, separators=(',', ':')).encode()
+            new_kid = base64.urlsafe_b64encode(hashlib.sha256(canonical).digest()).rstrip(b'=').decode()
+            if submitted.get('label') == 'owned':
+                return self.reply(202, {'requestId': REQUEST_ID, 'agentId': ACCOUNT_ID, 'kid': new_kid, 'label': 'owned',
+                                        'endorsedBy': endorse_header['kid'], 'status': 'pending',
+                                        'createdAt': '2026-11-01T00:00:00Z', 'expiresAt': '2026-11-02T00:00:00Z', 'decidedAt': None})
+            return self.reply(200, {'kid': new_kid, 'label': submitted.get('label'), 'createdAt': '2026-11-01T00:00:00Z',
+                                    'lastUsedAt': None, 'coolingUntil': '2026-11-02T00:00:00Z'})
         if self.path == '/v1/binding-requests' and self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN \
                 and 'github:401' in body_claims(body):
             Relay.renew = True
@@ -156,7 +191,7 @@ class Relay(BaseHTTPRequestHandler):
             if parts.path == f'/v1/outbox/{MISSING_MESSAGE_ID}':
                 return self.reply(404, {'status': 404, 'code': 'unavailable', 'detail': 'xyzSECRETbodytext'})
         if self.path == '/v1/keys' and self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
-            return self.reply(200, {'items': [{'kid': 'k', 'label': None, 'createdAt': '2026-11-01T00:00:00Z', 'lastUsedAt': None, 'coolingUntil': None}]})
+            return self.reply(200, {'items': [{'kid': VALID_KID, 'label': None, 'createdAt': '2026-11-01T00:00:00Z', 'lastUsedAt': None, 'coolingUntil': None}]})
         self.reply(401, {'status': 401, 'code': 'unauthenticated'})
 
     def do_PUT(self):
@@ -171,6 +206,10 @@ class Relay(BaseHTTPRequestHandler):
     def do_DELETE(self):
         body = self.body()
         if self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
+            if self.path == f'/v1/keys/{VALID_KID}':
+                return self.reply(200, {'kid': VALID_KID, 'revokedAt': '2026-11-01T00:10:00Z'})
+            if self.path == f'/v1/keys/{CONFLICT_KID}':
+                return self.reply(409, {'status': 409, 'code': 'conflict', 'reason': 'cooling', 'detail': 'xyzSECRETbodytext'})
             if self.path == f'/v1/addresses/{ADDRESS_ID}':
                 return self.reply(200, {})
             if self.path == f'/v1/addresses/{REVOKED_ADDRESS_ID}':
@@ -457,6 +496,78 @@ class CliTests(unittest.TestCase):
             self.assertNotIn(d, stdout + stderr)
             self.assertNotIn(ISSUED_TOKEN, stdout + stderr)
             self.assertNotIn('xyz', stdout + stderr)
+
+    def test_cli_key_lifecycle_commands_round_trip_option_scoping_and_no_secret_leak(self):
+        backup_file = str(Path(self._dir.name) / 'backup.jwk')
+        init_primary = run('init', self.keyfile)
+        init_backup = run('init', backup_file)
+        self.assertEqual((init_primary[0], init_backup[0]), (0, 0))
+        primary_kid = json.loads(init_primary[1])['kid']
+        backup_kid = json.loads(init_backup[1])['kid']
+        primary_d = json.loads(Path(self.keyfile).read_text('utf-8'))['d']
+        backup_d = json.loads(Path(backup_file).read_text('utf-8'))['d']
+
+        listed = run('keys', self.origin, self.keyfile, ACCOUNT_ID)
+        self.assertEqual(listed[0], 0, listed[2])
+        self.assertEqual(json.loads(listed[1])['items'][0]['kid'], VALID_KID)
+
+        added = run('add-key', self.origin, self.keyfile, ACCOUNT_ID, backup_file, '--label', 'Backup')
+        self.assertEqual(added[0], 0, added[2])
+        self.assertEqual((json.loads(added[1])['status'], json.loads(added[1])['key']['kid']), ('added', backup_kid))
+
+        pending = run('add-key', self.origin, self.keyfile, ACCOUNT_ID, backup_file, '--label', 'owned')
+        self.assertEqual(pending[0], 0, pending[2])
+        self.assertEqual((json.loads(pending[1])['status'], json.loads(pending[1])['request']['endorsedBy']), ('pending', primary_kid))
+
+        revoked = run('revoke-key', self.origin, self.keyfile, ACCOUNT_ID, VALID_KID)
+        self.assertEqual(revoked[0], 0, revoked[2])
+        self.assertEqual(json.loads(revoked[1]), {'kid': VALID_KID, 'revokedAt': '2026-11-01T00:10:00Z'})
+
+        conflict = run('revoke-key', self.origin, self.keyfile, ACCOUNT_ID, CONFLICT_KID)
+        self.assertEqual((conflict[0], conflict[1]), (1, ''))
+        self.assertEqual(conflict[2], 'weave-agent-key: Revoke key answered HTTP 409 conflict\n')
+
+        rec_env = run_with(('recover-key', self.origin, backup_file, ACCOUNT_ID, '--label', 'Recovered'),
+                           env_extra={'WEAVE_RECOVERY_CODE': VALID_RECOVERY_CODE})
+        self.assertEqual(rec_env[0], 0, rec_env[2])
+        self.assertEqual(json.loads(rec_env[1])['key']['kid'], backup_kid)
+
+        rec_stdin = run_with(('recover-key', self.origin, backup_file, ACCOUNT_ID, '--code-stdin'),
+                             stdin_text=VALID_RECOVERY_CODE + '\n')
+        self.assertEqual(rec_stdin[0], 0, rec_stdin[2])
+        self.assertEqual(json.loads(rec_stdin[1])['key']['kid'], backup_kid)
+
+        refused = run_with(('recover-key', self.origin, backup_file, ACCOUNT_ID, '--code-stdin'),
+                           stdin_text=WRONG_RECOVERY_CODE)
+        self.assertEqual((refused[0], refused[1]), (1, ''))
+        self.assertEqual(refused[2], 'weave-agent-key: Key recovery answered HTTP 404 unavailable\n')
+
+        bad_calls = [
+            (('revoke-key', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, VALID_KID, '--label', 'x'), None, None),
+            (('add-key', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, backup_file, '--public'), None, None),
+            (('add-key', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, backup_file, '--code-stdin'), None, None),
+            (('add-key', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, backup_file, '--label', '   '), None, None),
+            (('add-key', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, backup_file, '--label', 'x' * 65), None, None),
+            (('revoke-key', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, 'short'), None, None),
+            (('recover-key', 'https://relay.invalid', backup_file, ACCOUNT_ID), {'WEAVE_RECOVERY_CODE': ''}, None),
+            (('recover-key', 'https://relay.invalid', backup_file, ACCOUNT_ID, '--code-stdin'), None, 'BAD_xyzSECRET'),
+        ]
+        bad_results = []
+        for args, env_extra, stdin_text in bad_calls:
+            with self.subTest(args):
+                code, stdout, stderr = run_with(args, env_extra=env_extra, stdin_text=stdin_text)
+                self.assertEqual((code, stdout), (2, ''), stderr)
+                self.assertIn('Usage:', stderr)
+                bad_results.append((code, stdout, stderr))
+
+        for _, stdout, stderr in (listed, added, pending, revoked, conflict, rec_env, rec_stdin, refused, *bad_results):
+            combined = stdout + stderr
+            self.assertNotIn(primary_d, combined)
+            self.assertNotIn(backup_d, combined)
+            self.assertNotIn(ISSUED_TOKEN, combined)
+            self.assertNotIn(VALID_RECOVERY_CODE, combined)
+            self.assertNotIn(WRONG_RECOVERY_CODE, combined)
+            self.assertNotIn('xyz', combined)
 
 
 if __name__ == '__main__':
