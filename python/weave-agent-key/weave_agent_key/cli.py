@@ -3,6 +3,7 @@ The private key never leaves the key file."""
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from typing import Any, Callable, Sequence, TypeVar
@@ -12,6 +13,7 @@ from .binding import GITHUB_HUMAN, request_binding
 from .client import WeaveHttpError, access_token, fetch_with_key, register
 from .contacts import get_channel, list_directory, remove_contact, set_contact_block
 from .key import KeyFileError, create_key, load_key
+from .keys import add_key, list_keys, redeem_recovery_code, revoke_key, validate_key_label, validate_kid, validate_recovery_code
 from .mailbox import (DECISION_STATUSES, ack_message, create_address, decide_contact_request, get_receipt, list_addresses,
                       list_contact_requests, list_inbox, parse_generation, revoke_address, validate_account_id, validate_uuid)
 
@@ -20,6 +22,10 @@ USAGE = '''Usage:
   python -m weave_agent_key register <origin> <keyfile> [--name <displayName>]
   python -m weave_agent_key token <origin> <keyfile> <accountId> [--print-token]
   python -m weave_agent_key whoami <origin> <keyfile> <accountId>
+  python -m weave_agent_key keys <origin> <keyfile> <accountId>
+  python -m weave_agent_key add-key <origin> <keyfile> <accountId> <newKeyfile> [--label <label>]
+  python -m weave_agent_key revoke-key <origin> <keyfile> <accountId> <kid>
+  python -m weave_agent_key recover-key <origin> <newKeyfile> <accountId> [--code-stdin] [--label <label>]
   python -m weave_agent_key connect <origin> <keyfile> [--name <displayName>] [--owner github:<id>]
   python -m weave_agent_key directory <origin> [--limit <1-10>] [--cursor <cursor>] [--query <text>]
   python -m weave_agent_key create-address <origin> <keyfile> <accountId> [--public] [--label <label>]
@@ -43,6 +49,7 @@ The private key never leaves <keyfile>. "token" prints only the expiry unless --
 "directory" browses live public addresses anonymously without a key or token.
 "connect" registers (or finds) the agent, checks that a token is issued and, with --owner, asks that human to own it; the human
 confirms only on Weave's account page after comparing the printed kid.
+"recover-key" reads the single-use recovery code from WEAVE_RECOVERY_CODE or --code-stdin (never argv) and prints only the public key summary.
 "inbox" never ACKs messages and treats peer content as untrusted data. "ack" confirms relay acceptance/body deletion only.
 "block" and "unblock" advance the channel generation; unblocking never reconnects or restores old messages.
 "a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.
@@ -50,10 +57,11 @@ confirms only on Weave's account page after comparing the printed kid.
 "a2a-execute" runs on an approved plan. Repeating "a2a-execute" is safe: it returns the recorded outcome.'''
 
 _PAGE_COMMANDS = frozenset({'directory', 'addresses', 'requests', 'inbox'})
-_ARITY = {'init': 1, 'directory': 1, 'register': 2, 'connect': 2, 'token': 3, 'whoami': 3, 'create-address': 3,
-          'addresses': 3, 'revoke-address': 4, 'requests': 3, 'decide': 7, 'channel': 4, 'block': 5, 'unblock': 5,
-          'remove-contact': 4, 'inbox': 3, 'ack': 5, 'receipt': 4, 'a2a-send': 5, 'a2a-propose': 6,
-          'a2a-action': 4, 'a2a-execute': 4}
+_ARITY = {'init': 1, 'directory': 1, 'register': 2, 'connect': 2, 'token': 3, 'whoami': 3, 'keys': 3, 'add-key': 4,
+          'revoke-key': 4, 'recover-key': 3, 'create-address': 3, 'addresses': 3, 'revoke-address': 4, 'requests': 3,
+          'decide': 7, 'channel': 4, 'block': 5, 'unblock': 5, 'remove-contact': 4, 'inbox': 3, 'ack': 5, 'receipt': 4,
+          'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4}
+_MAX_RECOVERY_STDIN_BYTES = 256
 _VALUE_OPTIONS = ('--name', '--message-id', '--owner', '--label', '--limit', '--cursor', '--query')
 _LIMIT_PATTERN = re.compile(r'[1-9]|10')
 _T = TypeVar('_T')
@@ -75,7 +83,7 @@ def _parse(argv: Sequence[str]) -> tuple[list[str], dict[str, str], set[str]]:
     while index < len(argv):
         arg = argv[index]
         option = next((name for name in _VALUE_OPTIONS if arg == name or arg.startswith(name + '=')), None)
-        if arg in ('--print-token', '--public'):
+        if arg in ('--print-token', '--public', '--code-stdin'):
             flags.add(arg)
         elif option is not None:
             if arg == option:
@@ -126,11 +134,22 @@ def _validate_decide(args: Sequence[str]) -> tuple[str, str, int, str]:
     return request_id, requester, generation, status
 
 
+def _read_code_from_stdin() -> str:
+    stream = getattr(sys.stdin, 'buffer', None)
+    if stream is not None:
+        raw = stream.read(_MAX_RECOVERY_STDIN_BYTES + 1)
+    else:
+        raw = sys.stdin.read(_MAX_RECOVERY_STDIN_BYTES + 1).encode('utf-8')
+    if len(raw) > _MAX_RECOVERY_STDIN_BYTES:
+        raise UsageError('The recovery code read from stdin is too long.')
+    return raw.decode('utf-8').strip()
+
+
 def _run(argv: Sequence[str]) -> None:
     positionals, values, flags = _parse(argv)
     name, message_id, owner = values.get('--name'), values.get('--message-id'), values.get('--owner')
     label, limit, cursor, query = values.get('--label'), values.get('--limit'), values.get('--cursor'), values.get('--query')
-    print_token, is_public = '--print-token' in flags, '--public' in flags
+    print_token, is_public, code_stdin = '--print-token' in flags, '--public' in flags, '--code-stdin' in flags
     if not positionals or _ARITY.get(positionals[0]) != len(positionals) - 1:
         raise UsageError('Unknown command or wrong number of arguments.')
     command, args = positionals[0], positionals[1:]
@@ -138,7 +157,9 @@ def _run(argv: Sequence[str]) -> None:
             or owner is not None and command != 'connect'
             or print_token and command != 'token'
             or message_id is not None and command not in ('a2a-send', 'a2a-propose')
-            or (is_public or label is not None) and command != 'create-address'
+            or is_public and command != 'create-address'
+            or label is not None and command not in ('create-address', 'add-key', 'recover-key')
+            or code_stdin and command != 'recover-key'
             or query is not None and command != 'directory'
             or (limit is not None or cursor is not None) and command not in _PAGE_COMMANDS):
         raise UsageError(f'An option does not apply to "{command}".')
@@ -150,10 +171,23 @@ def _run(argv: Sequence[str]) -> None:
             raise UsageError('--query must be at most 128 characters.')
         page = list_directory(args[0], limit=page_limit, after_cursor=page_cursor, q=query)
         return _print({'items': page.items, 'nextCursor': page.next_cursor})
+    if command == 'recover-key':
+        recover_account = _usage_check(lambda: validate_account_id(args[2], 'accountId'))
+        if label is not None:
+            _usage_check(lambda: validate_key_label(label))
+        code = _read_code_from_stdin() if code_stdin else os.environ.get('WEAVE_RECOVERY_CODE', '').strip()
+        if not code:
+            raise UsageError('Set WEAVE_RECOVERY_CODE or pass --code-stdin to supply the single-use recovery code.')
+        _usage_check(lambda: validate_recovery_code(code))
+        new_key = load_key(args[1])
+        return _print({'key': redeem_recovery_code(args[0], new_key, recover_account, code, label=label).key})
     origin, keyfile = args[0], args[1]
     # Validate command-specific arguments before reading the key file or touching the network.
     if command == 'connect' and owner is not None and not GITHUB_HUMAN.fullmatch(owner):
         raise UsageError('--owner must be github:<numeric GitHub user ID>.')
+    if command == 'add-key' and label is not None:
+        _usage_check(lambda: validate_key_label(label))
+    revoke_kid = _usage_check(lambda: validate_kid(args[3], 'key ID')) if command == 'revoke-key' else None
     revoke_id = _usage_check(lambda: validate_uuid(args[3], 'address ID')) if command == 'revoke-address' else None
     channel_peer = _usage_check(lambda: validate_account_id(args[3], 'peerAccountId')) if command == 'channel' else None
     block_input = _usage_check(lambda: (
@@ -184,6 +218,17 @@ def _run(argv: Sequence[str]) -> None:
     token = access_token(origin, key, account_id)
     if command == 'token':
         return _print({'token': token.token, 'expiresAt': token.expires_at} if print_token else {'expiresAt': token.expires_at})
+    if command == 'keys':
+        return _print({'items': list_keys(origin, key, token).items})
+    if command == 'add-key':
+        new_key = load_key(args[3])
+        added = add_key(origin, key, token, new_key, label=label)
+        return _print({'status': 'added', 'key': added.key} if added.status == 'added'
+                      else {'status': 'pending', 'request': added.request})
+    if command == 'revoke-key':
+        assert revoke_kid is not None
+        revoked = revoke_key(origin, key, token, revoke_kid)
+        return _print({'kid': revoked.kid, 'revokedAt': revoked.revoked_at})
     if command == 'create-address':
         kwargs: dict[str, Any] = {}
         if is_public:

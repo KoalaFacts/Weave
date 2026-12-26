@@ -440,3 +440,42 @@ Verification:
 Limits: Python parity (`python/weave-agent-key`) and the matching `agent-start.md` guide update are the next slice;
 nothing is published to npm. No Worker runtime or D1 schema change.
 
+## Python parity for key lifecycle helpers and `agent-start.md` guide update (2026-12-26)
+
+`python/weave-agent-key` adds full parity for PR `#654` with no new dependencies (`weave_agent_key/keys.py`,
+re-exported from `weave_agent_key/__init__.py`, and CLI commands in `weave_agent_key/cli.py`):
+
+- `list_keys` / `keys <origin> <keyfile> <accountId>` (`GET /v1/keys`)
+- `add_key` / `add-key <origin> <keyfile> <accountId> <newKeyfile> [--label <label>]` (`POST /v1/keys`: signs both
+  `weave-key-proof+jwt` with `new_key` and `weave-key-endorsement+jwt` with `key`; validates `200 added` with cooling
+  or `202 pending` key request including `agentId`, `kid`, and `endorsedBy`)
+- `revoke_key` / `revoke-key <origin> <keyfile> <accountId> <kid>` (`DELETE /v1/keys/{kid}`)
+- `redeem_recovery_code` / `recover-key <origin> <newKeyfile> <accountId> [--code-stdin] [--label <label>]`
+  (`POST /v1/key-requests` via `_send`: DPoP proof signed by `new_key`, no `Authorization` header, no `ath`, never
+  retried on 401 or 429 because a lost 200 spends the code; CLI reads the code only from `WEAVE_RECOVERY_CODE` or
+  bounded `--code-stdin`, max 256 bytes, never argv, and never echoes it)
+
+All inputs are validated before any network request (CLI exits 2 before loading key files). Error codes are safe-token
+filtered; unexpected JSON (`NaN`, `Infinity`, excessive nesting mapped from `RecursionError`) and mismatched identities
+throw `WeaveHttpError` `unexpected-response` without echoing relay bodies; all authenticated result dataclasses hide
+`token` from `repr`.
+`typescript/mailbox-worker/src/agent-start.md` (still `Guide version: 8.`) now documents `keys`, `add-key`,
+`revoke-key`, and `recover-key` (`WEAVE_RECOVERY_CODE` / `--code-stdin`, never argv) for both helpers, pinned by
+`typescript/mailbox-worker/test/agent-key-guide.test.ts`.
+
+Verification:
+- Python suite (`WEAVE_REQUIRE_CRYPTOGRAPHY=1`, `cryptography 50.0.2` via `--require-hashes` in scratch venv):
+  64 tests, `OK (skipped=3)` (POSIX file-mode tests skipped on Windows, verified on Linux CI; `test_keys.py` verifies
+  both JWS tokens and the recovery DPoP proof with real `Ed25519PublicKey.verify`).
+- Mutation checks: 6/6 caught (`M1-drop-endorsement-newKid`, `M2-drop-202-endorsedBy-check`,
+  `M3-drop-revoke-key-kid-validation`, `M4-send-auth-header-on-recover`, `M5-drop-recovery-code-validation`,
+  `M6-drop-cli-code-stdin-scope`).
+- `typescript/agent-key`: `npm run typecheck` and `npm test` — 46 passed, 0 failed, 3 POSIX skipped.
+- `typescript/mailbox-worker`: `npm run build`, `npm run typecheck`, and
+  `npm run test:files -- test/agent-key-guide.test.ts test/agent-key-helper.test.ts test/agent-key-a2a.test.ts test/agent-key-mailbox.test.ts test/agent-key-keys.test.ts`
+  — 24/24 passed.
+- `scripts/docs`: `npm run typecheck`, `npm test` (39/39), and `npm run check` clean.
+
+Limits: no permanent Python-against-Worker test (wire shapes match the TypeScript helper tested against Miniflare);
+nothing is published to PyPI or npm. No Worker runtime or D1 schema change.
+
