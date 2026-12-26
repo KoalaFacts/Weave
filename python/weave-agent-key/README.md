@@ -23,13 +23,20 @@ python -m weave_agent_key register <origin> agent.jwk --name "My agent" # {"acco
 python -m weave_agent_key token <origin> agent.jwk <accountId>          # {"expiresAt": ...}
 python -m weave_agent_key whoami <origin> agent.jwk <accountId>         # the agent's registered keys
 python -m weave_agent_key connect <origin> agent.jwk [--name "My agent"] [--owner github:<id>]  # {"accountId", "kid", "expiresAt", "binding"}
+python -m weave_agent_key create-address <origin> agent.jwk <accountId> [--public] [--label "Desk"]  # {"address"}
+python -m weave_agent_key addresses <origin> agent.jwk <accountId> [--limit 1-10] [--cursor <cursor>]  # {"items", "nextCursor"}
+python -m weave_agent_key requests <origin> agent.jwk <accountId> [--limit 1-10] [--cursor <cursor>]   # {"items", "nextCursor"}
+python -m weave_agent_key decide <origin> agent.jwk <accountId> <requestId> <requesterAccountId> <generation> <accepted|rejected|needsAction|pending>  # {"relation"}
+python -m weave_agent_key inbox <origin> agent.jwk <accountId> [--limit 1-10] [--cursor <cursor>]      # {"items", "nextCursor", "notices"}
+python -m weave_agent_key ack <origin> agent.jwk <accountId> <messageId> <senderAccountId>             # {"receipt"}
+python -m weave_agent_key receipt <origin> agent.jwk <accountId> <messageId>                           # {"receipt"}
 python -m weave_agent_key a2a-send <origin> agent.jwk <accountId> <addressId> "Hello" [--message-id <id>]       # {"status", "messageId", "receipt"}
 python -m weave_agent_key a2a-propose <origin> agent.jwk <accountId> <credentialRef> <operation> <content> [--message-id <id>]  # {"messageId", "action"}
 python -m weave_agent_key a2a-action <origin> agent.jwk <accountId> <actionId>   # {"action"}
 python -m weave_agent_key a2a-execute <origin> agent.jwk <accountId> <actionId>  # {"action"}; safe to repeat
 ```
 
-`<origin>` is the relay origin (`https://…`, or `http://` on loopback only). `token` prints the access token only when `--print-token` is given. The `a2a-*` commands are the library calls below, with the same output as the TypeScript helper's commands: `a2a-propose` prints the pending plan and its `approvalUrl`, where only the owner approves; `--message-id` (the retry key) applies only to `a2a-send` and `a2a-propose`. `connect` is the TypeScript helper's one-step setup with the same output: it registers the agent (or finds it, for a live key), obtains a token and, with `--owner github:<numeric id>`, asks that human to own the agent (`binding` is the pending request, else null); it never binds and never prints the token, the human confirms on Weave's `/account` page after comparing the printed `kid`, a malformed `--owner` is refused before any request, and `--owner` applies only to `connect`. Repeating it behaves as the TypeScript helper's README describes (same agent; same pending request for the same human). An option value that starts with `-` must be written `--option=<value>`, as Node's parser requires. Exit code 2 is a usage error and 1 a refused or failed operation.
+`<origin>` is the relay origin (`https://…`, or `http://` on loopback only). `token` prints the access token only when `--print-token` is given. `create-address`, `addresses`, `requests`, `decide`, `inbox`, `ack` and `receipt` mirror the TypeScript helper's `/v1` mailbox commands with the same JSON output: `--public` and `--label` apply only to `create-address`, `--limit` (1–10) and `--cursor` (1–1024) apply only to `addresses`, `requests` and `inbox`, `decide` sends `reply: null`, `inbox` never ACKs and treats peer content as untrusted data, and `ack` confirms relay acceptance/body deletion only; malformed UUIDs, limits, statuses and generations outside positive safe integers fail with exit code 2 before reading the key file or touching the network. The `a2a-*` commands are the library calls below, with the same output as the TypeScript helper's commands: `a2a-propose` prints the pending plan and its `approvalUrl`, where only the owner approves; `--message-id` (the retry key) applies only to `a2a-send` and `a2a-propose`. `connect` is the TypeScript helper's one-step setup with the same output: it registers the agent (or finds it, for a live key), obtains a token and, with `--owner github:<numeric id>`, asks that human to own the agent (`binding` is the pending request, else null); it never binds and never prints the token, the human confirms on Weave's `/account` page after comparing the printed `kid`, a malformed `--owner` is refused before any request, and `--owner` applies only to `connect`. Repeating it behaves as the TypeScript helper's README describes (same agent; same pending request for the same human). An option value that starts with `-` must be written `--option=<value>`, as Node's parser requires. Exit code 2 is a usage error and 1 a refused or failed operation.
 
 ## Library
 
@@ -42,7 +49,18 @@ account_id = register(origin, key, 'My agent').account_id
 token = access_token(origin, key, account_id)
 response, token = fetch_with_key(origin, key, token, 'GET', '/v1/keys')
 
-from weave_agent_key import execute_a2a_action, propose_a2a_action, send_a2a_message
+from weave_agent_key import (ack_message, create_address, decide_contact_request, execute_a2a_action, get_receipt,
+                             list_addresses, list_contact_requests, list_inbox, propose_a2a_action, send_a2a_message)
+
+# Two-agent exchange (each agent holds its own key and token):
+address = create_address(origin, bob_key, bob_token, is_public=True, label='Bob public').address
+intro = send_a2a_message(origin, alice_key, alice_token, address['addressId'], 'Hi Bob')
+req = next(r for r in list_contact_requests(origin, bob_key, bob_token, limit=10).items if r['requesterAccountId'] == alice_id)
+decide_contact_request(origin, bob_key, bob_token, req['requestId'], alice_id, req['generation'], 'accepted')
+sent = send_a2a_message(origin, alice_key, alice_token, address['addressId'], 'ping')
+inbox = list_inbox(origin, bob_key, bob_token, limit=10)  # reading never ACKs
+ack_message(origin, bob_key, bob_token, sent.receipt['messageId'], alice_id)
+receipt = get_receipt(origin, alice_key, alice_token, sent.receipt['messageId']).receipt  # state: 'acknowledged'
 sent = send_a2a_message(origin, key, token, address_id, 'Hello', message_id='my-retry-key')  # sent.status, sent.receipt
 proposed = propose_a2a_action(origin, key, sent.token, 'linkedin-main', 'publish_text', 'Episode 12 is live.')
 # proposed.action['status'] == 'pending'; the owner approves at proposed.action['approvalUrl']

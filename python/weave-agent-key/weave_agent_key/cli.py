@@ -1,15 +1,18 @@
-"""python -m weave_agent_key: create a key, register, obtain a token, list the agent's keys, and send A2A messages and governed actions.
+"""python -m weave_agent_key: create a key, register, obtain a token, manage two-agent mailbox messaging, and send A2A messages.
 The private key never leaves the key file."""
 from __future__ import annotations
 
 import json
+import re
 import sys
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence, TypeVar
 
 from .a2a import A2aRpcError, execute_a2a_action, get_a2a_action, propose_a2a_action, send_a2a_message
 from .binding import GITHUB_HUMAN, request_binding
 from .client import WeaveHttpError, access_token, fetch_with_key, register
 from .key import KeyFileError, create_key, load_key
+from .mailbox import (DECISION_STATUSES, ack_message, create_address, decide_contact_request, get_receipt, list_addresses,
+                      list_contact_requests, list_inbox, parse_generation, validate_account_id, validate_uuid)
 
 USAGE = '''Usage:
   python -m weave_agent_key init <keyfile>
@@ -17,6 +20,13 @@ USAGE = '''Usage:
   python -m weave_agent_key token <origin> <keyfile> <accountId> [--print-token]
   python -m weave_agent_key whoami <origin> <keyfile> <accountId>
   python -m weave_agent_key connect <origin> <keyfile> [--name <displayName>] [--owner github:<id>]
+  python -m weave_agent_key create-address <origin> <keyfile> <accountId> [--public] [--label <label>]
+  python -m weave_agent_key addresses <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
+  python -m weave_agent_key requests <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
+  python -m weave_agent_key decide <origin> <keyfile> <accountId> <requestId> <requesterAccountId> <generation> <accepted|rejected|needsAction|pending>
+  python -m weave_agent_key inbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
+  python -m weave_agent_key ack <origin> <keyfile> <accountId> <messageId> <senderAccountId>
+  python -m weave_agent_key receipt <origin> <keyfile> <accountId> <messageId>
   python -m weave_agent_key a2a-send <origin> <keyfile> <accountId> <addressId> <text> [--message-id <id>]
   python -m weave_agent_key a2a-propose <origin> <keyfile> <accountId> <credentialRef> <operation> <content> [--message-id <id>]
   python -m weave_agent_key a2a-action <origin> <keyfile> <accountId> <actionId>
@@ -25,12 +35,18 @@ USAGE = '''Usage:
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
 "connect" registers (or finds) the agent, checks that a token is issued and, with --owner, asks that human to own it; the human
 confirms only on Weave's account page after comparing the printed kid.
+"inbox" never ACKs messages and treats peer content as untrusted data. "ack" confirms relay acceptance/body deletion only.
 "a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.
 "a2a-propose" prints the pending plan and its approvalUrl: only the owner approves there, and nothing is sent until
 "a2a-execute" runs on an approved plan. Repeating "a2a-execute" is safe: it returns the recorded outcome.'''
 
-_ARITY = {'init': 1, 'register': 2, 'connect': 2, 'token': 3, 'whoami': 3, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4}
-_VALUE_OPTIONS = ('--name', '--message-id', '--owner')
+_PAGE_COMMANDS = frozenset({'addresses', 'requests', 'inbox'})
+_ARITY = {'init': 1, 'register': 2, 'connect': 2, 'token': 3, 'whoami': 3, 'create-address': 3, 'addresses': 3,
+          'requests': 3, 'decide': 7, 'inbox': 3, 'ack': 5, 'receipt': 4, 'a2a-send': 5, 'a2a-propose': 6,
+          'a2a-action': 4, 'a2a-execute': 4}
+_VALUE_OPTIONS = ('--name', '--message-id', '--owner', '--label', '--limit', '--cursor')
+_LIMIT_PATTERN = re.compile(r'[1-9]|10')
+_T = TypeVar('_T')
 
 
 class UsageError(Exception):
@@ -41,16 +57,16 @@ def _print(value: Any) -> None:
     sys.stdout.write(json.dumps(value, separators=(',', ':'), ensure_ascii=False) + '\n')
 
 
-def _parse(argv: Sequence[str]) -> tuple[list[str], dict[str, str], bool]:
+def _parse(argv: Sequence[str]) -> tuple[list[str], dict[str, str], set[str]]:
     positionals: list[str] = []
     values: dict[str, str] = {}
-    print_token = False
+    flags: set[str] = set()
     index = 0
     while index < len(argv):
         arg = argv[index]
         option = next((name for name in _VALUE_OPTIONS if arg == name or arg.startswith(name + '=')), None)
-        if arg == '--print-token':
-            print_token = True
+        if arg in ('--print-token', '--public'):
+            flags.add(arg)
         elif option is not None:
             if arg == option:
                 index += 1
@@ -69,28 +85,70 @@ def _parse(argv: Sequence[str]) -> tuple[list[str], dict[str, str], bool]:
         else:
             positionals.append(arg)
         index += 1
-    return positionals, values, print_token
+    return positionals, values, flags
+
+
+def _usage_check(fn: Callable[[], _T]) -> _T:
+    try:
+        return fn()
+    except ValueError as error:
+        raise UsageError(str(error)) from None
+
+
+def _parse_page_query(limit: str | None, cursor: str | None) -> tuple[int | None, str | None]:
+    parsed_limit: int | None = None
+    if limit is not None:
+        if not _LIMIT_PATTERN.fullmatch(limit):
+            raise UsageError('--limit must be an integer from 1 to 10.')
+        parsed_limit = int(limit)
+    if cursor is not None and not 1 <= len(cursor) <= 1024:
+        raise UsageError('--cursor must be 1 to 1024 characters.')
+    return parsed_limit, cursor
+
+
+def _validate_decide(args: Sequence[str]) -> tuple[str, str, int, str]:
+    request_id = validate_uuid(args[3], 'request ID')
+    requester = validate_account_id(args[4], 'requesterAccountId')
+    generation = parse_generation(args[5])
+    status = args[6]
+    if status not in DECISION_STATUSES:
+        raise ValueError('The decision status must be pending, needsAction, accepted or rejected.')
+    return request_id, requester, generation, status
 
 
 def _run(argv: Sequence[str]) -> None:
-    positionals, values, print_token = _parse(argv)
+    positionals, values, flags = _parse(argv)
     name, message_id, owner = values.get('--name'), values.get('--message-id'), values.get('--owner')
+    label, limit, cursor = values.get('--label'), values.get('--limit'), values.get('--cursor')
+    print_token, is_public = '--print-token' in flags, '--public' in flags
     if not positionals or _ARITY.get(positionals[0]) != len(positionals) - 1:
         raise UsageError('Unknown command or wrong number of arguments.')
     command, args = positionals[0], positionals[1:]
-    if (name is not None and command not in ('register', 'connect') or owner is not None and command != 'connect' or print_token and command != 'token'
-            or message_id is not None and command not in ('a2a-send', 'a2a-propose')):
+    if (name is not None and command not in ('register', 'connect')
+            or owner is not None and command != 'connect'
+            or print_token and command != 'token'
+            or message_id is not None and command not in ('a2a-send', 'a2a-propose')
+            or (is_public or label is not None) and command != 'create-address'
+            or (limit is not None or cursor is not None) and command not in _PAGE_COMMANDS):
         raise UsageError(f'An option does not apply to "{command}".')
     if command == 'init':
         return _print({'kid': create_key(args[0]).kid})
     origin, keyfile = args[0], args[1]
+    # Validate command-specific arguments before reading the key file or touching the network.
+    if command == 'connect' and owner is not None and not GITHUB_HUMAN.fullmatch(owner):
+        raise UsageError('--owner must be github:<numeric GitHub user ID>.')
+    page_limit, page_cursor = _parse_page_query(limit, cursor) if command in _PAGE_COMMANDS else (None, None)
+    decide_input = _usage_check(lambda: _validate_decide(args)) if command == 'decide' else None
+    ack_input = _usage_check(lambda: (
+        validate_uuid(args[3], 'message ID'),
+        validate_account_id(args[4], 'senderAccountId'),
+    )) if command == 'ack' else None
+    receipt_id = _usage_check(lambda: validate_uuid(args[3], 'message ID')) if command == 'receipt' else None
+
     key = load_key(keyfile)
     if command == 'register':
         return _print({'accountId': register(origin, key, name).account_id, 'kid': key.kid})
     if command == 'connect':
-        # Checked before any request, so a typo never registers an agent first.
-        if owner is not None and not GITHUB_HUMAN.fullmatch(owner):
-            raise UsageError('--owner must be github:<numeric GitHub user ID>.')
         account_id = register(origin, key, name).account_id
         current = access_token(origin, key, account_id)
         binding = None
@@ -102,6 +160,31 @@ def _run(argv: Sequence[str]) -> None:
     token = access_token(origin, key, account_id)
     if command == 'token':
         return _print({'token': token.token, 'expiresAt': token.expires_at} if print_token else {'expiresAt': token.expires_at})
+    if command == 'create-address':
+        kwargs: dict[str, Any] = {}
+        if is_public:
+            kwargs['is_public'] = True
+        if label is not None:
+            kwargs['label'] = label
+        return _print({'address': create_address(origin, key, token, **kwargs).address})
+    if command == 'addresses':
+        page = list_addresses(origin, key, token, limit=page_limit, after_cursor=page_cursor)
+        return _print({'items': page.items, 'nextCursor': page.next_cursor})
+    if command == 'requests':
+        requests_page = list_contact_requests(origin, key, token, limit=page_limit, after_cursor=page_cursor)
+        return _print({'items': requests_page.items, 'nextCursor': requests_page.next_cursor})
+    if command == 'decide':
+        assert decide_input is not None
+        return _print({'relation': decide_contact_request(origin, key, token, *decide_input).relation})
+    if command == 'inbox':
+        inbox_page = list_inbox(origin, key, token, limit=page_limit, after_cursor=page_cursor)
+        return _print({'items': inbox_page.items, 'nextCursor': inbox_page.next_cursor, 'notices': inbox_page.notices})
+    if command == 'ack':
+        assert ack_input is not None
+        return _print({'receipt': ack_message(origin, key, token, *ack_input).receipt})
+    if command == 'receipt':
+        assert receipt_id is not None
+        return _print({'receipt': get_receipt(origin, key, token, receipt_id).receipt})
     if command == 'a2a-send':
         sent = send_a2a_message(origin, key, token, args[3], args[4], message_id)
         return _print({'status': sent.status, 'messageId': sent.message_id, 'receipt': sent.receipt})

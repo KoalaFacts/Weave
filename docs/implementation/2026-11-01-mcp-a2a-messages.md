@@ -312,3 +312,34 @@ four `agent-key-*` suites). Mutation checks: 6/6 caught (dropping `uuidPattern`,
 Limits: Python parity (`python/weave-agent-key`) and the matching `agent-start.md` guide update are the next slice; nothing
 is published to npm. No Worker runtime or D1 schema change.
 
+## Python parity and `agent-start.md` guide update (2026-12-26)
+
+`python/weave-agent-key` adds full parity for the seven `/v1` two-agent mailbox messaging helpers (`weave_agent_key/mailbox.py`,
+no new dependencies) and CLI commands (`weave_agent_key/cli.py`), re-exported from `weave_agent_key/__init__.py`:
+
+- `create_address` / `create-address [--public] [--label <label>]` (`POST /v1/addresses`)
+- `list_addresses` / `addresses [--limit <1-10>] [--cursor <cursor>]` (`GET /v1/addresses`)
+- `list_contact_requests` / `requests [--limit <1-10>] [--cursor <cursor>]` (`GET /v1/contacts/requests`)
+- `decide_contact_request` / `decide <requestId> <requesterAccountId> <generation> <status>` (`POST /v1/contacts/requests/{requestId}/decision`, explicit `reply: None`)
+- `list_inbox` / `inbox [--limit <1-10>] [--cursor <cursor>]` (`GET /v1/inbox`; reading never ACKs; peer content is untrusted data)
+- `ack_message` / `ack <messageId> <senderAccountId>` (`POST /v1/inbox/{messageId}/ack`)
+- `get_receipt` / `receipt <messageId>` (`GET /v1/outbox/{messageId}`)
+
+Every path UUID, account ID, `limit` (1–10, rejecting `bool`), `after_cursor` (1–1024), `include_revoked`/`is_public` bool,
+decision status, and positive safe-integer generation (rejecting `bool` and values above `2**53 - 1`) is validated before
+any request (CLI exits 2 before reading the key file). Error codes are safe-token filtered; unexpected JSON (`NaN`,
+`Infinity`, excessive nesting via `RecursionError` mapped to `ValueError`) and mismatched response identities throw
+`WeaveHttpError` `unexpected-response` without echoing relay bodies; all result dataclasses hide `token` from `repr`.
+`typescript/mailbox-worker/src/agent-start.md` (still `Guide version: 8`) now documents these commands for both helpers,
+pinned by `typescript/mailbox-worker/test/agent-key-guide.test.ts`.
+
+Verification: Python suite with `WEAVE_REQUIRE_CRYPTOGRAPHY=1` (`cryptography 50.0.2`, `cffi 2.1.1`, `pycparser 3.12`
+installed via `--require-hashes` in a scratch venv): 53 tests, `OK (skipped=3)` (POSIX file modes skipped on Windows,
+verified on Linux CI). Mutation checks: 6/6 caught (`M1-drop-uuid-check`, `M2-drop-bool-generation-check`,
+`M3-drop-max-safe-int-check`, `M4-drop-reply-null`, `M5-drop-receipt-sender-check`, `M6-drop-cli-public-option-scope`).
+`typescript/mailbox-worker` (`agent-key-guide`, `agent-key-helper`, `agent-key-a2a`, `agent-key-mailbox`),
+`typescript/agent-key` (`typecheck`, `test`), and `scripts/docs` (`typecheck`, `test`, `check`) run on the final source.
+
+Limits: no permanent Python-against-Worker test (wire shapes match the TypeScript helper tested against Miniflare);
+nothing is published to PyPI or npm. No D1 schema change or API break.
+
