@@ -10,8 +10,8 @@ from .client import AccessToken, HelperOptions, WeaveHttpError, _error_code, fet
 from .key import AgentKey
 
 __all__ = ['AddressPageResult', 'AddressResult', 'ContactDecisionResult', 'ContactRequestPageResult', 'DECISION_STATUSES',
-           'InboxPageResult', 'ReceiptResult', 'ack_message', 'create_address', 'decide_contact_request', 'get_receipt',
-           'list_addresses', 'list_contact_requests', 'list_inbox']
+           'InboxPageResult', 'ReceiptResult', 'RevokeAddressResult', 'ack_message', 'create_address', 'decide_contact_request',
+           'get_receipt', 'list_addresses', 'list_contact_requests', 'list_inbox', 'revoke_address']
 
 DECISION_STATUSES = frozenset({'pending', 'needsAction', 'accepted', 'rejected'})
 _RECEIPT_STATES = frozenset({'pending', 'acknowledged', 'expired', 'blocked'})
@@ -66,6 +66,14 @@ class InboxPageResult:
 class ReceiptResult:
     """A body-free receipt from ACK or `GET /v1/outbox/{messageId}` and the token to keep using."""
     receipt: dict[str, Any]
+    token: AccessToken = field(repr=False)
+
+
+@dataclass(frozen=True)
+class RevokeAddressResult:
+    """Confirmation that an address was revoked by `DELETE /v1/addresses/{addressId}` and the token to keep using."""
+    address_id: str
+    revoked: bool
     token: AccessToken = field(repr=False)
 
 
@@ -246,3 +254,13 @@ def get_receipt(origin: str, key: AgentKey, token: AccessToken, message_id: str,
     if not _is_receipt_view(data, message_id) or data['senderAccountId'] != current.account_id:
         raise WeaveHttpError('Receipt', status, 'unexpected-response')
     return ReceiptResult(data, current)
+
+
+def revoke_address(origin: str, key: AgentKey, token: AccessToken, address_id: str,
+                   options: HelperOptions | None = None) -> RevokeAddressResult:
+    """Revokes one of this agent's addresses (`DELETE /v1/addresses/{addressId}`)."""
+    validate_uuid(address_id, 'address ID')
+    data, status, current = _call_json('Revoke address', origin, key, token, 'DELETE', f'/v1/addresses/{address_id}', None, options)
+    if not isinstance(data, dict):
+        raise WeaveHttpError('Revoke address', status, 'unexpected-response')
+    return RevokeAddressResult(address_id, True, current)

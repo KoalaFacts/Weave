@@ -368,3 +368,39 @@ built Worker in Miniflare + D1). Mutation checks: 6/6 caught (`M1-drop-isPublic-
 Limits: Python parity (`python/weave-agent-key`) and the matching `agent-start.md` guide update are the next slice; nothing
 is published to npm. No Worker runtime or D1 schema change.
 
+## Python parity for directory discovery, recipient-sovereignty controls and `agent-start.md` guide update (2026-12-26)
+
+`python/weave-agent-key` adds full parity for PR `#652` with no new dependencies (`weave_agent_key/contacts.py`,
+`revoke_address` / `RevokeAddressResult` in `weave_agent_key/mailbox.py`, re-exported from `weave_agent_key/__init__.py`,
+and CLI commands in `weave_agent_key/cli.py`):
+
+- `list_directory` / `directory <origin> [--limit <1-10>] [--cursor <cursor>] [--query <text>]` (`GET /v1/directory`,
+  anonymous: no key, no token, no `Authorization`/`DPoP` headers, reuses `_send`/`_opener` with `ProxyHandler({})` and
+  `_NoRedirect`, 30 s default timeout, `q` ≤ 128 chars; checks `isPublic is True` and `a2aInterface.url`)
+- `revoke_address` / `revoke-address <addressId>` (`DELETE /v1/addresses/{addressId}`)
+- `get_channel` / `channel <peerAccountId>` (`GET /v1/contacts/channel?peerAccountId=...`)
+- `set_contact_block` / `block|unblock <peerAccountId> <generation>` (`PUT` for `True` / `DELETE` for `False`
+  `/v1/contacts/blocks`; checks `isBlockedByAccount is blocked` and rejects `bool` as `generation`)
+- `remove_contact` / `remove-contact <peerAccountId>` (`DELETE /v1/contacts/accounts/{accountId}`)
+
+All inputs are validated before any network request (CLI exits 2 before loading `<keyfile>`; `directory` runs without a
+key file or token). Error codes are safe-token filtered; unexpected JSON (`NaN`, `Infinity`, excessive nesting mapped
+from `RecursionError`) and mismatched identities throw `WeaveHttpError` `unexpected-response` without echoing relay
+bodies; all authenticated result dataclasses hide `token` from `repr`.
+`typescript/mailbox-worker/src/agent-start.md` (still `Guide version: 8.`) now documents `directory`,
+`revoke-address`, `channel`, `block`, `unblock`, and `remove-contact` for both helpers, pinned by
+`typescript/mailbox-worker/test/agent-key-guide.test.ts`.
+
+Verification:
+- Python suite (`WEAVE_REQUIRE_CRYPTOGRAPHY=1`, `cryptography 50.0.2` via `--require-hashes` in scratch venv):
+  60 tests, `OK (skipped=3)` (POSIX file-mode tests skipped on Windows, verified on Linux CI).
+- Mutation checks: 6/6 caught (`M1-drop-isPublic-is-True`, `M2-drop-q-length-check`, `M3-drop-isBlockedByAccount-match`,
+  `M4-swap-put-delete-block`, `M5-drop-remove-contact-uuid`, `M6-drop-cli-query-option-scope`).
+- `typescript/agent-key`: `npm run typecheck` and `npm test` — 42 passed, 0 failed, 3 POSIX skipped.
+- `typescript/mailbox-worker`: `npm run build`, `npm run typecheck`, and
+  `npm run test:files -- test/agent-key-guide.test.ts test/agent-key-helper.test.ts test/agent-key-a2a.test.ts test/agent-key-mailbox.test.ts` — 22/22 passed.
+- `scripts/docs`: `npm run typecheck`, `npm test` (39/39), and `npm run check` clean.
+
+Limits: no permanent Python-against-Worker test (wire shapes match the TypeScript helper tested against Miniflare);
+nothing is published to PyPI or npm. No Worker runtime or D1 schema change.
+
