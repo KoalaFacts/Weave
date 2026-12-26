@@ -66,7 +66,7 @@ export function parseGeneration(value: number | string): number {
     throw new TypeError('The generation must be a positive safe integer.');
 }
 
-function listPath(basePath: string, query?: ListAddressesQuery): string {
+export function listPath(basePath: string, query?: ListAddressesQuery): string {
     if (query === undefined) return basePath;
     const params = new URLSearchParams();
     if (query.limit !== undefined) {
@@ -88,18 +88,18 @@ function listPath(basePath: string, query?: ListAddressesQuery): string {
     return qs === '' ? basePath : `${basePath}?${qs}`;
 }
 
-async function callJson(operation: string, origin: string, key: AgentKey, token: AccessToken, method: string, path: string,
+export async function callJson(operation: string, origin: string, key: AgentKey, token: AccessToken, method: string, path: string,
     body: unknown, options: HelperOptions | undefined): Promise<{data: unknown; status: number; token: AccessToken}> {
     const {response, token: current} = await fetchWithKey(origin, key, token, method, path, body, options);
     if (!response.ok) throw new WeaveHttpError(operation, response.status, await errorCode(response));
     return {data: await responseJson(operation, response), status: response.status, token: current};
 }
 
-const isSafePositiveInt = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+export const isSafePositiveInt = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
 const isAddressView = (value: unknown, accountId: string): value is AddressView =>
     record(value) && typeof value.addressId === 'string' && uuidPattern.test(value.addressId)
     && value.accountId === accountId && typeof value.isPublic === 'boolean';
-const isCursor = (value: unknown): value is string | null => value === null || typeof value === 'string';
+export const isCursor = (value: unknown): value is string | null => value === null || typeof value === 'string';
 const isReceiptView = (value: unknown, messageId: string): value is ReceiptView =>
     record(value) && value.messageId === messageId && typeof value.state === 'string'
     && receiptStates.has(value.state as ReceiptState)
@@ -190,4 +190,14 @@ export async function getReceipt(origin: string, key: AgentKey, token: AccessTok
     if (!isReceiptView(data, messageId) || data.senderAccountId !== current.accountId)
         throw new WeaveHttpError('Receipt', status, 'unexpected-response');
     return {receipt: data, token: current};
+}
+
+/** Revokes one of this agent's addresses (`DELETE /v1/addresses/{addressId}`). */
+export async function revokeAddress(origin: string, key: AgentKey, token: AccessToken, addressId: string,
+    options?: HelperOptions): Promise<{addressId: string; revoked: true; token: AccessToken}> {
+    assertUuid(addressId, 'address ID');
+    const {data, status, token: current} = await callJson('Revoke address', origin, key, token, 'DELETE',
+        `/v1/addresses/${addressId}`, undefined, options);
+    if (!record(data)) throw new WeaveHttpError('Revoke address', status, 'unexpected-response');
+    return {addressId, revoked: true, token: current};
 }

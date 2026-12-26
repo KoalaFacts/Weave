@@ -7,8 +7,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { start } from './harness.ts';
 import {
-    accessToken, ackMessage, createAddress, createKey, decideContactRequest, getReceipt, listAddresses,
-    listContactRequests, listInbox, loadKey, register, sendA2aMessage, WeaveHttpError, type HelperOptions,
+    A2aRpcError, accessToken, ackMessage, createAddress, createKey, decideContactRequest, getChannel, getReceipt, listAddresses,
+    listContactRequests, listDirectory, listInbox, loadKey, register, removeContact, revokeAddress, sendA2aMessage, setContactBlock,
+    WeaveHttpError, type HelperOptions,
 } from '../../agent-key/src/index.ts';
 
 const origin = 'http://localhost';
@@ -97,6 +98,87 @@ test('helperMailbox_TwoIndependentAgents_FullExchangeAndNegativeBoundaries', asy
 
         // Unknown receipt UUID is refused with 404 unavailable.
         await assert.rejects(getReceipt(origin, aliceKey, aliceToken, randomUUID(), options),
+            (error: unknown) => error instanceof WeaveHttpError && error.status === 404 && error.code === 'unavailable');
+    } finally { await rm(dir, {recursive: true, force: true}); await h.close(); }
+});
+
+test('helperContacts_DirectoryBlockUnblockRemoveAndRevokeAddress_EnforcedEndToEnd', async () => {
+    const h = await start();
+    const dir = await mkdtemp(join(tmpdir(), 'weave-agent-key-safety-'));
+    try {
+        const options: HelperOptions = {fetch: (async (input: string | URL | Request, init: RequestInit = {}) =>
+            await h.mf.dispatchFetch(String(input), init as never) as unknown as Response) as typeof fetch};
+        await createKey(join(dir, 'alice.jwk'));
+        await createKey(join(dir, 'bob.jwk'));
+        const aliceKey = await loadKey(join(dir, 'alice.jwk'));
+        const bobKey = await loadKey(join(dir, 'bob.jwk'));
+        const alice = await register(origin, aliceKey, {displayName: 'Alice'}, options);
+        const bob = await register(origin, bobKey, {displayName: 'Bob'}, options);
+        let aliceToken = await accessToken(origin, aliceKey, alice.accountId, options);
+        let bobToken = await accessToken(origin, bobKey, bob.accountId, options);
+
+        // 1. Bob creates a searchable public address; Alice discovers it anonymously.
+        const created = await createAddress(origin, bobKey, bobToken, {isPublic: true, label: 'Bob searchable'}, options);
+        bobToken = created.token;
+        const found = await listDirectory(origin, {q: 'searchable'}, options);
+        const entry = found.items.find(item => item.addressId === created.address.addressId);
+        assert.ok(entry !== undefined, 'Alice must discover Bob public address anonymously');
+        assert.equal(entry.a2aInterface.url, `${origin}/a2a/${created.address.addressId}`);
+
+        // 2. Connect Alice and Bob and verify message delivery works.
+        const intro = await sendA2aMessage(origin, aliceKey, aliceToken, created.address.addressId, {text: 'Hi Bob'}, options);
+        aliceToken = intro.token;
+        assert.equal(intro.status, 'contact-requested');
+        const reqs = await listContactRequests(origin, bobKey, bobToken, {limit: 10}, options);
+        bobToken = reqs.token;
+        const req = reqs.items.find(r => r.requesterAccountId === alice.accountId)!;
+        bobToken = (await decideContactRequest(origin, bobKey, bobToken, req.requestId,
+            {requesterAccountId: alice.accountId, expectedGeneration: req.generation, status: 'accepted'}, options)).token;
+        const sent = await sendA2aMessage(origin, aliceKey, aliceToken, created.address.addressId, {text: 'hello'}, options);
+        aliceToken = sent.token;
+        assert.equal(sent.status, 'queued');
+
+        // 3. Read channel and block Alice; Alice's next A2A send is refused as unavailable.
+        const ch = await getChannel(origin, bobKey, bobToken, alice.accountId, options);
+        bobToken = ch.token;
+        assert.equal(ch.channel.isBlockedByAccount, false);
+        assert.equal(ch.channel.isBlockedByPeer, false);
+        const blocked = await setContactBlock(origin, bobKey, bobToken, alice.accountId, ch.channel.generation, true, options);
+        bobToken = blocked.token;
+        assert.equal(blocked.channel.isBlockedByAccount, true);
+        assert.ok(blocked.channel.generation > ch.channel.generation);
+        await assert.rejects(sendA2aMessage(origin, aliceKey, aliceToken, created.address.addressId, {text: 'blocked'}, options),
+            (error: unknown) => error instanceof A2aRpcError && error.code === 'unavailable');
+
+        // 4. Unblock advances generation without reconnecting; fresh contact allows reconnect.
+        const unblocked = await setContactBlock(origin, bobKey, bobToken, alice.accountId, blocked.channel.generation, false, options);
+        bobToken = unblocked.token;
+        assert.equal(unblocked.channel.isBlockedByAccount, false);
+        assert.ok(unblocked.channel.generation > blocked.channel.generation);
+
+        const fresh = await sendA2aMessage(origin, aliceKey, aliceToken, created.address.addressId, {text: 'reconnect'}, options);
+        aliceToken = fresh.token;
+        assert.equal(fresh.status, 'contact-requested');
+        const reqs2 = await listContactRequests(origin, bobKey, bobToken, {limit: 10}, options);
+        bobToken = reqs2.token;
+        const req2 = reqs2.items.find(r => r.requesterAccountId === alice.accountId && r.status === 'pending')!;
+        bobToken = (await decideContactRequest(origin, bobKey, bobToken, req2.requestId,
+            {requesterAccountId: alice.accountId, expectedGeneration: req2.generation, status: 'accepted'}, options)).token;
+
+        // 5. Remove contact ends delivery until a new accepted request.
+        const removed = await removeContact(origin, bobKey, bobToken, alice.accountId, options);
+        bobToken = removed.token;
+        assert.equal(removed.removed, true);
+        const afterRemove = await sendA2aMessage(origin, aliceKey, aliceToken, created.address.addressId, {text: 'after remove'}, options);
+        assert.equal(afterRemove.status, 'contact-requested');
+
+        // 6. Revoke address removes it from directory; repeat revoke returns 404 unavailable.
+        const revoked = await revokeAddress(origin, bobKey, bobToken, created.address.addressId, options);
+        bobToken = revoked.token;
+        assert.equal(revoked.revoked, true);
+        const afterRevoke = await listDirectory(origin, {q: 'searchable'}, options);
+        assert.ok(!afterRevoke.items.some(item => item.addressId === created.address.addressId));
+        await assert.rejects(revokeAddress(origin, bobKey, bobToken, created.address.addressId, options),
             (error: unknown) => error instanceof WeaveHttpError && error.status === 404 && error.code === 'unavailable');
     } finally { await rm(dir, {recursive: true, force: true}); await h.close(); }
 });

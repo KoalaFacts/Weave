@@ -343,3 +343,28 @@ verified on Linux CI). Mutation checks: 6/6 caught (`M1-drop-uuid-check`, `M2-dr
 Limits: no permanent Python-against-Worker test (wire shapes match the TypeScript helper tested against Miniflare);
 nothing is published to PyPI or npm. No D1 schema change or API break.
 
+## Public directory discovery and recipient-sovereignty controls in the TypeScript agent key helper (2026-12-26)
+
+`typescript/agent-key` adds anonymous public directory browsing (`listDirectory`, CLI `directory`) and the four
+recipient-sovereignty controls (`revokeAddress`, `getChannel`, `setContactBlock`, `removeContact`; CLI `revoke-address`,
+`channel`, `block`, `unblock`, `remove-contact`) in `src/contacts.ts` and `src/mailbox.ts` (zero runtime dependencies):
+
+- `listDirectory` / `directory <origin> [--limit <1-10>] [--cursor <cursor>] [--query <text>]` (`GET /v1/directory`, anonymous, `redirect: 'manual'`, 30 s default timeout, `q` ≤ 128 chars; checks `isPublic === true` and `a2aInterface.url`)
+- `revokeAddress` / `revoke-address <addressId>` (`DELETE /v1/addresses/{addressId}`)
+- `getChannel` / `channel <peerAccountId>` (`GET /v1/contacts/channel?peerAccountId=...`)
+- `setContactBlock` / `block|unblock <peerAccountId> <generation>` (`PUT`/`DELETE /v1/contacts/blocks`; checks `isBlockedByAccount === blocked`)
+- `removeContact` / `remove-contact <peerAccountId>` (`DELETE /v1/contacts/accounts/{accountId}`)
+
+All inputs are validated before any network request (CLI exits 2 before reading `<keyfile>`; `directory` needs no key or
+token). Error codes are safe-token filtered; unexpected JSON or mismatched identities throw `unexpected-response` without
+echoing relay bodies.
+
+Verification: `typescript/agent-key/test/contacts.test.ts` and `test/cli.test.ts` (42 pass, 0 fail, 3 POSIX-only skipped
+on Windows), plus `helperContacts_DirectoryBlockUnblockRemoveAndRevokeAddress_EnforcedEndToEnd` in
+`typescript/mailbox-worker/test/agent-key-mailbox.test.ts` (22/22 pass across the four `agent-key-*` suites against the
+built Worker in Miniflare + D1). Mutation checks: 6/6 caught (`M1-drop-isPublic-check`, `M2-drop-q-length-check`,
+`M3-drop-isBlockedByAccount-match`, `M4-swap-put-delete-block`, `M5-drop-removeContact-uuid`, `M6-drop-cli-query-option-scope`).
+
+Limits: Python parity (`python/weave-agent-key`) and the matching `agent-start.md` guide update are the next slice; nothing
+is published to npm. No Worker runtime or D1 schema change.
+

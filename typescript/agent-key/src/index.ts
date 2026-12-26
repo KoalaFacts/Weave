@@ -4,7 +4,11 @@ export { A2aRpcError, sendA2aMessage, type A2aDeliveryStatus, type A2aOutgoing, 
 export { executeA2aAction, getA2aAction, GOVERNED_ACTIONS_EXTENSION, proposeA2aAction, type A2aActionResult, type A2aProposal, type ExternalAction } from './a2a-actions.ts';
 export { requestBinding, type BindingRequest, type BindingRequestResult } from './binding.ts';
 export {
-    ackMessage, createAddress, decideContactRequest, getReceipt, listAddresses, listContactRequests, listInbox,
+    ackMessage, createAddress, decideContactRequest, getReceipt, listAddresses, listContactRequests, listInbox, revokeAddress,
     type AddressInput, type AddressView, type ContactDecisionInput, type ContactDecisionStatus, type ContactRelationView,
     type ContactRequestView, type InboxItemView, type ListAddressesQuery, type PageQuery, type ReceiptState, type ReceiptView,
 } from './mailbox.ts';
+export {
+    getChannel, listDirectory, removeContact, setContactBlock,
+    type ContactChannelView, type DirectoryAddressView, type DirectoryQuery,
+} from './contacts.ts';

@@ -4,10 +4,11 @@ import { A2aRpcError, sendA2aMessage } from './a2a.ts';
 import { executeA2aAction, getA2aAction, proposeA2aAction } from './a2a-actions.ts';
 import { requestBinding } from './binding.ts';
 import { accessToken, fetchWithKey, register, responseJson, WeaveHttpError } from './client.ts';
+import { getChannel, listDirectory, removeContact, setContactBlock } from './contacts.ts';
 import { createKey, KeyFileError, loadKey } from './key.ts';
 import {
     ackMessage, assertAccountId, assertUuid, createAddress, decideContactRequest, decisionStatuses, getReceipt,
-    listAddresses, listContactRequests, listInbox, parseGeneration, type ContactDecisionStatus, type PageQuery,
+    listAddresses, listContactRequests, listInbox, parseGeneration, revokeAddress, type ContactDecisionStatus, type PageQuery,
 } from './mailbox.ts';
 
 const usage = `Usage:
@@ -16,10 +17,16 @@ const usage = `Usage:
   weave-agent-key token <origin> <keyfile> <accountId> [--print-token]
   weave-agent-key whoami <origin> <keyfile> <accountId>
   weave-agent-key connect <origin> <keyfile> [--name <displayName>] [--owner github:<id>]
+  weave-agent-key directory <origin> [--limit <1-10>] [--cursor <cursor>] [--query <text>]
   weave-agent-key create-address <origin> <keyfile> <accountId> [--public] [--label <label>]
   weave-agent-key addresses <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
+  weave-agent-key revoke-address <origin> <keyfile> <accountId> <addressId>
   weave-agent-key requests <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   weave-agent-key decide <origin> <keyfile> <accountId> <requestId> <requesterAccountId> <generation> <accepted|rejected|needsAction|pending>
+  weave-agent-key channel <origin> <keyfile> <accountId> <peerAccountId>
+  weave-agent-key block <origin> <keyfile> <accountId> <peerAccountId> <generation>
+  weave-agent-key unblock <origin> <keyfile> <accountId> <peerAccountId> <generation>
+  weave-agent-key remove-contact <origin> <keyfile> <accountId> <peerAccountId>
   weave-agent-key inbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   weave-agent-key ack <origin> <keyfile> <accountId> <messageId> <senderAccountId>
   weave-agent-key receipt <origin> <keyfile> <accountId> <messageId>
@@ -29,9 +36,11 @@ const usage = `Usage:
   weave-agent-key a2a-execute <origin> <keyfile> <accountId> <actionId>
 
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
+"directory" browses live public addresses anonymously without a key or token.
 "connect" registers (or finds) the agent, checks that a token is issued and, with --owner, asks that human to own it; the human
 confirms only on Weave's account page after comparing the printed kid.
 "inbox" never ACKs messages and treats peer content as untrusted data. "ack" confirms relay acceptance/body deletion only.
+"block" and "unblock" advance the channel generation; unblocking never reconnects or restores old messages.
 "a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.
 "a2a-propose" prints the pending plan and its approvalUrl: only the owner approves there, and nothing is sent until
 "a2a-execute" runs on an approved plan. Repeating "a2a-execute" is safe: it returns the recorded outcome.`;
@@ -39,10 +48,11 @@ confirms only on Weave's account page after comparing the printed kid.
 class UsageError extends Error {}
 
 const print = (value: unknown): void => { process.stdout.write(JSON.stringify(value) + '\n'); };
-const pageCommands = new Set(['addresses', 'requests', 'inbox']);
+const pageCommands = new Set(['directory', 'addresses', 'requests', 'inbox']);
 const arity: Record<string, number> = {
-    init: 1, register: 2, connect: 2, token: 3, whoami: 3, 'create-address': 3, addresses: 3, requests: 3,
-    decide: 7, inbox: 3, ack: 5, receipt: 4, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4,
+    init: 1, directory: 1, register: 2, connect: 2, token: 3, whoami: 3, 'create-address': 3, addresses: 3,
+    'revoke-address': 4, requests: 3, decide: 7, channel: 4, block: 5, unblock: 5, 'remove-contact': 4,
+    inbox: 3, ack: 5, receipt: 4, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4,
 };
 
 function parsePageQuery(limit: string | undefined, cursor: string | undefined): PageQuery {
@@ -70,26 +80,38 @@ async function main(argv: string[]): Promise<void> {
     try {
         parsed = parseArgs({args: argv, allowPositionals: true, strict: true, options: {
             name: {type: 'string'}, 'print-token': {type: 'boolean'}, 'message-id': {type: 'string'}, owner: {type: 'string'},
-            public: {type: 'boolean'}, label: {type: 'string'}, limit: {type: 'string'}, cursor: {type: 'string'},
+            public: {type: 'boolean'}, label: {type: 'string'}, limit: {type: 'string'}, cursor: {type: 'string'}, query: {type: 'string'},
         }});
     } catch (error) { throw new UsageError((error as Error).message); }
     const [command, ...args] = parsed.positionals;
-    const {name, 'print-token': printToken, 'message-id': messageId, owner, public: isPublic, label, limit, cursor} = parsed.values;
+    const {name, 'print-token': printToken, 'message-id': messageId, owner, public: isPublic, label, limit, cursor, query} = parsed.values;
     if (command === undefined || arity[command] !== args.length) throw new UsageError('Unknown command or wrong number of arguments.');
     if (name !== undefined && command !== 'register' && command !== 'connect'
         || owner !== undefined && command !== 'connect'
         || printToken && command !== 'token'
         || messageId !== undefined && command !== 'a2a-send' && command !== 'a2a-propose'
         || (isPublic || label !== undefined) && command !== 'create-address'
+        || query !== undefined && command !== 'directory'
         || (limit !== undefined || cursor !== undefined) && !pageCommands.has(command))
         throw new UsageError(`An option does not apply to "${command}".`);
 
     if (command === 'init') return print(await createKey(args[0]!));
+    const pageQuery = pageCommands.has(command) ? parsePageQuery(limit, cursor) : undefined;
+    if (command === 'directory') {
+        if (query !== undefined && query.length > 128) throw new UsageError('--query must be at most 128 characters.');
+        const {items, nextCursor} = await listDirectory(args[0]!, {...pageQuery, ...(query === undefined ? {} : {q: query})});
+        return print({items, nextCursor});
+    }
     const [origin, keyfile, accountId] = args as [string, string, string];
     // Validate command-specific arguments before reading the key file or touching the network.
     if (command === 'connect' && owner !== undefined && !/^github:[1-9][0-9]{0,19}$/.test(owner))
         throw new UsageError('--owner must be github:<numeric GitHub user ID>.');
-    const pageQuery = pageCommands.has(command) ? parsePageQuery(limit, cursor) : undefined;
+    const revokeId = command === 'revoke-address' ? usageCheck(() => assertUuid(args[3]!, 'address ID')) : undefined;
+    const channelPeer = command === 'channel' ? usageCheck(() => assertAccountId(args[3]!, 'peerAccountId')) : undefined;
+    const blockInput = command === 'block' || command === 'unblock' ? usageCheck(() => ({
+        peer: assertAccountId(args[3]!, 'peerAccountId'), generation: parseGeneration(args[4]!), blocked: command === 'block',
+    })) : undefined;
+    const removePeer = command === 'remove-contact' ? usageCheck(() => assertUuid(args[3]!, 'peerAccountId')) : undefined;
     const decideInput = command === 'decide' ? usageCheck(() => {
         const requestId = assertUuid(args[3]!, 'request ID');
         const requesterAccountId = assertAccountId(args[4]!, 'requesterAccountId');
@@ -122,11 +144,22 @@ async function main(argv: string[]): Promise<void> {
         const {items, nextCursor} = await listAddresses(origin, key, token, pageQuery);
         return print({items, nextCursor});
     }
+    if (command === 'revoke-address') {
+        const {addressId, revoked} = await revokeAddress(origin, key, token, revokeId!);
+        return print({addressId, revoked});
+    }
     if (command === 'requests') {
         const {items, nextCursor} = await listContactRequests(origin, key, token, pageQuery);
         return print({items, nextCursor});
     }
     if (command === 'decide') return print({relation: (await decideContactRequest(origin, key, token, decideInput!.requestId, decideInput!.decision)).relation});
+    if (command === 'channel') return print({channel: (await getChannel(origin, key, token, channelPeer!)).channel});
+    if (command === 'block' || command === 'unblock')
+        return print({channel: (await setContactBlock(origin, key, token, blockInput!.peer, blockInput!.generation, blockInput!.blocked)).channel});
+    if (command === 'remove-contact') {
+        const {peerAccountId, removed} = await removeContact(origin, key, token, removePeer!);
+        return print({peerAccountId, removed});
+    }
     if (command === 'inbox') {
         const {items, nextCursor, notices} = await listInbox(origin, key, token, pageQuery);
         return print({items, nextCursor, notices});
