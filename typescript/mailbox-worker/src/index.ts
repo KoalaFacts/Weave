@@ -13,6 +13,7 @@ import { oauthConfiguration, protectedResourceMetadata } from './remote-oauth';
 import { demoOAuthClientId, demoOAuthClientMetadata } from './oauth-client-metadata';
 import { oauthPrivateAccess } from './remote-private';
 import { directory, directoryAgentCard, mutateAddress, ownedAddresses } from './addresses';
+import { checkAgentCard, publishAgentCard } from './agent-cards.ts';
 import { sweep } from './cleanup';
 import { budgetDatabase } from './budget';
 import { stream, type Context } from './stream';
@@ -188,6 +189,12 @@ async function handle(request: Request, env: Env, context: Context): Promise<Res
                 if (method === 'GET') return json(await atomic(env.db,tx => ownedAddresses(tx,account.accountId,url)));
                 if ((method === 'POST' && id === null) || (method === 'PUT' && id !== null)) return json(await mutateAddress(env,account.accountId,id,await body(request),url.origin));
                 if (method === 'DELETE' && id !== null) return json(await mutateAddress(env,account.accountId,id,null,url.origin,true));
+                fail(404,'unavailable');
+            }
+            const addressCard = /^\/v1\/addresses\/([^/]+)\/agent-card$/.exec(url.pathname);
+            if (addressCard) {
+                if (method === 'PUT') return json(await publishAgentCard(env,account.accountId,addressCard[1],checkAgentCard(await body(request))));
+                if (method === 'DELETE') return json(await publishAgentCard(env,account.accountId,addressCard[1],null));
                 fail(404,'unavailable');
             }
             const match = url.pathname.match(/^\/(inbox|outbox)\/([^/]+)$/);
