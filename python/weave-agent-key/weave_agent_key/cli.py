@@ -5,17 +5,20 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import sys
 from typing import Any, Callable, Sequence, TypeVar
 
 from .a2a import A2aRpcError, execute_a2a_action, get_a2a_action, propose_a2a_action, send_a2a_message
 from .binding import GITHUB_HUMAN, request_binding
-from .client import WeaveHttpError, access_token, fetch_with_key, register
+from .cards import MAX_AGENT_CARD_BYTES, get_agent_card, publish_agent_card, remove_agent_card, validate_agent_card
+from .client import WeaveHttpError, _refuse_constant, access_token, fetch_with_key, register
 from .contacts import get_channel, list_directory, remove_contact, set_contact_block
 from .key import KeyFileError, create_key, load_key
 from .keys import add_key, list_keys, redeem_recovery_code, revoke_key, validate_key_label, validate_kid, validate_recovery_code
 from .mailbox import (DECISION_STATUSES, ack_message, create_address, decide_contact_request, get_receipt, list_addresses,
-                      list_contact_requests, list_inbox, parse_generation, revoke_address, validate_account_id, validate_uuid)
+                      list_contact_requests, list_inbox, parse_generation, revoke_address, update_address, validate_account_id,
+                      validate_uuid)
 
 USAGE = '''Usage:
   python -m weave_agent_key init <keyfile>
@@ -29,8 +32,12 @@ USAGE = '''Usage:
   python -m weave_agent_key connect <origin> <keyfile> [--name <displayName>] [--owner github:<id>]
   python -m weave_agent_key directory <origin> [--limit <1-10>] [--cursor <cursor>] [--query <text>]
   python -m weave_agent_key create-address <origin> <keyfile> <accountId> [--public] [--label <label>]
+  python -m weave_agent_key update-address <origin> <keyfile> <accountId> <addressId> [--public] [--label <label>]
   python -m weave_agent_key addresses <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   python -m weave_agent_key revoke-address <origin> <keyfile> <accountId> <addressId>
+  python -m weave_agent_key publish-card <origin> <keyfile> <accountId> <addressId> <cardFile>
+  python -m weave_agent_key remove-card <origin> <keyfile> <accountId> <addressId>
+  python -m weave_agent_key agent-card <origin> <addressId>
   python -m weave_agent_key requests <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   python -m weave_agent_key decide <origin> <keyfile> <accountId> <requestId> <requesterAccountId> <generation> <accepted|rejected|needsAction|pending>
   python -m weave_agent_key channel <origin> <keyfile> <accountId> <peerAccountId>
@@ -47,6 +54,7 @@ USAGE = '''Usage:
 
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
 "directory" browses live public addresses anonymously without a key or token.
+"agent-card" reads a public address's A2A Agent Card anonymously (unverified). "update-address" replaces all address settings; omitting --public makes it unlisted and deletes its Agent Card.
 "connect" registers (or finds) the agent, checks that a token is issued and, with --owner, asks that human to own it; the human
 confirms only on Weave's account page after comparing the printed kid.
 "recover-key" reads the single-use recovery code from WEAVE_RECOVERY_CODE or --code-stdin (never argv) and prints only the public key summary.
@@ -57,10 +65,11 @@ confirms only on Weave's account page after comparing the printed kid.
 "a2a-execute" runs on an approved plan. Repeating "a2a-execute" is safe: it returns the recorded outcome.'''
 
 _PAGE_COMMANDS = frozenset({'directory', 'addresses', 'requests', 'inbox'})
-_ARITY = {'init': 1, 'directory': 1, 'register': 2, 'connect': 2, 'token': 3, 'whoami': 3, 'keys': 3, 'add-key': 4,
-          'revoke-key': 4, 'recover-key': 3, 'create-address': 3, 'addresses': 3, 'revoke-address': 4, 'requests': 3,
-          'decide': 7, 'channel': 4, 'block': 5, 'unblock': 5, 'remove-contact': 4, 'inbox': 3, 'ack': 5, 'receipt': 4,
-          'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4}
+_ARITY = {'init': 1, 'directory': 1, 'agent-card': 2, 'register': 2, 'connect': 2, 'token': 3, 'whoami': 3, 'keys': 3,
+          'add-key': 4, 'revoke-key': 4, 'recover-key': 3, 'create-address': 3, 'update-address': 4, 'addresses': 3,
+          'revoke-address': 4, 'publish-card': 5, 'remove-card': 4, 'requests': 3, 'decide': 7, 'channel': 4, 'block': 5,
+          'unblock': 5, 'remove-contact': 4, 'inbox': 3, 'ack': 5, 'receipt': 4, 'a2a-send': 5, 'a2a-propose': 6,
+          'a2a-action': 4, 'a2a-execute': 4}
 _MAX_RECOVERY_STDIN_BYTES = 256
 _VALUE_OPTIONS = ('--name', '--message-id', '--owner', '--label', '--limit', '--cursor', '--query')
 _LIMIT_PATTERN = re.compile(r'[1-9]|10')
@@ -134,6 +143,40 @@ def _validate_decide(args: Sequence[str]) -> tuple[str, str, int, str]:
     return request_id, requester, generation, status
 
 
+def _read_card_file(path: str) -> dict[str, Any]:
+    flags = os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NONBLOCK', 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError:
+        raise UsageError('The Agent Card file could not be opened.') from None
+    try:
+        try:
+            info = os.fstat(fd)
+        except OSError:
+            raise UsageError('The Agent Card file could not be opened.') from None
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_AGENT_CARD_BYTES:
+            raise UsageError(f'The Agent Card file must be a regular file of at most {MAX_AGENT_CARD_BYTES} bytes.')
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(fd, MAX_AGENT_CARD_BYTES + 1 - total)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_AGENT_CARD_BYTES:
+                raise UsageError(f'The Agent Card file must be a regular file of at most {MAX_AGENT_CARD_BYTES} bytes.')
+            chunks.append(chunk)
+    except OSError:
+        raise UsageError('The Agent Card file could not be opened.') from None
+    finally:
+        os.close(fd)
+    try:
+        value = json.loads(b''.join(chunks).decode('utf-8'), parse_constant=_refuse_constant)
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        raise UsageError('The Agent Card file must contain valid JSON.') from None
+    return _usage_check(lambda: validate_agent_card(value))
+
+
 def _read_code_from_stdin() -> str:
     stream = getattr(sys.stdin, 'buffer', None)
     if stream is not None:
@@ -157,8 +200,8 @@ def _run(argv: Sequence[str]) -> None:
             or owner is not None and command != 'connect'
             or print_token and command != 'token'
             or message_id is not None and command not in ('a2a-send', 'a2a-propose')
-            or is_public and command != 'create-address'
-            or label is not None and command not in ('create-address', 'add-key', 'recover-key')
+            or is_public and command not in ('create-address', 'update-address')
+            or label is not None and command not in ('create-address', 'update-address', 'add-key', 'recover-key')
             or code_stdin and command != 'recover-key'
             or query is not None and command != 'directory'
             or (limit is not None or cursor is not None) and command not in _PAGE_COMMANDS):
@@ -171,6 +214,10 @@ def _run(argv: Sequence[str]) -> None:
             raise UsageError('--query must be at most 128 characters.')
         page = list_directory(args[0], limit=page_limit, after_cursor=page_cursor, q=query)
         return _print({'items': page.items, 'nextCursor': page.next_cursor})
+    if command == 'agent-card':
+        card_address_id = _usage_check(lambda: validate_uuid(args[1], 'address ID'))
+        card = get_agent_card(args[0], card_address_id)
+        return _print({'addressId': card.address_id, 'agentCard': card.agent_card, 'agentCardVerified': card.agent_card_verified})
     if command == 'recover-key':
         recover_account = _usage_check(lambda: validate_account_id(args[2], 'accountId'))
         if label is not None:
@@ -188,6 +235,9 @@ def _run(argv: Sequence[str]) -> None:
     if command == 'add-key' and label is not None:
         _usage_check(lambda: validate_key_label(label))
     revoke_kid = _usage_check(lambda: validate_kid(args[3], 'key ID')) if command == 'revoke-key' else None
+    update_address_id = _usage_check(lambda: validate_uuid(args[3], 'address ID')) if command == 'update-address' else None
+    card_address_id = _usage_check(lambda: validate_uuid(args[3], 'address ID')) if command in ('publish-card', 'remove-card') else None
+    card_data = _read_card_file(args[4]) if command == 'publish-card' else None
     revoke_id = _usage_check(lambda: validate_uuid(args[3], 'address ID')) if command == 'revoke-address' else None
     channel_peer = _usage_check(lambda: validate_account_id(args[3], 'peerAccountId')) if command == 'channel' else None
     block_input = _usage_check(lambda: (
@@ -236,6 +286,20 @@ def _run(argv: Sequence[str]) -> None:
         if label is not None:
             kwargs['label'] = label
         return _print({'address': create_address(origin, key, token, **kwargs).address})
+    if command == 'update-address':
+        update_kwargs: dict[str, Any] = {'is_public': is_public}
+        if label is not None:
+            update_kwargs['label'] = label
+        assert update_address_id is not None
+        return _print({'address': update_address(origin, key, token, update_address_id, **update_kwargs).address})
+    if command == 'publish-card':
+        assert card_address_id is not None and card_data is not None
+        published = publish_agent_card(origin, key, token, card_address_id, card_data)
+        return _print({'addressId': published.address_id, 'agentCard': published.agent_card})
+    if command == 'remove-card':
+        assert card_address_id is not None
+        removed_card = remove_agent_card(origin, key, token, card_address_id)
+        return _print({'addressId': removed_card.address_id, 'agentCard': removed_card.agent_card})
     if command == 'addresses':
         page = list_addresses(origin, key, token, limit=page_limit, after_cursor=page_cursor)
         return _print({'items': page.items, 'nextCursor': page.next_cursor})
