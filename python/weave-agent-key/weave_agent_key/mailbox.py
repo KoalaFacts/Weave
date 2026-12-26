@@ -11,7 +11,7 @@ from .key import AgentKey
 
 __all__ = ['AddressPageResult', 'AddressResult', 'ContactDecisionResult', 'ContactRequestPageResult', 'DECISION_STATUSES',
            'InboxPageResult', 'ReceiptResult', 'RevokeAddressResult', 'ack_message', 'create_address', 'decide_contact_request',
-           'get_receipt', 'list_addresses', 'list_contact_requests', 'list_inbox', 'revoke_address']
+           'get_receipt', 'list_addresses', 'list_contact_requests', 'list_inbox', 'revoke_address', 'update_address']
 
 DECISION_STATUSES = frozenset({'pending', 'needsAction', 'accepted', 'rejected'})
 _RECEIPT_STATES = frozenset({'pending', 'acknowledged', 'expired', 'blocked'})
@@ -153,10 +153,7 @@ def _call_json(operation: str, origin: str, key: AgentKey, token: AccessToken, m
     return data, response.status, current
 
 
-def create_address(origin: str, key: AgentKey, token: AccessToken, *, label: Any = _UNSET, is_public: Any = _UNSET,
-                   effective_from: Any = _UNSET, effective_to: Any = _UNSET, direct_uri: Any = _UNSET,
-                   options: HelperOptions | None = None) -> AddressResult:
-    """Creates an address for this agent (`POST /v1/addresses`)."""
+def _address_body(label: Any, is_public: Any, effective_from: Any, effective_to: Any, direct_uri: Any) -> dict[str, Any]:
     body: dict[str, Any] = {}
     if is_public is not _UNSET:
         if not isinstance(is_public, bool):
@@ -166,9 +163,29 @@ def create_address(origin: str, key: AgentKey, token: AccessToken, *, label: Any
                               ('directUri', direct_uri)):
         if value is not _UNSET:
             body[field_name] = value
+    return body
+
+
+def create_address(origin: str, key: AgentKey, token: AccessToken, *, label: Any = _UNSET, is_public: Any = _UNSET,
+                   effective_from: Any = _UNSET, effective_to: Any = _UNSET, direct_uri: Any = _UNSET,
+                   options: HelperOptions | None = None) -> AddressResult:
+    """Creates an address for this agent (`POST /v1/addresses`)."""
+    body = _address_body(label, is_public, effective_from, effective_to, direct_uri)
     data, status, current = _call_json('Create address', origin, key, token, 'POST', '/v1/addresses', body, options)
     if not _is_address_view(data, current.account_id):
         raise WeaveHttpError('Create address', status, 'unexpected-response')
+    return AddressResult(data, current)
+
+
+def update_address(origin: str, key: AgentKey, token: AccessToken, address_id: str, *, label: Any = _UNSET,
+                   is_public: Any = _UNSET, effective_from: Any = _UNSET, effective_to: Any = _UNSET,
+                   direct_uri: Any = _UNSET, options: HelperOptions | None = None) -> AddressResult:
+    """Replaces all settings of one owned address (`PUT /v1/addresses/{addressId}`). Setting `is_public=False` deletes its Agent Card."""
+    validate_uuid(address_id, 'address ID')
+    body = _address_body(label, is_public, effective_from, effective_to, direct_uri)
+    data, status, current = _call_json('Update address', origin, key, token, 'PUT', f'/v1/addresses/{address_id}', body, options)
+    if not _is_address_view(data, current.account_id) or data['addressId'] != address_id:
+        raise WeaveHttpError('Update address', status, 'unexpected-response')
     return AddressResult(data, current)
 
 

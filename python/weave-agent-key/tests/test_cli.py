@@ -170,6 +170,14 @@ class Relay(BaseHTTPRequestHandler):
                                                'label': query.get('q', [None])[0], 'isPublic': True,
                                                'a2aInterface': {'url': f'http://127.0.0.1/a2a/{ADDRESS_ID}'}}],
                                     'nextCursor': query.get('afterCursor', [None])[0]})
+        if parts.path == f'/v1/directory/address/{ADDRESS_ID}/agent-card.json':
+            if 'Authorization' in self.headers or 'DPoP' in self.headers:
+                return self.reply(400, {'status': 400, 'code': 'unexpected-auth'})
+            return self.reply(200, {'name': 'Public Desk',
+                                    'supportedInterfaces': [{'url': f'https://relay.example/a2a/{ADDRESS_ID}',
+                                                             'protocolBinding': 'JSONRPC', 'protocolVersion': '1.0'}]})
+        if parts.path == f'/v1/directory/address/{REVOKED_ADDRESS_ID}/agent-card.json':
+            return self.reply(404, {'status': 404, 'code': 'unavailable', 'detail': 'xyzSECRETbodytext'})
         if self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
             if parts.path == '/v1/contacts/channel':
                 return self.reply(200, {'accountId': ACCOUNT_ID, 'peerAccountId': query.get('peerAccountId', [''])[0],
@@ -196,11 +204,21 @@ class Relay(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         body = self.body()
-        if self.path == '/v1/contacts/blocks' and self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
-            submitted = json.loads(body)
-            return self.reply(200, {'accountId': ACCOUNT_ID, 'peerAccountId': submitted['peerAccountId'],
-                                    'generation': submitted['expectedGeneration'] + 1, 'isBlockedByAccount': True,
-                                    'isBlockedByPeer': False, 'currentRequest': None})
+        if self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
+            if self.path == f'/v1/addresses/{ADDRESS_ID}':
+                submitted = json.loads(body)
+                return self.reply(200, {'addressId': ADDRESS_ID, 'accountId': ACCOUNT_ID, 'label': submitted.get('label'),
+                                        'isPublic': submitted.get('isPublic', False), 'effectiveFrom': None, 'effectiveTo': None,
+                                        'directUri': None})
+            if self.path == f'/v1/addresses/{ADDRESS_ID}/agent-card':
+                return self.reply(200, {'addressId': ADDRESS_ID, 'agentCard': json.loads(body)})
+            if self.path == f'/v1/addresses/{REVOKED_ADDRESS_ID}/agent-card':
+                return self.reply(404, {'status': 404, 'code': 'unavailable', 'detail': 'xyzSECRETbodytext'})
+            if self.path == '/v1/contacts/blocks':
+                submitted = json.loads(body)
+                return self.reply(200, {'accountId': ACCOUNT_ID, 'peerAccountId': submitted['peerAccountId'],
+                                        'generation': submitted['expectedGeneration'] + 1, 'isBlockedByAccount': True,
+                                        'isBlockedByPeer': False, 'currentRequest': None})
         self.reply(401, {'status': 401, 'code': 'unauthenticated'})
 
     def do_DELETE(self):
@@ -212,6 +230,8 @@ class Relay(BaseHTTPRequestHandler):
                 return self.reply(409, {'status': 409, 'code': 'conflict', 'reason': 'cooling', 'detail': 'xyzSECRETbodytext'})
             if self.path == f'/v1/addresses/{ADDRESS_ID}':
                 return self.reply(200, {})
+            if self.path == f'/v1/addresses/{ADDRESS_ID}/agent-card':
+                return self.reply(200, {'addressId': ADDRESS_ID, 'agentCard': None})
             if self.path == f'/v1/addresses/{REVOKED_ADDRESS_ID}':
                 return self.reply(404, {'status': 404, 'code': 'unavailable', 'detail': 'xyzSECRETbodytext'})
             if self.path == '/v1/contacts/blocks':
@@ -567,6 +587,76 @@ class CliTests(unittest.TestCase):
             self.assertNotIn(ISSUED_TOKEN, combined)
             self.assertNotIn(VALID_RECOVERY_CODE, combined)
             self.assertNotIn(WRONG_RECOVERY_CODE, combined)
+            self.assertNotIn('xyz', combined)
+
+    def test_cli_address_update_and_agent_card_commands_round_trip_option_scoping_and_no_secret_leak(self):
+        card = {'name': 'Public Desk',
+                'supportedInterfaces': [{'url': f'https://relay.example/a2a/{ADDRESS_ID}',
+                                         'protocolBinding': 'JSONRPC', 'protocolVersion': '1.0'}]}
+        card_file = Path(self._dir.name) / 'card.json'
+        card_file.write_text(json.dumps(card), encoding='utf-8')
+        big_card_file = Path(self._dir.name) / 'big.json'
+        big_card_file.write_text('{"n":"' + 'a' * 32768 + '"}', encoding='utf-8')
+        bad_json_file = Path(self._dir.name) / 'bad.json'
+        bad_json_file.write_text('xyzSECRETbodytext', encoding='utf-8')
+
+        fetched = run('agent-card', self.origin, ADDRESS_ID)
+        self.assertEqual(fetched[0], 0, fetched[2])
+        self.assertEqual(json.loads(fetched[1]), {'addressId': ADDRESS_ID, 'agentCard': card, 'agentCardVerified': False})
+
+        missing_card = run('agent-card', self.origin, REVOKED_ADDRESS_ID)
+        self.assertEqual((missing_card[0], missing_card[1]), (1, ''))
+        self.assertEqual(missing_card[2], 'weave-agent-key: Agent Card answered HTTP 404 unavailable\n')
+
+        self.assertEqual(run('init', self.keyfile)[0], 0)
+        d = json.loads(Path(self.keyfile).read_text('utf-8'))['d']
+
+        updated_pub = run('update-address', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID, '--public', '--label', 'Open')
+        self.assertEqual(updated_pub[0], 0, updated_pub[2])
+        self.assertEqual(json.loads(updated_pub[1])['address'], {
+            'addressId': ADDRESS_ID, 'accountId': ACCOUNT_ID, 'label': 'Open', 'isPublic': True,
+            'effectiveFrom': None, 'effectiveTo': None, 'directUri': None})
+
+        updated_priv = run('update-address', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID)
+        self.assertEqual(updated_priv[0], 0, updated_priv[2])
+        self.assertFalse(json.loads(updated_priv[1])['address']['isPublic'])
+
+        published = run('publish-card', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID, str(card_file))
+        self.assertEqual(published[0], 0, published[2])
+        self.assertEqual(json.loads(published[1]), {'addressId': ADDRESS_ID, 'agentCard': card})
+
+        publish_missing = run('publish-card', self.origin, self.keyfile, ACCOUNT_ID, REVOKED_ADDRESS_ID, str(card_file))
+        self.assertEqual((publish_missing[0], publish_missing[1]), (1, ''))
+        self.assertEqual(publish_missing[2], 'weave-agent-key: Publish Agent Card answered HTTP 404 unavailable\n')
+
+        removed = run('remove-card', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID)
+        self.assertEqual(removed[0], 0, removed[2])
+        self.assertEqual(json.loads(removed[1]), {'addressId': ADDRESS_ID, 'agentCard': None})
+
+        bad_calls = [
+            ('remove-card', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, ADDRESS_ID, '--public'),
+            ('publish-card', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, ADDRESS_ID, str(card_file), '--label', 'x'),
+            ('agent-card', 'https://relay.invalid', ADDRESS_ID, '--public'),
+            ('agent-card', 'https://relay.invalid', ADDRESS_ID.upper()),
+            ('update-address', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, ADDRESS_ID.upper()),
+            ('publish-card', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, ADDRESS_ID.upper(), str(card_file)),
+            ('remove-card', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, ADDRESS_ID.upper()),
+            ('publish-card', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, ADDRESS_ID, str(big_card_file)),
+            ('publish-card', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, ADDRESS_ID, str(bad_json_file)),
+            ('publish-card', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, ADDRESS_ID, str(self._dir.name)),
+        ]
+        bad_results = []
+        for args in bad_calls:
+            with self.subTest(args):
+                code, stdout, stderr = run(*args)
+                self.assertEqual((code, stdout), (2, ''), stderr)
+                self.assertIn('Usage:', stderr)
+                bad_results.append((code, stdout, stderr))
+
+        for _, stdout, stderr in (fetched, missing_card, updated_pub, updated_priv, published, publish_missing, removed, *bad_results):
+            combined = stdout + stderr
+            self.assertNotIn(d, combined)
+            self.assertNotIn(ISSUED_TOKEN, combined)
             self.assertNotIn('xyz', combined)
 
 
