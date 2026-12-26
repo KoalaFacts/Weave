@@ -6,6 +6,7 @@ import { requestBinding } from './binding.ts';
 import { accessToken, fetchWithKey, register, responseJson, WeaveHttpError } from './client.ts';
 import { getChannel, listDirectory, removeContact, setContactBlock } from './contacts.ts';
 import { createKey, KeyFileError, loadKey } from './key.ts';
+import { addKey, assertKeyLabel, assertKid, assertRecoveryCode, listKeys, redeemRecoveryCode, revokeKey } from './keys.ts';
 import {
     ackMessage, assertAccountId, assertUuid, createAddress, decideContactRequest, decisionStatuses, getReceipt,
     listAddresses, listContactRequests, listInbox, parseGeneration, revokeAddress, type ContactDecisionStatus, type PageQuery,
@@ -16,6 +17,10 @@ const usage = `Usage:
   weave-agent-key register <origin> <keyfile> [--name <displayName>]
   weave-agent-key token <origin> <keyfile> <accountId> [--print-token]
   weave-agent-key whoami <origin> <keyfile> <accountId>
+  weave-agent-key keys <origin> <keyfile> <accountId>
+  weave-agent-key add-key <origin> <keyfile> <accountId> <newKeyfile> [--label <label>]
+  weave-agent-key revoke-key <origin> <keyfile> <accountId> <kid>
+  weave-agent-key recover-key <origin> <newKeyfile> <accountId> [--code-stdin] [--label <label>]
   weave-agent-key connect <origin> <keyfile> [--name <displayName>] [--owner github:<id>]
   weave-agent-key directory <origin> [--limit <1-10>] [--cursor <cursor>] [--query <text>]
   weave-agent-key create-address <origin> <keyfile> <accountId> [--public] [--label <label>]
@@ -39,6 +44,7 @@ The private key never leaves <keyfile>. "token" prints only the expiry unless --
 "directory" browses live public addresses anonymously without a key or token.
 "connect" registers (or finds) the agent, checks that a token is issued and, with --owner, asks that human to own it; the human
 confirms only on Weave's account page after comparing the printed kid.
+"recover-key" reads the single-use recovery code from WEAVE_RECOVERY_CODE or --code-stdin (never argv) and prints only the public key summary.
 "inbox" never ACKs messages and treats peer content as untrusted data. "ack" confirms relay acceptance/body deletion only.
 "block" and "unblock" advance the channel generation; unblocking never reconnects or restores old messages.
 "a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.
@@ -50,10 +56,24 @@ class UsageError extends Error {}
 const print = (value: unknown): void => { process.stdout.write(JSON.stringify(value) + '\n'); };
 const pageCommands = new Set(['directory', 'addresses', 'requests', 'inbox']);
 const arity: Record<string, number> = {
-    init: 1, directory: 1, register: 2, connect: 2, token: 3, whoami: 3, 'create-address': 3, addresses: 3,
-    'revoke-address': 4, requests: 3, decide: 7, channel: 4, block: 5, unblock: 5, 'remove-contact': 4,
-    inbox: 3, ack: 5, receipt: 4, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4,
+    init: 1, directory: 1, register: 2, connect: 2, token: 3, whoami: 3, keys: 3, 'add-key': 4, 'revoke-key': 4, 'recover-key': 3,
+    'create-address': 3, addresses: 3, 'revoke-address': 4, requests: 3, decide: 7, channel: 4, block: 5, unblock: 5,
+    'remove-contact': 4, inbox: 3, ack: 5, receipt: 4, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4,
 };
+
+const maxRecoveryStdinBytes = 256;
+
+async function readCodeFromStdin(): Promise<string> {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for await (const chunk of process.stdin) {
+        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        total += buffer.length;
+        if (total > maxRecoveryStdinBytes) throw new UsageError('The recovery code read from stdin is too long.');
+        chunks.push(buffer);
+    }
+    return Buffer.concat(chunks).toString('utf8').trim();
+}
 
 function parsePageQuery(limit: string | undefined, cursor: string | undefined): PageQuery {
     const query: PageQuery = {};
@@ -80,17 +100,20 @@ async function main(argv: string[]): Promise<void> {
     try {
         parsed = parseArgs({args: argv, allowPositionals: true, strict: true, options: {
             name: {type: 'string'}, 'print-token': {type: 'boolean'}, 'message-id': {type: 'string'}, owner: {type: 'string'},
-            public: {type: 'boolean'}, label: {type: 'string'}, limit: {type: 'string'}, cursor: {type: 'string'}, query: {type: 'string'},
+            public: {type: 'boolean'}, label: {type: 'string'}, limit: {type: 'string'}, cursor: {type: 'string'},
+            query: {type: 'string'}, 'code-stdin': {type: 'boolean'},
         }});
     } catch (error) { throw new UsageError((error as Error).message); }
     const [command, ...args] = parsed.positionals;
-    const {name, 'print-token': printToken, 'message-id': messageId, owner, public: isPublic, label, limit, cursor, query} = parsed.values;
+    const {name, 'print-token': printToken, 'message-id': messageId, owner, public: isPublic, label, limit, cursor, query, 'code-stdin': codeStdin} = parsed.values;
     if (command === undefined || arity[command] !== args.length) throw new UsageError('Unknown command or wrong number of arguments.');
     if (name !== undefined && command !== 'register' && command !== 'connect'
         || owner !== undefined && command !== 'connect'
         || printToken && command !== 'token'
         || messageId !== undefined && command !== 'a2a-send' && command !== 'a2a-propose'
-        || (isPublic || label !== undefined) && command !== 'create-address'
+        || isPublic && command !== 'create-address'
+        || label !== undefined && command !== 'create-address' && command !== 'add-key' && command !== 'recover-key'
+        || codeStdin && command !== 'recover-key'
         || query !== undefined && command !== 'directory'
         || (limit !== undefined || cursor !== undefined) && !pageCommands.has(command))
         throw new UsageError(`An option does not apply to "${command}".`);
@@ -102,10 +125,22 @@ async function main(argv: string[]): Promise<void> {
         const {items, nextCursor} = await listDirectory(args[0]!, {...pageQuery, ...(query === undefined ? {} : {q: query})});
         return print({items, nextCursor});
     }
+    if (command === 'recover-key') {
+        const recoverAccount = usageCheck(() => assertAccountId(args[2]!, 'accountId'));
+        if (label !== undefined) usageCheck(() => assertKeyLabel(label));
+        const code = codeStdin ? await readCodeFromStdin() : process.env.WEAVE_RECOVERY_CODE?.trim();
+        if (!code) throw new UsageError('Set WEAVE_RECOVERY_CODE or pass --code-stdin to supply the single-use recovery code.');
+        usageCheck(() => assertRecoveryCode(code));
+        const newKey = await loadKey(args[1]!);
+        const {key: recovered} = await redeemRecoveryCode(args[0]!, newKey, recoverAccount, code, label === undefined ? {} : {label});
+        return print({key: recovered});
+    }
     const [origin, keyfile, accountId] = args as [string, string, string];
     // Validate command-specific arguments before reading the key file or touching the network.
     if (command === 'connect' && owner !== undefined && !/^github:[1-9][0-9]{0,19}$/.test(owner))
         throw new UsageError('--owner must be github:<numeric GitHub user ID>.');
+    if (command === 'add-key' && label !== undefined) usageCheck(() => assertKeyLabel(label));
+    const revokeKid = command === 'revoke-key' ? usageCheck(() => assertKid(args[3]!, 'key ID')) : undefined;
     const revokeId = command === 'revoke-address' ? usageCheck(() => assertUuid(args[3]!, 'address ID')) : undefined;
     const channelPeer = command === 'channel' ? usageCheck(() => assertAccountId(args[3]!, 'peerAccountId')) : undefined;
     const blockInput = command === 'block' || command === 'unblock' ? usageCheck(() => ({
@@ -136,6 +171,16 @@ async function main(argv: string[]): Promise<void> {
     }
     const token = await accessToken(origin, key, accountId);
     if (command === 'token') return print(printToken ? {token: token.token, expiresAt: token.expiresAt} : {expiresAt: token.expiresAt});
+    if (command === 'keys') return print({items: (await listKeys(origin, key, token)).items});
+    if (command === 'add-key') {
+        const newKey = await loadKey(args[3]!);
+        const added = await addKey(origin, key, token, newKey, label === undefined ? {} : {label});
+        return print(added.status === 'added' ? {status: 'added', key: added.key} : {status: 'pending', request: added.request});
+    }
+    if (command === 'revoke-key') {
+        const revoked = await revokeKey(origin, key, token, revokeKid!);
+        return print({kid: revoked.kid, revokedAt: revoked.revokedAt});
+    }
     if (command === 'create-address') {
         const input = {...(isPublic ? {isPublic: true} : {}), ...(label === undefined ? {} : {label})};
         return print({address: (await createAddress(origin, key, token, input)).address});

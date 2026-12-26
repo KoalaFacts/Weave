@@ -404,3 +404,39 @@ Verification:
 Limits: no permanent Python-against-Worker test (wire shapes match the TypeScript helper tested against Miniflare);
 nothing is published to PyPI or npm. No Worker runtime or D1 schema change.
 
+## Key backup, rotation, revocation and recovery helpers in the TypeScript agent key helper (2026-12-26)
+
+`typescript/agent-key` adds first-class key lifecycle helpers (`src/keys.ts`, zero runtime dependencies) and four CLI
+commands (`src/cli.ts`), closing the gap where external developers had to hand-craft key proofs, endorsements and
+recovery-code redemption calls:
+
+- `listKeys` / `keys <origin> <keyfile> <accountId>` (`GET /v1/keys`)
+- `addKey` / `add-key <origin> <keyfile> <accountId> <newKeyfile> [--label <label>]` (`POST /v1/keys`: signs both
+  `weave-key-proof+jwt` with `newKey` and `weave-key-endorsement+jwt` with `key`; validates `200 added` with cooling or
+  `202 pending` key request including `agentId`, `kid` and `endorsedBy`)
+- `revokeKey` / `revoke-key <origin> <keyfile> <accountId> <kid>` (`DELETE /v1/keys/{kid}`)
+- `redeemRecoveryCode` / `recover-key <origin> <newKeyfile> <accountId> [--code-stdin] [--label <label>]`
+  (`POST /v1/key-requests` via internal `send`: DPoP proof signed by `newKey`, no `Authorization` header, no `ath`,
+  never retried on 401 or 429 because a lost 200 spends the code; CLI reads the code only from `WEAVE_RECOVERY_CODE` or
+  bounded `--code-stdin`, never argv, and never echoes it)
+
+All inputs are validated before any network request (CLI exits 2 before reading key files). Error codes are safe-token
+filtered; unexpected JSON or mismatched identities throw `WeaveHttpError` `unexpected-response` without echoing relay
+bodies.
+
+Verification:
+- `typescript/agent-key`: `npm run build`, `npm run typecheck`, `npm test` — 46 passed, 0 failed, 3 POSIX skipped
+  (`test/keys.test.ts` performs real WebCrypto Ed25519 verification of both JWS tokens; `test/cli.test.ts` covers
+  round-trip, option scoping, `WEAVE_RECOVERY_CODE`, `--code-stdin`, refusal exit 1, pre-request exit 2 and zero
+  secret/code/body leakage).
+- Mutation checks: 6/6 caught (`M1-drop-endorsement-newKid`, `M2-drop-202-endorsedBy-check`,
+  `M3-drop-revokeKey-kid-validation`, `M4-send-auth-header-on-recover`, `M5-drop-recovery-code-validation`,
+  `M6-drop-cli-code-stdin-scope`).
+- `typescript/mailbox-worker`: `npm run build`, `npm run typecheck`, and
+  `npm run test:files -- test/agent-key-guide.test.ts test/agent-key-helper.test.ts test/agent-key-a2a.test.ts test/agent-key-mailbox.test.ts test/agent-key-keys.test.ts`
+  — 24/24 passed (real built Worker + Miniflare + D1 verifying ownerless cooling/self-revoke/last-key/reuse and owned
+  `202` confirm + single-use recovery code redemption).
+
+Limits: Python parity (`python/weave-agent-key`) and the matching `agent-start.md` guide update are the next slice;
+nothing is published to npm. No Worker runtime or D1 schema change.
+

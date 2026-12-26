@@ -16,6 +16,10 @@ const requestId = '22222222-3333-4444-8555-66666666aaaa';
 const messageId = '33333333-4444-7555-8666-77777777bbbb';
 const missingMessageId = '44444444-5555-7666-8777-88888888cccc';
 const issuedToken = 'T'.repeat(43);
+const validKid = 'K'.repeat(43);
+const conflictKid = 'X'.repeat(43);
+const validRecoveryCode = 'C'.repeat(43);
+const wrongRecoveryCode = 'W'.repeat(43);
 const limitedAccount = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const garbledAccount = '9b2e1c4d-3f5a-4e6b-8c7d-1a2b3c4d5e6f';
 const garbledToken = 'G'.repeat(43);
@@ -26,6 +30,14 @@ type Run = {code: number; stdout: string; stderr: string};
 function run(...args: string[]): Promise<Run> {
     return new Promise(resolve => execFile(process.execPath, [cli, ...args], {timeout: 30000}, (error, stdout, stderr) =>
         resolve({code: error === null ? 0 : typeof error.code === 'number' ? error.code : -1, stdout, stderr})));
+}
+
+function runWith(args: string[], options: {env?: Record<string, string | undefined>; stdin?: string} = {}): Promise<Run> {
+    return new Promise(resolve => {
+        const child = execFile(process.execPath, [cli, ...args], {timeout: 30000, env: {...process.env, ...options.env}}, (error, stdout, stderr) =>
+            resolve({code: error === null ? 0 : typeof error.code === 'number' ? error.code : -1, stdout, stderr}));
+        if (options.stdin !== undefined) child.stdin?.end(options.stdin);
+    });
 }
 
 function headerOf(request: IncomingMessage): Record<string, unknown> {
@@ -53,8 +65,28 @@ async function fakeRelay(): Promise<{server: Server; origin: string}> {
             response.writeHead(200, {'Content-Type': 'text/html'}); return response.end(garbledBody);
         }
         if (request.url === '/v1/token' && request.method === 'POST') return reply(200, {access_token: issuedToken, token_type: 'DPoP', expires_in: 900});
+        if (request.url === '/v1/key-requests' && request.method === 'POST') {
+            if (request.headers.authorization !== undefined) return reply(400, {status: 400, code: 'unexpected-auth'});
+            const input = JSON.parse(body) as {agentId: string; code: string; label?: string};
+            if (input.code === wrongRecoveryCode) return reply(404, {status: 404, code: 'unavailable', detail: garbledBody});
+            const jwk = headerOf(request).jwk as {crv: string; kty: string; x: string};
+            const kid = createHash('sha256').update(JSON.stringify({crv: jwk.crv, kty: jwk.kty, x: jwk.x})).digest('base64url');
+            return reply(200, {kid, label: input.label ?? null, createdAt: '2026-11-01T00:00:00Z', lastUsedAt: null, coolingUntil: null});
+        }
         if (request.url === '/v1/keys' && request.method === 'GET' && request.headers.authorization === 'DPoP ' + issuedToken)
-            return reply(200, {items: [{kid: 'k', label: null, createdAt: '2026-11-01T00:00:00Z', lastUsedAt: null, coolingUntil: null}]});
+            return reply(200, {items: [{kid: validKid, label: null, createdAt: '2026-11-01T00:00:00Z', lastUsedAt: null, coolingUntil: null}]});
+        if (request.url === '/v1/keys' && request.method === 'POST' && request.headers.authorization === 'DPoP ' + issuedToken) {
+            const input = JSON.parse(body) as {proof: string; endorsement: string; label?: string};
+            const proofHeader = JSON.parse(Buffer.from(input.proof.split('.')[0] ?? '', 'base64url').toString()) as {jwk: {crv: string; kty: string; x: string}};
+            const endorseHeader = JSON.parse(Buffer.from(input.endorsement.split('.')[0] ?? '', 'base64url').toString()) as {kid: string};
+            const newKid = createHash('sha256').update(JSON.stringify({crv: proofHeader.jwk.crv, kty: proofHeader.jwk.kty, x: proofHeader.jwk.x})).digest('base64url');
+            if (input.label === 'owned') {
+                return reply(202, {requestId, agentId: accountId, kid: newKid, label: input.label, endorsedBy: endorseHeader.kid,
+                    status: 'pending', createdAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-02T00:00:00Z', decidedAt: null});
+            }
+            return reply(200, {kid: newKid, label: input.label ?? null, createdAt: '2026-11-01T00:00:00Z', lastUsedAt: null,
+                coolingUntil: '2026-11-02T00:00:00Z'});
+        }
         if (request.url === '/v1/binding-requests' && request.method === 'POST' && request.headers.authorization === 'DPoP ' + issuedToken) {
             const jws = String((JSON.parse(body) as {request: string}).request);
             const claims = JSON.parse(Buffer.from(jws.split('.')[1] ?? '', 'base64url').toString()) as {human: string; sub: string};
@@ -69,6 +101,10 @@ async function fakeRelay(): Promise<{server: Server; origin: string}> {
                 nextCursor: url.searchParams.get('afterCursor')});
         }
         if (request.headers.authorization === 'DPoP ' + issuedToken) {
+            if (url.pathname === `/v1/keys/${validKid}` && request.method === 'DELETE')
+                return reply(200, {kid: validKid, revokedAt: '2026-11-01T00:10:00Z'});
+            if (url.pathname === `/v1/keys/${conflictKid}` && request.method === 'DELETE')
+                return reply(409, {status: 409, code: 'conflict', reason: 'cooling', detail: garbledBody});
             if (url.pathname === `/v1/addresses/${addressId}` && request.method === 'DELETE') return reply(200, {});
             if (url.pathname === `/v1/addresses/${missingMessageId}` && request.method === 'DELETE')
                 return reply(404, {status: 404, code: 'unavailable', detail: garbledBody});
@@ -418,6 +454,90 @@ test('cli_DirectoryAndSafetyCommands_RoundTripOptionScopingAndRefusalWithoutSecr
             assert.ok(!(r.stdout + r.stderr).includes(d), 'private key leaked');
             assert.ok(!(r.stdout + r.stderr).includes(issuedToken), 'token leaked');
             assert.ok(!(r.stdout + r.stderr).includes('xyz'), 'relay body leaked');
+        }
+    } finally {
+        relay.server.close();
+        await rm(dir, {recursive: true, force: true});
+    }
+});
+
+test('cli_KeyLifecycleCommands_RoundTripOptionScopingAndNoSecretLeak', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'weave-agent-key-cli-'));
+    const relay = await fakeRelay();
+    try {
+        const keyfile = join(dir, 'primary.jwk');
+        const backupFile = join(dir, 'backup.jwk');
+        const initPrimary = await run('init', keyfile);
+        const initBackup = await run('init', backupFile);
+        assert.equal(initPrimary.code, 0);
+        assert.equal(initBackup.code, 0);
+        const {kid: primaryKid} = JSON.parse(initPrimary.stdout) as {kid: string};
+        const {kid: backupKid} = JSON.parse(initBackup.stdout) as {kid: string};
+        const {d: primaryD} = JSON.parse(await readFile(keyfile, 'utf8')) as {d: string};
+        const {d: backupD} = JSON.parse(await readFile(backupFile, 'utf8')) as {d: string};
+
+        const listed = await run('keys', relay.origin, keyfile, accountId);
+        assert.equal(listed.code, 0, listed.stderr);
+        assert.equal(JSON.parse(listed.stdout).items[0].kid, validKid);
+
+        const added = await run('add-key', relay.origin, keyfile, accountId, backupFile, '--label', 'Backup');
+        assert.equal(added.code, 0, added.stderr);
+        assert.equal(JSON.parse(added.stdout).status, 'added');
+        assert.equal(JSON.parse(added.stdout).key.kid, backupKid);
+
+        const pending = await run('add-key', relay.origin, keyfile, accountId, backupFile, '--label', 'owned');
+        assert.equal(pending.code, 0, pending.stderr);
+        assert.equal(JSON.parse(pending.stdout).status, 'pending');
+        assert.equal(JSON.parse(pending.stdout).request.endorsedBy, primaryKid);
+
+        const revoked = await run('revoke-key', relay.origin, keyfile, accountId, validKid);
+        assert.equal(revoked.code, 0, revoked.stderr);
+        assert.deepEqual(JSON.parse(revoked.stdout), {kid: validKid, revokedAt: '2026-11-01T00:10:00Z'});
+
+        const conflict = await run('revoke-key', relay.origin, keyfile, accountId, conflictKid);
+        assert.equal(conflict.code, 1);
+        assert.equal(conflict.stderr, 'weave-agent-key: Revoke key answered HTTP 409 conflict\n');
+
+        const recoveredEnv = await runWith(['recover-key', relay.origin, backupFile, accountId, '--label', 'Recovered'],
+            {env: {WEAVE_RECOVERY_CODE: validRecoveryCode}});
+        assert.equal(recoveredEnv.code, 0, recoveredEnv.stderr);
+        assert.equal(JSON.parse(recoveredEnv.stdout).key.kid, backupKid);
+
+        const recoveredStdin = await runWith(['recover-key', relay.origin, backupFile, accountId, '--code-stdin'],
+            {stdin: validRecoveryCode + '\n'});
+        assert.equal(recoveredStdin.code, 0, recoveredStdin.stderr);
+        assert.equal(JSON.parse(recoveredStdin.stdout).key.kid, backupKid);
+
+        const refusedRecover = await runWith(['recover-key', relay.origin, backupFile, accountId, '--code-stdin'],
+            {stdin: wrongRecoveryCode});
+        assert.equal(refusedRecover.code, 1);
+        assert.equal(refusedRecover.stderr, 'weave-agent-key: Key recovery answered HTTP 404 unavailable\n');
+
+        const badCalls: {args: string[]; env?: Record<string, string | undefined>; stdin?: string}[] = [
+            {args: ['revoke-key', 'https://relay.invalid', keyfile, accountId, validKid, '--label', 'x']},
+            {args: ['add-key', 'https://relay.invalid', keyfile, accountId, backupFile, '--public']},
+            {args: ['add-key', 'https://relay.invalid', keyfile, accountId, backupFile, '--code-stdin']},
+            {args: ['add-key', 'https://relay.invalid', keyfile, accountId, backupFile, '--label', '   ']},
+            {args: ['add-key', 'https://relay.invalid', keyfile, accountId, backupFile, '--label', 'x'.repeat(65)]},
+            {args: ['revoke-key', 'https://relay.invalid', keyfile, accountId, 'short']},
+            {args: ['recover-key', 'https://relay.invalid', backupFile, accountId], env: {WEAVE_RECOVERY_CODE: ''}},
+            {args: ['recover-key', 'https://relay.invalid', backupFile, accountId, '--code-stdin'], stdin: 'BAD_xyzSECRET'},
+        ];
+        const badResults: Run[] = [];
+        for (const bad of badCalls) {
+            const r = await runWith(bad.args, {env: bad.env, stdin: bad.stdin});
+            assert.equal(r.code, 2, `expected exit 2 for ${bad.args.join(' ')}, got ${r.code}: ${r.stderr}`);
+            badResults.push(r);
+        }
+
+        for (const r of [listed, added, pending, revoked, conflict, recoveredEnv, recoveredStdin, refusedRecover, ...badResults]) {
+            const combined = r.stdout + r.stderr;
+            assert.ok(!combined.includes(primaryD), 'primary private key leaked');
+            assert.ok(!combined.includes(backupD), 'backup private key leaked');
+            assert.ok(!combined.includes(issuedToken), 'token leaked');
+            assert.ok(!combined.includes(validRecoveryCode), 'recovery code leaked');
+            assert.ok(!combined.includes(wrongRecoveryCode), 'wrong recovery code leaked');
+            assert.ok(!combined.includes('xyz'), 'secret/body leaked');
         }
     } finally {
         relay.server.close();
