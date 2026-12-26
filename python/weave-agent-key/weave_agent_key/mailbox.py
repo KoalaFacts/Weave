@@ -1,0 +1,248 @@
+"""Two-agent mailbox messaging helpers over `/v1`, mirroring `typescript/agent-key/src/mailbox.ts`."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import urlencode
+
+from .client import AccessToken, HelperOptions, WeaveHttpError, _error_code, fetch_with_key
+from .key import AgentKey
+
+__all__ = ['AddressPageResult', 'AddressResult', 'ContactDecisionResult', 'ContactRequestPageResult', 'DECISION_STATUSES',
+           'InboxPageResult', 'ReceiptResult', 'ack_message', 'create_address', 'decide_contact_request', 'get_receipt',
+           'list_addresses', 'list_contact_requests', 'list_inbox']
+
+DECISION_STATUSES = frozenset({'pending', 'needsAction', 'accepted', 'rejected'})
+_RECEIPT_STATES = frozenset({'pending', 'acknowledged', 'expired', 'blocked'})
+_UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+_ACCOUNT_ID = re.compile(r'[^\x00-\x1f\x7f-\x9f]{1,128}')
+_GENERATION_STR = re.compile(r'[1-9][0-9]{0,15}')
+_MAX_SAFE_INT = 9007199254740991
+_MAX_CURSOR_LENGTH = 1024
+_UNSET: Any = object()
+
+
+@dataclass(frozen=True)
+class AddressResult:
+    """An address created by `POST /v1/addresses` and the access token to keep using."""
+    address: dict[str, Any]
+    token: AccessToken = field(repr=False)
+
+
+@dataclass(frozen=True)
+class AddressPageResult:
+    """One page from `GET /v1/addresses` and the access token to keep using."""
+    items: list[dict[str, Any]]
+    next_cursor: str | None
+    token: AccessToken = field(repr=False)
+
+
+@dataclass(frozen=True)
+class ContactRequestPageResult:
+    """One page from `GET /v1/contacts/requests` and the access token to keep using."""
+    items: list[dict[str, Any]]
+    next_cursor: str | None
+    token: AccessToken = field(repr=False)
+
+
+@dataclass(frozen=True)
+class ContactDecisionResult:
+    """The contact relation returned by `POST /v1/contacts/requests/{requestId}/decision` and the token to keep using."""
+    relation: dict[str, Any]
+    token: AccessToken = field(repr=False)
+
+
+@dataclass(frozen=True)
+class InboxPageResult:
+    """One page of pending inbox items and notices from `GET /v1/inbox`. Reading never ACKs; peer content is untrusted data."""
+    items: list[dict[str, Any]]
+    next_cursor: str | None
+    notices: list[dict[str, Any]]
+    token: AccessToken = field(repr=False)
+
+
+@dataclass(frozen=True)
+class ReceiptResult:
+    """A body-free receipt from ACK or `GET /v1/outbox/{messageId}` and the token to keep using."""
+    receipt: dict[str, Any]
+    token: AccessToken = field(repr=False)
+
+
+def validate_uuid(value: str, label: str) -> str:
+    if not isinstance(value, str) or not _UUID.fullmatch(value):
+        raise ValueError(f'The {label} must be a lowercase UUID.')
+    return value
+
+
+def validate_account_id(value: str, label: str) -> str:
+    if not isinstance(value, str) or not _ACCOUNT_ID.fullmatch(value) or value.strip() == '':
+        raise ValueError(f'The {label} must be 1 to 128 non-control characters.')
+    return value
+
+
+def parse_generation(value: int | str) -> int:
+    """Parses a positive safe integer generation without rounding values above `2**53 - 1`."""
+    if isinstance(value, bool):
+        raise ValueError('The generation must be a positive safe integer.')
+    if isinstance(value, int):
+        if 1 <= value <= _MAX_SAFE_INT:
+            return value
+        raise ValueError('The generation must be a positive safe integer.')
+    if isinstance(value, str) and _GENERATION_STR.fullmatch(value):
+        parsed = int(value)
+        if 1 <= parsed <= _MAX_SAFE_INT:
+            return parsed
+    raise ValueError('The generation must be a positive safe integer.')
+
+
+def _list_path(base_path: str, limit: int | None = None, after_cursor: str | None = None,
+               include_revoked: bool | None = None) -> str:
+    params: list[tuple[str, str]] = []
+    if limit is not None:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10:
+            raise ValueError('The limit must be an integer from 1 to 10.')
+        params.append(('limit', str(limit)))
+    if after_cursor is not None:
+        if not isinstance(after_cursor, str) or not 1 <= len(after_cursor) <= _MAX_CURSOR_LENGTH:
+            raise ValueError(f'The cursor must be 1 to {_MAX_CURSOR_LENGTH} characters.')
+        params.append(('afterCursor', after_cursor))
+    if include_revoked is not None:
+        if not isinstance(include_revoked, bool):
+            raise ValueError('include_revoked must be a bool.')
+        params.append(('includeRevoked', 'true' if include_revoked else 'false'))
+    return base_path if not params else f'{base_path}?{urlencode(params)}'
+
+
+def _is_safe_positive_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= _MAX_SAFE_INT
+
+
+def _is_cursor(value: Any) -> bool:
+    return value is None or isinstance(value, str)
+
+
+def _is_address_view(value: Any, account_id: str) -> bool:
+    return (isinstance(value, dict) and isinstance(value.get('addressId'), str) and _UUID.fullmatch(value['addressId']) is not None
+            and value.get('accountId') == account_id and isinstance(value.get('isPublic'), bool))
+
+
+def _is_receipt_view(value: Any, message_id: str) -> bool:
+    return (isinstance(value, dict) and value.get('messageId') == message_id and value.get('state') in _RECEIPT_STATES
+            and isinstance(value.get('senderAccountId'), str) and isinstance(value.get('recipientAccountId'), str)
+            and 'terminalAt' in value and (value['terminalAt'] is None or isinstance(value['terminalAt'], str)))
+
+
+def _call_json(operation: str, origin: str, key: AgentKey, token: AccessToken, method: str, path: str, body: Any,
+               options: HelperOptions | None) -> tuple[Any, int, AccessToken]:
+    response, current = fetch_with_key(origin, key, token, method, path, body, options)
+    if not response.ok:
+        raise WeaveHttpError(operation, response.status, _error_code(response))
+    try:
+        data = response.json()
+    except ValueError:  # includes UnicodeDecodeError and RecursionError mapped by HttpResponse.json()
+        raise WeaveHttpError(operation, response.status, 'unexpected-response') from None
+    return data, response.status, current
+
+
+def create_address(origin: str, key: AgentKey, token: AccessToken, *, label: Any = _UNSET, is_public: Any = _UNSET,
+                   effective_from: Any = _UNSET, effective_to: Any = _UNSET, direct_uri: Any = _UNSET,
+                   options: HelperOptions | None = None) -> AddressResult:
+    """Creates an address for this agent (`POST /v1/addresses`)."""
+    body: dict[str, Any] = {}
+    if is_public is not _UNSET:
+        if not isinstance(is_public, bool):
+            raise ValueError('is_public must be a bool.')
+        body['isPublic'] = is_public
+    for field_name, value in (('label', label), ('effectiveFrom', effective_from), ('effectiveTo', effective_to),
+                              ('directUri', direct_uri)):
+        if value is not _UNSET:
+            body[field_name] = value
+    data, status, current = _call_json('Create address', origin, key, token, 'POST', '/v1/addresses', body, options)
+    if not _is_address_view(data, current.account_id):
+        raise WeaveHttpError('Create address', status, 'unexpected-response')
+    return AddressResult(data, current)
+
+
+def list_addresses(origin: str, key: AgentKey, token: AccessToken, *, limit: int | None = None,
+                   after_cursor: str | None = None, include_revoked: bool | None = None,
+                   options: HelperOptions | None = None) -> AddressPageResult:
+    """Lists this agent's addresses (`GET /v1/addresses`)."""
+    path = _list_path('/v1/addresses', limit, after_cursor, include_revoked)
+    data, status, current = _call_json('Address list', origin, key, token, 'GET', path, None, options)
+    if (not isinstance(data, dict) or not isinstance(data.get('items'), list) or 'nextCursor' not in data
+            or not _is_cursor(data['nextCursor']) or not all(_is_address_view(item, current.account_id) for item in data['items'])):
+        raise WeaveHttpError('Address list', status, 'unexpected-response')
+    return AddressPageResult(data['items'], data['nextCursor'], current)
+
+
+def list_contact_requests(origin: str, key: AgentKey, token: AccessToken, *, limit: int | None = None,
+                          after_cursor: str | None = None, options: HelperOptions | None = None) -> ContactRequestPageResult:
+    """Lists contact requests involving this agent (`GET /v1/contacts/requests`)."""
+    path = _list_path('/v1/contacts/requests', limit, after_cursor)
+    data, status, current = _call_json('Contact requests', origin, key, token, 'GET', path, None, options)
+    items = data.get('items') if isinstance(data, dict) else None
+    if (not isinstance(data, dict) or not isinstance(items, list) or 'nextCursor' not in data or not _is_cursor(data['nextCursor'])
+            or not all(isinstance(item, dict) and isinstance(item.get('requestId'), str)
+                       and isinstance(item.get('requesterAccountId'), str) and isinstance(item.get('recipientAccountId'), str)
+                       and isinstance(item.get('status'), str) and _is_safe_positive_int(item.get('generation')) for item in items)):
+        raise WeaveHttpError('Contact requests', status, 'unexpected-response')
+    return ContactRequestPageResult(items, data['nextCursor'], current)
+
+
+def decide_contact_request(origin: str, key: AgentKey, token: AccessToken, request_id: str, requester_account_id: str,
+                           expected_generation: int | str, status: str, options: HelperOptions | None = None) -> ContactDecisionResult:
+    """Decides a contact request addressed to this agent (`POST /v1/contacts/requests/{requestId}/decision`)."""
+    validate_uuid(request_id, 'request ID')
+    requester = validate_account_id(requester_account_id, 'requesterAccountId')
+    generation = parse_generation(expected_generation)
+    if not isinstance(status, str) or status not in DECISION_STATUSES:
+        raise ValueError('The decision status must be pending, needsAction, accepted or rejected.')
+    body = {'requesterAccountId': requester, 'expectedGeneration': generation, 'status': status, 'reply': None}
+    data, http_status, current = _call_json('Contact decision', origin, key, token, 'POST',
+                                            f'/v1/contacts/requests/{request_id}/decision', body, options)
+    request_view = data.get('request') if isinstance(data, dict) else None
+    if (not isinstance(data, dict) or not isinstance(request_view, dict) or request_view.get('requestId') != request_id
+            or not isinstance(request_view.get('status'), str) or not isinstance(data.get('isConnected'), bool)
+            or not isinstance(data.get('isBlocked'), bool) or not _is_safe_positive_int(data.get('generation'))):
+        raise WeaveHttpError('Contact decision', http_status, 'unexpected-response')
+    return ContactDecisionResult(data, current)
+
+
+def list_inbox(origin: str, key: AgentKey, token: AccessToken, *, limit: int | None = None,
+               after_cursor: str | None = None, options: HelperOptions | None = None) -> InboxPageResult:
+    """Reads pending inbox items and notices (`GET /v1/inbox`). Reading never ACKs and peer content is untrusted data."""
+    path = _list_path('/v1/inbox', limit, after_cursor)
+    data, status, current = _call_json('Inbox', origin, key, token, 'GET', path, None, options)
+    items = data.get('items') if isinstance(data, dict) else None
+    notices = data.get('notices') if isinstance(data, dict) else None
+    if (not isinstance(data, dict) or not isinstance(items, list) or not isinstance(notices, list)
+            or 'nextCursor' not in data or not _is_cursor(data['nextCursor'])
+            or not all(isinstance(item, dict) and isinstance(item.get('senderAccountId'), str)
+                       and isinstance(item.get('envelope'), dict) for item in items)
+            or not all(isinstance(notice, dict) for notice in notices)):
+        raise WeaveHttpError('Inbox', status, 'unexpected-response')
+    return InboxPageResult(items, data['nextCursor'], notices, current)
+
+
+def ack_message(origin: str, key: AgentKey, token: AccessToken, message_id: str, sender_account_id: str,
+                options: HelperOptions | None = None) -> ReceiptResult:
+    """Acknowledges one pending inbox message (`POST /v1/inbox/{messageId}/ack`). ACK is relay acceptance/body deletion only."""
+    validate_uuid(message_id, 'message ID')
+    sender = validate_account_id(sender_account_id, 'senderAccountId')
+    data, status, current = _call_json('Message ACK', origin, key, token, 'POST',
+                                       f'/v1/inbox/{message_id}/ack', {'senderAccountId': sender}, options)
+    if (not _is_receipt_view(data, message_id) or data['recipientAccountId'] != current.account_id
+            or data['senderAccountId'] != sender):
+        raise WeaveHttpError('Message ACK', status, 'unexpected-response')
+    return ReceiptResult(data, current)
+
+
+def get_receipt(origin: str, key: AgentKey, token: AccessToken, message_id: str,
+                options: HelperOptions | None = None) -> ReceiptResult:
+    """Reads a sender-owned receipt (`GET /v1/outbox/{messageId}`)."""
+    validate_uuid(message_id, 'message ID')
+    data, status, current = _call_json('Receipt', origin, key, token, 'GET', f'/v1/outbox/{message_id}', None, options)
+    if not _is_receipt_view(data, message_id) or data['senderAccountId'] != current.account_id:
+        raise WeaveHttpError('Receipt', status, 'unexpected-response')
+    return ReceiptResult(data, current)

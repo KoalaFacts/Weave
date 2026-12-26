@@ -10,11 +10,15 @@ from datetime import datetime, timezone
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 import support
 
 ACCOUNT_ID = '0f8fad5b-d9cb-469f-a165-70867728950e'
+PEER_ID = '11111111-2222-4333-8444-555555555555'
+REQUEST_ID = '22222222-3333-4444-8555-66666666aaaa'
+MESSAGE_ID = '33333333-4444-7555-8666-77777777bbbb'
+MISSING_MESSAGE_ID = '44444444-5555-7666-8777-88888888cccc'
 ISSUED_TOKEN = 'T' * 43
 LIMITED_ACCOUNT = '7c9e6679-7425-40de-944b-e07fc1f90ae7'
 GARBLED_ACCOUNT = '9b2e1c4d-3f5a-4e6b-8c7d-1a2b3c4d5e6f'
@@ -81,6 +85,20 @@ class Relay(BaseHTTPRequestHandler):
                 return self.reply(409, {'status': 409, 'code': 'conflict', 'reason': 'binding-pending', 'detail': 'xyzSECRETbodytext'})
             return self.reply(200, {'requestId': ADDRESS_ID, 'agentId': claims['sub'], 'human': claims['human'], 'kid': 'k', 'status': 'pending',
                                     'createdAt': '2026-11-01T00:00:00Z', 'expiresAt': '2026-11-02T00:00:00Z', 'decidedAt': None})
+        if self.path == '/v1/addresses' and self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
+            submitted = json.loads(body)
+            return self.reply(200, {'addressId': ADDRESS_ID, 'accountId': ACCOUNT_ID, 'label': submitted.get('label'),
+                                    'isPublic': submitted.get('isPublic', False), 'effectiveFrom': None, 'effectiveTo': None,
+                                    'directUri': None})
+        if self.path == f'/v1/contacts/requests/{REQUEST_ID}/decision' and self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
+            submitted = json.loads(body)
+            return self.reply(200, {'request': {'requestId': REQUEST_ID, 'status': submitted['status']},
+                                    'generation': submitted['expectedGeneration'], 'isBlocked': False,
+                                    'isConnected': submitted['status'] == 'accepted', 'echoReply': submitted['reply']})
+        if self.path == f'/v1/inbox/{MESSAGE_ID}/ack' and self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
+            submitted = json.loads(body)
+            return self.reply(200, {'messageId': MESSAGE_ID, 'senderAccountId': submitted['senderAccountId'],
+                                    'recipientAccountId': ACCOUNT_ID, 'state': 'acknowledged', 'terminalAt': '2026-11-01T00:05:00Z'})
         if self.path == '/a2a/' + ADDRESS_ID and self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
             message = json.loads(body)['params']['message']
             if message['parts'][0].get('text') == 'refuse me':
@@ -106,6 +124,25 @@ class Relay(BaseHTTPRequestHandler):
             self.send_header('Content-Length', str(len(GARBLED_BODY)))
             self.end_headers()
             return self.wfile.write(GARBLED_BODY)
+        parts = urlsplit(self.path)
+        query = parse_qs(parts.query)
+        if self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
+            if parts.path == '/v1/addresses':
+                return self.reply(200, {'items': [{'addressId': ADDRESS_ID, 'accountId': ACCOUNT_ID,
+                                                   'label': query.get('limit', [None])[0], 'isPublic': True}],
+                                        'nextCursor': query.get('afterCursor', [None])[0]})
+            if parts.path == '/v1/contacts/requests':
+                return self.reply(200, {'items': [{'requestId': REQUEST_ID, 'requesterAccountId': PEER_ID,
+                                                   'recipientAccountId': ACCOUNT_ID, 'status': 'pending', 'generation': 1}],
+                                        'nextCursor': None})
+            if parts.path == '/v1/inbox':
+                return self.reply(200, {'items': [{'senderAccountId': PEER_ID, 'envelope': {'payload': {'messageId': MESSAGE_ID}}}],
+                                        'nextCursor': None, 'notices': []})
+            if parts.path == f'/v1/outbox/{MESSAGE_ID}':
+                return self.reply(200, {'messageId': MESSAGE_ID, 'senderAccountId': ACCOUNT_ID, 'recipientAccountId': PEER_ID,
+                                        'state': 'acknowledged', 'terminalAt': '2026-11-01T00:05:00Z'})
+            if parts.path == f'/v1/outbox/{MISSING_MESSAGE_ID}':
+                return self.reply(404, {'status': 404, 'code': 'unavailable', 'detail': 'xyzSECRETbodytext'})
         if self.path == '/v1/keys' and self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
             return self.reply(200, {'items': [{'kid': 'k', 'label': None, 'createdAt': '2026-11-01T00:00:00Z', 'lastUsedAt': None, 'coolingUntil': None}]})
         self.reply(401, {'status': 401, 'code': 'unauthenticated'})
@@ -259,6 +296,72 @@ class CliTests(unittest.TestCase):
         for _, stdout, stderr in runs:
             self.assertNotIn('xyzSECRETbodytext', stdout + stderr)
             self.assertNotIn(ISSUED_TOKEN, stdout + stderr)
+
+    def test_cli_mailbox_commands_round_trip_option_scoping_and_refusal_without_secrets(self):
+        self.assertEqual(run('init', self.keyfile)[0], 0)
+        d = json.loads(Path(self.keyfile).read_text('utf-8'))['d']
+
+        created = run('create-address', self.origin, self.keyfile, ACCOUNT_ID, '--public', '--label', 'Public desk')
+        self.assertEqual(created[0], 0, created[2])
+        self.assertEqual(json.loads(created[1])['address'], {
+            'addressId': ADDRESS_ID, 'accountId': ACCOUNT_ID, 'label': 'Public desk', 'isPublic': True,
+            'effectiveFrom': None, 'effectiveTo': None, 'directUri': None})
+
+        addrs = run('addresses', self.origin, self.keyfile, ACCOUNT_ID, '--limit', '3', '--cursor', 'cur-9')
+        self.assertEqual(addrs[0], 0, addrs[2])
+        self.assertEqual(json.loads(addrs[1]), {'items': [{'addressId': ADDRESS_ID, 'accountId': ACCOUNT_ID, 'label': '3',
+                                                           'isPublic': True}], 'nextCursor': 'cur-9'})
+
+        reqs = run('requests', self.origin, self.keyfile, ACCOUNT_ID, '--limit', '5')
+        self.assertEqual(reqs[0], 0, reqs[2])
+        self.assertEqual(json.loads(reqs[1])['items'][0]['requestId'], REQUEST_ID)
+
+        decided = run('decide', self.origin, self.keyfile, ACCOUNT_ID, REQUEST_ID, PEER_ID, '1', 'accepted')
+        self.assertEqual(decided[0], 0, decided[2])
+        self.assertEqual(json.loads(decided[1])['relation'], {
+            'request': {'requestId': REQUEST_ID, 'status': 'accepted'}, 'generation': 1,
+            'isBlocked': False, 'isConnected': True, 'echoReply': None})
+
+        inbox = run('inbox', self.origin, self.keyfile, ACCOUNT_ID, '--limit', '2')
+        self.assertEqual(inbox[0], 0, inbox[2])
+        self.assertEqual(json.loads(inbox[1])['items'][0]['senderAccountId'], PEER_ID)
+
+        acked = run('ack', self.origin, self.keyfile, ACCOUNT_ID, MESSAGE_ID, PEER_ID)
+        self.assertEqual(acked[0], 0, acked[2])
+        self.assertEqual(json.loads(acked[1])['receipt']['state'], 'acknowledged')
+
+        got = run('receipt', self.origin, self.keyfile, ACCOUNT_ID, MESSAGE_ID)
+        self.assertEqual(got[0], 0, got[2])
+        self.assertEqual(json.loads(got[1])['receipt']['state'], 'acknowledged')
+
+        missing = run('receipt', self.origin, self.keyfile, ACCOUNT_ID, MISSING_MESSAGE_ID)
+        self.assertEqual((missing[0], missing[1]), (1, ''))
+        self.assertEqual(missing[2], 'weave-agent-key: Receipt answered HTTP 404 unavailable\n')
+
+        bad_calls = [
+            ('addresses', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, '--public'),
+            ('create-address', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, '--public=yes'),
+            ('inbox', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, '--label', 'x'),
+            ('create-address', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, '--limit', '1'),
+            ('receipt', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, MESSAGE_ID, '--cursor', 'c'),
+            ('inbox', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, '--limit', '11'),
+            ('addresses', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, '--limit', '0'),
+            ('decide', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, 'NOT-UUID', PEER_ID, '1', 'accepted'),
+            ('decide', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, REQUEST_ID, PEER_ID, '0', 'accepted'),
+            ('decide', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, REQUEST_ID, PEER_ID, '1', 'approved'),
+            ('ack', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, 'BAD', PEER_ID),
+            ('receipt', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, MESSAGE_ID.upper()),
+        ]
+        for args in bad_calls:
+            with self.subTest(args):
+                code, stdout, stderr = run(*args)
+                self.assertEqual((code, stdout), (2, ''), stderr)
+                self.assertIn('Usage:', stderr)
+
+        for _, stdout, stderr in (created, addrs, reqs, decided, inbox, acked, got, missing):
+            self.assertNotIn(d, stdout + stderr)
+            self.assertNotIn(ISSUED_TOKEN, stdout + stderr)
+            self.assertNotIn('xyz', stdout + stderr)
 
 
 if __name__ == '__main__':
