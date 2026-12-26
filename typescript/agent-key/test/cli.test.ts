@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const accountId = '0f8fad5b-d9cb-469f-a165-70867728950e';
-const peerId = '11111111-2222-4333-8444-555555555555';
+const peerId = '11111111-2222-4333-8444-55555555aaaa';
 const requestId = '22222222-3333-4444-8555-66666666aaaa';
 const messageId = '33333333-4444-7555-8666-77777777bbbb';
 const missingMessageId = '44444444-5555-7666-8777-88888888cccc';
@@ -63,7 +63,24 @@ async function fakeRelay(): Promise<{server: Server; origin: string}> {
                 createdAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-02T00:00:00Z', decidedAt: null});
         }
         const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+        if (url.pathname === '/v1/directory' && request.method === 'GET') {
+            return reply(200, {items: [{addressId, accountId: peerId, label: url.searchParams.get('q'), isPublic: true,
+                a2aInterface: {url: `http://127.0.0.1/a2a/${addressId}`, protocolBinding: 'JSONRPC', protocolVersion: '1.0'}}],
+                nextCursor: url.searchParams.get('afterCursor')});
+        }
         if (request.headers.authorization === 'DPoP ' + issuedToken) {
+            if (url.pathname === `/v1/addresses/${addressId}` && request.method === 'DELETE') return reply(200, {});
+            if (url.pathname === `/v1/addresses/${missingMessageId}` && request.method === 'DELETE')
+                return reply(404, {status: 404, code: 'unavailable', detail: garbledBody});
+            if (url.pathname === '/v1/contacts/channel' && request.method === 'GET')
+                return reply(200, {accountId, peerAccountId: url.searchParams.get('peerAccountId'), generation: 2,
+                    isBlockedByAccount: false, isBlockedByPeer: false, currentRequest: null});
+            if (url.pathname === '/v1/contacts/blocks' && (request.method === 'PUT' || request.method === 'DELETE')) {
+                const input = JSON.parse(body) as {peerAccountId: string; expectedGeneration: number};
+                return reply(200, {accountId, peerAccountId: input.peerAccountId, generation: input.expectedGeneration + 1,
+                    isBlockedByAccount: request.method === 'PUT', isBlockedByPeer: false, currentRequest: null});
+            }
+            if (url.pathname === `/v1/contacts/accounts/${peerId}` && request.method === 'DELETE') return reply(200, {});
             if (url.pathname === '/v1/addresses' && request.method === 'POST') {
                 const input = JSON.parse(body) as {label?: string; isPublic?: boolean};
                 return reply(200, {addressId, accountId, label: input.label ?? null, isPublic: input.isPublic ?? false,
@@ -337,6 +354,67 @@ test('cli_MailboxCommands_RoundTripOptionScopingAndRefusalWithoutSecrets', async
             assert.equal(r.code, 2, `expected exit 2 for ${args.join(' ')}, got ${r.code}: ${r.stderr}`);
         }
         for (const r of [created, addrs, reqs, decided, inbox, acked, got, missing]) {
+            assert.ok(!(r.stdout + r.stderr).includes(d), 'private key leaked');
+            assert.ok(!(r.stdout + r.stderr).includes(issuedToken), 'token leaked');
+            assert.ok(!(r.stdout + r.stderr).includes('xyz'), 'relay body leaked');
+        }
+    } finally {
+        relay.server.close();
+        await rm(dir, {recursive: true, force: true});
+    }
+});
+
+test('cli_DirectoryAndSafetyCommands_RoundTripOptionScopingAndRefusalWithoutSecrets', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'weave-agent-key-cli-'));
+    const relay = await fakeRelay();
+    try {
+        const keyfile = join(dir, 'agent.jwk');
+        assert.equal((await run('init', keyfile)).code, 0);
+        const {d} = JSON.parse(await readFile(keyfile, 'utf8')) as {d: string};
+
+        const listed = await run('directory', relay.origin, '--limit', '3', '--cursor', 'c1', '--query', 'desk');
+        assert.equal(listed.code, 0, listed.stderr);
+        assert.equal(JSON.parse(listed.stdout).items[0].label, 'desk');
+        assert.equal(JSON.parse(listed.stdout).nextCursor, 'c1');
+
+        const revoked = await run('revoke-address', relay.origin, keyfile, accountId, addressId);
+        assert.equal(revoked.code, 0, revoked.stderr);
+        assert.deepEqual(JSON.parse(revoked.stdout), {addressId, revoked: true});
+
+        const revokedMissing = await run('revoke-address', relay.origin, keyfile, accountId, missingMessageId);
+        assert.equal(revokedMissing.code, 1);
+        assert.equal(revokedMissing.stderr, 'weave-agent-key: Revoke address answered HTTP 404 unavailable\n');
+
+        const channel = await run('channel', relay.origin, keyfile, accountId, peerId);
+        assert.equal(channel.code, 0, channel.stderr);
+        assert.equal(JSON.parse(channel.stdout).channel.generation, 2);
+
+        const blocked = await run('block', relay.origin, keyfile, accountId, peerId, '2');
+        assert.equal(blocked.code, 0, blocked.stderr);
+        assert.equal(JSON.parse(blocked.stdout).channel.isBlockedByAccount, true);
+
+        const unblocked = await run('unblock', relay.origin, keyfile, accountId, peerId, '3');
+        assert.equal(unblocked.code, 0, unblocked.stderr);
+        assert.equal(JSON.parse(unblocked.stdout).channel.isBlockedByAccount, false);
+
+        const removed = await run('remove-contact', relay.origin, keyfile, accountId, peerId);
+        assert.equal(removed.code, 0, removed.stderr);
+        assert.deepEqual(JSON.parse(removed.stdout), {peerAccountId: peerId, removed: true});
+
+        const badCalls = [
+            ['inbox', 'https://relay.invalid', keyfile, accountId, '--query', 'x'],
+            ['directory', 'https://relay.invalid', '--query', 'x'.repeat(129)],
+            ['directory', 'https://relay.invalid', '--limit', '0'],
+            ['revoke-address', 'https://relay.invalid', keyfile, accountId, addressId.toUpperCase()],
+            ['block', 'https://relay.invalid', keyfile, accountId, peerId, '0'],
+            ['unblock', 'https://relay.invalid', keyfile, accountId, peerId, '9007199254740992'],
+            ['remove-contact', 'https://relay.invalid', keyfile, accountId, peerId.toUpperCase()],
+        ];
+        for (const args of badCalls) {
+            const r = await run(...args);
+            assert.equal(r.code, 2, `expected exit 2 for ${args.join(' ')}, got ${r.code}: ${r.stderr}`);
+        }
+        for (const r of [listed, revoked, revokedMissing, channel, blocked, unblocked, removed]) {
             assert.ok(!(r.stdout + r.stderr).includes(d), 'private key leaked');
             assert.ok(!(r.stdout + r.stderr).includes(issuedToken), 'token leaked');
             assert.ok(!(r.stdout + r.stderr).includes('xyz'), 'relay body leaked');
