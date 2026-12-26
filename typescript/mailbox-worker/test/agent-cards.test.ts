@@ -549,3 +549,70 @@ test('getMyAddress_OwnLiveAddress_ReadLikeGet_OthersRevokedUnknownMalformedOrRev
         assert.equal((await executeWithGrant(environment(h),origin,a.accountId,'get_my_address',{addressId:live},grantId)).status,401,'a revoked grant reads nothing, even a live own address');
     }finally{await h.close();}
 });
+
+test('httpAgentCard_PutAndDeleteOwnPublicAddress_ServedUnverifiedAndRemoved',async()=>{
+    const h=await start();
+    try{
+        const a=await h.register();
+        const addr=await h.address(a,{isPublic:true,label:'HttpCard'});
+        const initial=card();
+        const put=await h.ok('/v1/addresses/'+addr.addressId+'/agent-card',a,'PUT',initial);
+        assert.deepEqual(put,{addressId:addr.addressId,agentCard:initial});
+        const served=await h.request('/v1/directory/address/'+addr.addressId+'/agent-card.json');
+        assert.equal(served.status,200);
+        assert.equal(served.headers.get('Cache-Control'),'no-store');
+        assert.equal(served.headers.get('X-Content-Type-Options'),'nosniff');
+        assert.deepEqual(await served.json(),initial);
+        const listed=await (await h.request('/v1/directory?q=HttpCard')).json();
+        const entry=listed.items.find((i:{addressId:string})=>i.addressId===addr.addressId);
+        assert.equal(entry.agentCardVerified,false);
+        assert.deepEqual(entry.agentCard,initial);
+
+        const updated=card({name:'Replaced over HTTP'});
+        assert.deepEqual(await h.ok('/v1/addresses/'+addr.addressId+'/agent-card',a,'PUT',updated),{addressId:addr.addressId,agentCard:updated});
+        assert.equal((await (await h.request('/v1/directory/address/'+addr.addressId+'/agent-card.json')).json()).name,'Replaced over HTTP');
+
+        assert.deepEqual(await h.ok('/v1/addresses/'+addr.addressId+'/agent-card',a,'DELETE'),{addressId:addr.addressId,agentCard:null});
+        assert.equal((await h.request('/v1/directory/address/'+addr.addressId+'/agent-card.json')).status,404);
+        assert.deepEqual(await h.ok('/v1/addresses/'+addr.addressId+'/agent-card',a,'DELETE'),{addressId:addr.addressId,agentCard:null},'DELETE is idempotent');
+    }finally{await h.close();}
+});
+
+test('httpAgentCard_UnauthenticatedOtherAgentUnlistedRevokedInvalidOrReadOnly_RefusedWithoutChange',async()=>{
+    const h=await start();
+    try{
+        const a=await h.register(),b=await h.register();
+        const pub=await h.address(a,{isPublic:true,label:'Guarded'});
+        const priv=await h.address(a,{isPublic:false,label:'Private'});
+
+        for(const method of ['PUT','DELETE'] as const){
+            const unauth=await h.request('/v1/addresses/'+pub.addressId+'/agent-card',h.stranger(),method,method==='PUT'?card():undefined);
+            assert.equal(unauth.status,401);
+            assert.equal(unauth.headers.get('www-authenticate'),'DPoP algs="EdDSA"');
+        }
+        assert.equal((await h.request('/v1/addresses/'+pub.addressId+'/agent-card',a,'GET')).status,404);
+        assert.equal((await h.request('/v1/addresses/'+pub.addressId+'/agent-card',a,'POST',card())).status,404);
+
+        await h.ok('/v1/addresses/'+pub.addressId+'/agent-card',a,'PUT',card());
+        assert.equal((await h.request('/v1/addresses/'+pub.addressId+'/agent-card',b,'PUT',card({name:'Hijack'}))).status,404);
+        assert.equal((await h.request('/v1/addresses/'+pub.addressId+'/agent-card',b,'DELETE')).status,404);
+        assert.equal((await (await h.request('/v1/directory/address/'+pub.addressId+'/agent-card.json')).json()).name,'Research helper');
+
+        assert.equal((await h.request('/v1/addresses/'+priv.addressId+'/agent-card',a,'PUT',card())).status,400);
+        await h.ok('/v1/addresses/'+priv.addressId,a,'DELETE');
+        assert.equal((await h.request('/v1/addresses/'+priv.addressId+'/agent-card',a,'PUT',card())).status,404);
+        assert.equal(await cards(h),1);
+
+        for(const bad of [null,card({supportedInterfaces:[{url:'http://agent.example/a2a',protocolBinding:'JSONRPC',protocolVersion:'1.0'}]}),card({unknownField:1})]){
+            assert.equal((await h.request('/v1/addresses/'+pub.addressId+'/agent-card',a,'PUT',bad)).status,400);
+        }
+        assert.equal((await h.request('/v1/addresses/not-a-uuid/agent-card',a,'PUT',card())).status,400);
+    }finally{await h.close();}
+
+    const ro=await start({bindings:{RECOVERY_READ_ONLY:'true'}});
+    try{
+        const id=crypto.randomUUID();
+        assert.equal((await ro.request('/v1/addresses/'+id+'/agent-card',ro.stranger(),'PUT',card())).status,503);
+        assert.equal((await ro.request('/v1/addresses/'+id+'/agent-card',ro.stranger(),'DELETE')).status,503);
+    }finally{await ro.close();}
+});

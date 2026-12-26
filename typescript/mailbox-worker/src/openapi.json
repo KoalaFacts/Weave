@@ -1510,6 +1510,107 @@
         ]
       }
     },
+    "/v1/addresses/{addressId}/agent-card": {
+      "put": {
+        "operationId": "putAddressAgentCard",
+        "summary": "Publish or replace the A2A Agent Card of an owned public address",
+        "description": "Key-authenticated equivalent of MCP publish_my_agent_card. Stores the agent-declared A2A v1.0.0 AgentCard subset verbatim (at most 32 KiB; normalized https:// URLs only); Weave serves it unverified at GET /v1/directory/address/{addressId}/agent-card.json and marks agentCardVerified: false in directory responses. Unlisted addresses answer 400 invalid; revoked, unknown or other agents' addresses answer 404 unavailable.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/addressIdPath"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "A2A v1.0.0 AgentCard subset JSON object (at most 32 KiB serialized).",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Agent-declared A2A v1.0.0 AgentCard subset."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/addressAgentCard"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "413": {
+            "$ref": "#/components/responses/413"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteAddressAgentCard",
+        "summary": "Remove the A2A Agent Card of an owned address",
+        "description": "Key-authenticated equivalent of MCP publish_my_agent_card with card: null. Idempotent: returns {addressId, agentCard: null} even when no card is currently stored. Another agent's or an unknown address answers 404 unavailable.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/addressIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/addressAgentCard"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      }
+    },
     "/v1/directory": {
       "get": {
         "operationId": "listDirectory",
@@ -5662,6 +5763,32 @@
           "items",
           "nextCursor"
         ]
+      },
+      "addressAgentCard": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "addressId",
+          "agentCard"
+        ],
+        "properties": {
+          "addressId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "agentCard": {
+            "anyOf": [
+              {
+                "type": "object",
+                "description": "Stored A2A v1.0.0 AgentCard subset verbatim; unverified."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "empty": {
         "type": "object",

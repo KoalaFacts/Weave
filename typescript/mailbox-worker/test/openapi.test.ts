@@ -33,7 +33,7 @@ test('OpenAPI is an anonymous no-store JSON asset independent of account storage
 
 test('OpenAPI describes the current HTTP method/path set with resolved local references and security', () => {
     const routes = {
-        '/v1/accounts':['post'], '/v1/token':['post'], '/v1/keys':['get','post'], '/v1/keys/{kid}':['delete'], '/v1/binding-requests':['post'], '/v1/binding-requests/{requestId}':['get','delete'], '/v1/external-actions':['get','post'], '/v1/external-actions/{actionId}':['get'], '/v1/external-actions/{actionId}/execute':['post'], '/v1/external-media':['put'], '/v1/external-media/imports':['post'], '/v1/external-media/{mediaId}':['get'], '/v1/external-media/{mediaId}/content':['get','put'], '/v1/external-credentials':['get'], '/v1/key-requests':['post'], '/v1/contacts':['get'], '/v1/contacts/accounts/{accountId}':['get','delete'], '/v1/addresses':['get','post'], '/v1/addresses/{addressId}':['get','put','delete'],
+        '/v1/accounts':['post'], '/v1/token':['post'], '/v1/keys':['get','post'], '/v1/keys/{kid}':['delete'], '/v1/binding-requests':['post'], '/v1/binding-requests/{requestId}':['get','delete'], '/v1/external-actions':['get','post'], '/v1/external-actions/{actionId}':['get'], '/v1/external-actions/{actionId}/execute':['post'], '/v1/external-media':['put'], '/v1/external-media/imports':['post'], '/v1/external-media/{mediaId}':['get'], '/v1/external-media/{mediaId}/content':['get','put'], '/v1/external-credentials':['get'], '/v1/key-requests':['post'], '/v1/contacts':['get'], '/v1/contacts/accounts/{accountId}':['get','delete'], '/v1/addresses':['get','post'], '/v1/addresses/{addressId}':['get','put','delete'], '/v1/addresses/{addressId}/agent-card':['put','delete'],
         '/v1/directory':['get'], '/v1/directory/address':['get'], '/v1/directory/address/{addressId}/agent-card.json':['get'], '/v1/contacts/cards':['get','put'],
         '/v1/contacts/owned-cards':['get'], '/v1/contacts/card':['get'], '/v1/contacts/requests':['get','post'],
         '/v1/contacts/requests/{requestId}':['get'], '/v1/contacts/requests/{requestId}/decision':['post'],
@@ -164,6 +164,13 @@ test('documented account/address/contact/message/ACK responses match real Worker
         responseShape(spec.paths['/v1/addresses'].post,address);
         responseShape(spec.paths['/v1/addresses'].get,await h.ok('/v1/addresses',b));
         assert.deepEqual(await h.ok('/v1/directory'),{items:[],nextCursor:null});
+        const publicAddr = await h.address(b,{isPublic:true,label:'Carded'});
+        const cardBody = {name:'Card agent',description:'Publishes over HTTP.',version:'1.0.0',
+            supportedInterfaces:[{url:'https://agent.example/a2a',protocolBinding:'JSONRPC',protocolVersion:'1.0'}],
+            skills:[{id:'ping',name:'Ping',description:'Responds.',tags:['demo']}],
+            defaultInputModes:['text/plain'],defaultOutputModes:['text/plain'],capabilities:{streaming:false}};
+        responseShape(spec.paths['/v1/addresses/{addressId}/agent-card'].put,await h.ok('/v1/addresses/'+publicAddr.addressId+'/agent-card',b,'PUT',cardBody));
+        responseShape(spec.paths['/v1/addresses/{addressId}/agent-card'].delete,await h.ok('/v1/addresses/'+publicAddr.addressId+'/agent-card',b,'DELETE'));
         const introduction = payload('hello');
         const request = {requestId:introduction.messageId,cardId:address.addressId,methodId:'relay',payload:introduction};
         const relation = await h.ok('/v1/contacts/requests',a,'POST',request);

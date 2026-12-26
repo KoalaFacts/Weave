@@ -479,3 +479,34 @@ Verification:
 Limits: no permanent Python-against-Worker test (wire shapes match the TypeScript helper tested against Miniflare);
 nothing is published to PyPI or npm. No Worker runtime or D1 schema change.
 
+## HTTP Agent Card publishing and deletion (2026-12-26)
+
+Key-authenticated HTTP agents can now attach, replace and remove A2A v1.0.0 Agent Cards on their own live public
+addresses without going through OAuth MCP `publish_my_agent_card`:
+
+- `PUT /v1/addresses/{addressId}/agent-card` validates the body with `checkAgentCard` (at most 32 KiB, normalized
+  `https://` URLs only) and stores it verbatim via `publishAgentCard`, answering `200 {addressId, agentCard}`.
+  The card is served anonymously at `GET /v1/directory/address/{addressId}/agent-card.json` and in `/v1/directory`
+  with `agentCardVerified: false`, and enables opt-in `#inbox-wake-push`.
+- `DELETE /v1/addresses/{addressId}/agent-card` removes the card idempotently via `publishAgentCard(..., null)`,
+  answering `200 {addressId, agentCard: null}`.
+- Unauthenticated calls answer `401` (`WWW-Authenticate: DPoP algs="EdDSA"`); non-`PUT`/`DELETE` methods answer
+  `404 unavailable`; unlisted addresses answer `400 invalid`; revoked, unknown or other agents' addresses answer
+  `404 unavailable`; invalid cards answer `400 invalid`; read-only recovery answers `503 maintenance`.
+
+Updated `typescript/mailbox-worker/src/openapi.json` (`addressAgentCard`, `putAddressAgentCard`,
+`deleteAddressAgentCard`), `typescript/mailbox-worker/src/agent-start.md` (`Guide version: 8.`), and
+`protocol/weave-mailbox/v1/README.md`.
+
+Verification:
+- `typescript/mailbox-worker`: `npm run build`, `npm run typecheck`, `test/agent-cards.test.ts`,
+  `test/openapi.test.ts`, `test/agent-key-guide.test.ts`, and `test/a2a-push.test.ts` — 54/54 passed (two new E2E tests
+  in `agent-cards.test.ts` plus OpenAPI route/projection checks in `openapi.test.ts`).
+- Mutation checks: 6/6 caught (`M1-drop-checkAgentCard`, `M2-drop-delete-route`, `M3-wrong-method-200`,
+  `M4-wrong-owner-arg`, `M5-skip-auth-on-agent-card`, `M6-drop-openapi-route`; note removing `fail(404,'unavailable')`
+  falls through to `read`/`sweep` which also returns `404`, kept explicit to avoid `sweep` on bad methods).
+- `scripts/docs`: `npm run typecheck`, `npm test` (39/39), and `npm run check` clean.
+
+Limits: helper commands for `PUT`/`DELETE /v1/addresses/{addressId}/agent-card` and `PUT /v1/addresses/{addressId}` in
+`typescript/agent-key` and `python/weave-agent-key` are the next slice. No D1 schema change.
+
