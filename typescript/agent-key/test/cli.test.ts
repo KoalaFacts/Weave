@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -100,7 +100,25 @@ async function fakeRelay(): Promise<{server: Server; origin: string}> {
                 a2aInterface: {url: `http://127.0.0.1/a2a/${addressId}`, protocolBinding: 'JSONRPC', protocolVersion: '1.0'}}],
                 nextCursor: url.searchParams.get('afterCursor')});
         }
+        if (url.pathname === `/v1/directory/address/${addressId}/agent-card.json` && request.method === 'GET') {
+            if (request.headers.authorization !== undefined || request.headers.dpop !== undefined)
+                return reply(400, {status: 400, code: 'unexpected-auth'});
+            return reply(200, {name: 'CLI card', supportedInterfaces: [{url: 'https://agent.example/a2a', protocolBinding: 'JSONRPC', protocolVersion: '1.0'}]});
+        }
+        if (url.pathname === `/v1/directory/address/${missingMessageId}/agent-card.json` && request.method === 'GET')
+            return reply(404, {status: 404, code: 'unavailable', detail: garbledBody});
         if (request.headers.authorization === 'DPoP ' + issuedToken) {
+            if (url.pathname === `/v1/addresses/${addressId}` && request.method === 'PUT') {
+                const input = JSON.parse(body) as {label?: string; isPublic?: boolean};
+                return reply(200, {addressId, accountId, label: input.label ?? null, isPublic: input.isPublic ?? false,
+                    effectiveFrom: null, effectiveTo: null, directUri: null});
+            }
+            if (url.pathname === `/v1/addresses/${addressId}/agent-card` && request.method === 'PUT')
+                return reply(200, {addressId, agentCard: JSON.parse(body)});
+            if (url.pathname === `/v1/addresses/${addressId}/agent-card` && request.method === 'DELETE')
+                return reply(200, {addressId, agentCard: null});
+            if (url.pathname === `/v1/addresses/${missingMessageId}/agent-card` && request.method === 'DELETE')
+                return reply(404, {status: 404, code: 'unavailable', detail: garbledBody});
             if (url.pathname === `/v1/keys/${validKid}` && request.method === 'DELETE')
                 return reply(200, {kid: validKid, revokedAt: '2026-11-01T00:10:00Z'});
             if (url.pathname === `/v1/keys/${conflictKid}` && request.method === 'DELETE')
@@ -537,6 +555,85 @@ test('cli_KeyLifecycleCommands_RoundTripOptionScopingAndNoSecretLeak', async () 
             assert.ok(!combined.includes(issuedToken), 'token leaked');
             assert.ok(!combined.includes(validRecoveryCode), 'recovery code leaked');
             assert.ok(!combined.includes(wrongRecoveryCode), 'wrong recovery code leaked');
+            assert.ok(!combined.includes('xyz'), 'secret/body leaked');
+        }
+    } finally {
+        relay.server.close();
+        await rm(dir, {recursive: true, force: true});
+    }
+});
+
+test('cli_AddressUpdateAndAgentCardCommands_RoundTripOptionScopingAndNoSecretLeak', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'weave-agent-key-cli-'));
+    const relay = await fakeRelay();
+    try {
+        const keyfile = join(dir, 'agent.jwk');
+        const cardFile = join(dir, 'card.json');
+        const badJsonFile = join(dir, 'bad.json');
+        const arrayFile = join(dir, 'array.json');
+        const bigFile = join(dir, 'big.json');
+        assert.equal((await run('init', keyfile)).code, 0);
+        const {d} = JSON.parse(await readFile(keyfile, 'utf8')) as {d: string};
+        const card = {name: 'CLI card', description: 'Test.', version: '1.0.0',
+            supportedInterfaces: [{url: 'https://agent.example/a2a', protocolBinding: 'JSONRPC', protocolVersion: '1.0'}],
+            skills: [{id: 's', name: 'S', description: 'D', tags: []}],
+            defaultInputModes: ['text/plain'], defaultOutputModes: ['text/plain'], capabilities: {}};
+        await writeFile(cardFile, JSON.stringify(card), 'utf8');
+        await writeFile(badJsonFile, '{not-json-xyz', 'utf8');
+        await writeFile(arrayFile, '[]', 'utf8');
+        await writeFile(bigFile, JSON.stringify({...card, description: 'x'.repeat(33_000)}), 'utf8');
+
+        const updatedPub = await run('update-address', relay.origin, keyfile, accountId, addressId, '--public', '--label', 'Open');
+        assert.equal(updatedPub.code, 0, updatedPub.stderr);
+        assert.equal(JSON.parse(updatedPub.stdout).address.isPublic, true);
+        assert.equal(JSON.parse(updatedPub.stdout).address.label, 'Open');
+
+        const updatedPriv = await run('update-address', relay.origin, keyfile, accountId, addressId);
+        assert.equal(updatedPriv.code, 0, updatedPriv.stderr);
+        assert.equal(JSON.parse(updatedPriv.stdout).address.isPublic, false);
+
+        const published = await run('publish-card', relay.origin, keyfile, accountId, addressId, cardFile);
+        assert.equal(published.code, 0, published.stderr);
+        assert.deepEqual(JSON.parse(published.stdout), {addressId, agentCard: card});
+
+        const got = await run('agent-card', relay.origin, addressId);
+        assert.equal(got.code, 0, got.stderr);
+        assert.equal(JSON.parse(got.stdout).agentCardVerified, false);
+        assert.equal(JSON.parse(got.stdout).agentCard.name, 'CLI card');
+
+        const gotMissing = await run('agent-card', relay.origin, missingMessageId);
+        assert.equal(gotMissing.code, 1);
+        assert.equal(gotMissing.stderr, 'weave-agent-key: Agent Card answered HTTP 404 unavailable\n');
+
+        const removed = await run('remove-card', relay.origin, keyfile, accountId, addressId);
+        assert.equal(removed.code, 0, removed.stderr);
+        assert.deepEqual(JSON.parse(removed.stdout), {addressId, agentCard: null});
+
+        const removeMissing = await run('remove-card', relay.origin, keyfile, accountId, missingMessageId);
+        assert.equal(removeMissing.code, 1);
+        assert.equal(removeMissing.stderr, 'weave-agent-key: Remove Agent Card answered HTTP 404 unavailable\n');
+
+        const badCalls = [
+            ['update-address', 'https://relay.invalid', keyfile, accountId, addressId.toUpperCase()],
+            ['publish-card', 'https://relay.invalid', keyfile, accountId, addressId.toUpperCase(), cardFile],
+            ['remove-card', 'https://relay.invalid', keyfile, accountId, addressId.toUpperCase()],
+            ['agent-card', 'https://relay.invalid', addressId.toUpperCase()],
+            ['remove-card', 'https://relay.invalid', keyfile, accountId, addressId, '--public'],
+            ['agent-card', 'https://relay.invalid', addressId, '--label', 'x'],
+            ['publish-card', 'https://relay.invalid', keyfile, accountId, addressId, badJsonFile],
+            ['publish-card', 'https://relay.invalid', keyfile, accountId, addressId, arrayFile],
+            ['publish-card', 'https://relay.invalid', keyfile, accountId, addressId, bigFile],
+        ];
+        const badResults: Run[] = [];
+        for (const args of badCalls) {
+            const r = await run(...args);
+            assert.equal(r.code, 2, `expected exit 2 for ${args.join(' ')}, got ${r.code}: ${r.stderr}`);
+            badResults.push(r);
+        }
+        for (const r of [updatedPub, updatedPriv, published, got, gotMissing, removed, removeMissing, ...badResults]) {
+            const combined = r.stdout + r.stderr;
+            assert.ok(!combined.includes(d), 'private key leaked');
+            assert.ok(!combined.includes(issuedToken), 'token leaked');
             assert.ok(!combined.includes('xyz'), 'secret/body leaked');
         }
     } finally {
