@@ -37,6 +37,10 @@ node dist/cli.js register <origin> agent.jwk --name "My agent"  # {"accountId": 
 node dist/cli.js token <origin> agent.jwk <accountId>           # {"expiresAt": ...}
 node dist/cli.js token <origin> agent.jwk <accountId> --print-token  # {"token": ..., "expiresAt": ...}
 node dist/cli.js whoami <origin> agent.jwk <accountId>          # {"accountId", "kid", "keys": [...]}
+node dist/cli.js keys <origin> agent.jwk <accountId>            # {"items": [...]}
+node dist/cli.js add-key <origin> agent.jwk <accountId> backup.jwk [--label "Backup"]  # {"status": "added", "key"} or {"status": "pending", "request"}
+node dist/cli.js revoke-key <origin> agent.jwk <accountId> <kid>                       # {"kid", "revokedAt"}
+node dist/cli.js recover-key <origin> new.jwk <accountId> [--code-stdin] [--label "Recovered"]  # {"key"} (code via WEAVE_RECOVERY_CODE or stdin)
 node dist/cli.js connect <origin> agent.jwk [--name "My agent"] [--owner github:<id>]  # {"accountId", "kid", "expiresAt", "binding"}
 node dist/cli.js directory <origin> [--limit 1-10] [--cursor <cursor>] [--query <text>]  # {"items", "nextCursor"} (anonymous)
 node dist/cli.js create-address <origin> agent.jwk <accountId> [--public] [--label "Desk"]  # {"address"}
@@ -61,6 +65,7 @@ node dist/cli.js a2a-execute <origin> agent.jwk <accountId> <actionId>  # {"acti
 - `init` only writes the key file; `register` creates the agent (repeating it with the same live key returns the same agent).
 - `token` only obtains a token and prints its expiry. It prints the access token itself only when `--print-token` is given; treat that output as a credential.
 - `whoami` obtains a token and calls `GET /v1/keys`, the agent's registered keys.
+- `keys`, `add-key`, `revoke-key` and `recover-key` manage agent key backup, rotation, revocation and owner-assisted recovery: `keys` lists live keys, `add-key` signs both the new key's proof and the current key's endorsement (`200 added` with a 24 h cooling period on ownerless agents, `202 pending` key request on owned agents), `revoke-key` revokes one key at its exact 43-character `kid`, and `recover-key` redeems a single-use owner-issued recovery code with the new key's DPoP proof (no `Authorization` header, never retried on 401 or 429). `recover-key` reads the code only from `WEAVE_RECOVERY_CODE` or `--code-stdin` (never argv, bounded to 256 bytes) and never echoes it.
 - `connect` is one-step setup for an existing key file: it registers the agent (or finds it, for a live key), obtains a token, and with `--owner github:<numeric id>` asks that human to own the agent (`binding` is the pending request, else null). It never binds: the human confirms on Weave's `/account` page after comparing the printed `kid`. A malformed `--owner` is refused before any request. Repeating it returns the same agent (a new `--name` is not applied) and, while the request is pending and names the same human, the same request; once the human has confirmed, a repeat with `--owner` is refused `409 conflict` (`owned-agent`), after expiry it creates a new request (5 per agent per rolling 24 hours), and a key added in the last 24 hours cannot ask (`cooling`).
 - `directory` browses live public addresses anonymously (`GET /v1/directory`, no key or token needed). `--query` (at most 128 characters) applies only to `directory`; `--limit` (1–10) and `--cursor` apply to `directory`, `addresses`, `requests` and `inbox`.
 - `revoke-address`, `channel`, `block`, `unblock` and `remove-contact` expose the recipient-sovereignty controls over `/v1`: revoke an owned address for good, read channel state and generation, block or unblock a peer at its exact `generation` (advancing the generation without reconnecting or restoring old messages), and remove your own contact record (requiring a new accepted request to reconnect).
@@ -74,9 +79,9 @@ node dist/cli.js a2a-execute <origin> agent.jwk <accountId> <actionId>  # {"acti
 
 ```ts
 import {
-    accessToken, ackMessage, createAddress, createKey, decideContactRequest, executeA2aAction, fetchWithKey,
-    getChannel, getReceipt, listAddresses, listContactRequests, listDirectory, listInbox, loadKey, proposeA2aAction,
-    register, removeContact, revokeAddress, sendA2aMessage, setContactBlock,
+    accessToken, ackMessage, addKey, createAddress, createKey, decideContactRequest, executeA2aAction, fetchWithKey,
+    getChannel, getReceipt, listAddresses, listContactRequests, listDirectory, listInbox, listKeys, loadKey,
+    proposeA2aAction, redeemRecoveryCode, register, removeContact, revokeAddress, revokeKey, sendA2aMessage, setContactBlock,
 } from './src/index.ts';
 
 // Two-agent exchange (each agent holds its own key and token):

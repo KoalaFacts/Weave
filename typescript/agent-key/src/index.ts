@@ -12,3 +12,7 @@ export {
     getChannel, listDirectory, removeContact, setContactBlock,
     type ContactChannelView, type DirectoryAddressView, type DirectoryQuery,
 } from './contacts.ts';
+export {
+    addKey, listKeys, redeemRecoveryCode, revokeKey,
+    type AddKeyInput, type AddKeyResult, type AgentKeySummary, type KeyRequestStatus, type KeyRequestView, type RevokeKeyResult,
+} from './keys.ts';

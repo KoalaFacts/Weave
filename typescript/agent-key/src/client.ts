@@ -102,7 +102,7 @@ export async function responseJson(operation: string, response: Response): Promi
     }
 }
 
-async function send(options: HelperOptions | undefined, url: URL, init: RequestInit): Promise<Response> {
+export async function send(options: HelperOptions | undefined, url: URL, init: RequestInit): Promise<Response> {
     // Signed requests never follow redirects: a proof is bound to the URL it names.
     return (options?.fetch ?? fetch)(url, {...init, redirect: 'manual', signal: options?.signal ?? AbortSignal.timeout(requestTimeoutMilliseconds)});
 }
