@@ -510,3 +510,33 @@ Verification:
 Limits: helper commands for `PUT`/`DELETE /v1/addresses/{addressId}/agent-card` and `PUT /v1/addresses/{addressId}` in
 `typescript/agent-key` and `python/weave-agent-key` are the next slice. No D1 schema change.
 
+## Address update and A2A Agent Card helpers in the TypeScript agent key helper (2026-12-26)
+
+`typescript/agent-key` adds `updateAddress` (`src/mailbox.ts`) and Agent Card helpers (`src/cards.ts`, zero runtime
+dependencies) plus four CLI commands (`src/cli.ts`):
+
+- `updateAddress` / `update-address <origin> <keyfile> <accountId> <addressId> [--public] [--label <label>]`
+  (`PUT /v1/addresses/{addressId}`; validates `addressId` UUID and matching `addressId`/`accountId` in the response;
+  omitting `--public` makes the address unlisted and deletes its Agent Card)
+- `publishAgentCard` / `publish-card <origin> <keyfile> <accountId> <addressId> <cardFile>`
+  (`PUT /v1/addresses/{addressId}/agent-card`; bounded 32 KiB JSON object; CLI reads regular files non-blocking via
+  `O_NONBLOCK` without echoing contents)
+- `removeAgentCard` / `remove-card <origin> <keyfile> <accountId> <addressId>`
+  (`DELETE /v1/addresses/{addressId}/agent-card`; idempotent; requires `agentCard === null`)
+- `getAgentCard` / `agent-card <origin> <addressId>`
+  (`GET /v1/directory/address/{addressId}/agent-card.json`; anonymous, no key/token/headers, `redirect: 'manual'`,
+  30 s default timeout, returns `agentCardVerified: false`)
+
+Verification:
+- `typescript/agent-key`: `npm run build`, `npm run typecheck`, `npm test` — 50 passed, 0 failed, 3 POSIX skipped.
+- Mutation checks: 6/6 caught (`M1-drop-updateAddress-id-match`, `M2-drop-card-size-check`,
+  `M3-drop-publish-addressId-match`, `M4-drop-remove-null-check`, `M5-drop-getAgentCard-uuid`,
+  `M6-drop-cli-public-scope-on-remove-card`).
+- `typescript/mailbox-worker`: `npm run build`, `npm run typecheck`, and
+  `npm run test:files -- test/agent-key-guide.test.ts test/agent-key-helper.test.ts test/agent-key-a2a.test.ts test/agent-key-mailbox.test.ts test/agent-key-keys.test.ts test/agent-key-cards.test.ts`
+  — 25/25 passed (real built Worker + Miniflare + D1).
+- `scripts/docs`: `npm run typecheck`, `npm test` (39/39), and `npm run check` clean.
+
+Limits: Python parity (`python/weave-agent-key`) and the matching `agent-start.md` guide update are the next slice;
+nothing is published to npm. No Worker runtime or D1 schema change.
+

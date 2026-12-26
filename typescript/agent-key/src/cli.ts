@@ -1,15 +1,18 @@
 #!/usr/bin/env node
+import { constants } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { A2aRpcError, sendA2aMessage } from './a2a.ts';
 import { executeA2aAction, getA2aAction, proposeA2aAction } from './a2a-actions.ts';
 import { requestBinding } from './binding.ts';
+import { assertAgentCard, getAgentCard, maxAgentCardBytes, publishAgentCard, removeAgentCard } from './cards.ts';
 import { accessToken, fetchWithKey, register, responseJson, WeaveHttpError } from './client.ts';
 import { getChannel, listDirectory, removeContact, setContactBlock } from './contacts.ts';
 import { createKey, KeyFileError, loadKey } from './key.ts';
 import { addKey, assertKeyLabel, assertKid, assertRecoveryCode, listKeys, redeemRecoveryCode, revokeKey } from './keys.ts';
 import {
     ackMessage, assertAccountId, assertUuid, createAddress, decideContactRequest, decisionStatuses, getReceipt,
-    listAddresses, listContactRequests, listInbox, parseGeneration, revokeAddress, type ContactDecisionStatus, type PageQuery,
+    listAddresses, listContactRequests, listInbox, parseGeneration, revokeAddress, updateAddress, type ContactDecisionStatus, type PageQuery,
 } from './mailbox.ts';
 
 const usage = `Usage:
@@ -24,8 +27,12 @@ const usage = `Usage:
   weave-agent-key connect <origin> <keyfile> [--name <displayName>] [--owner github:<id>]
   weave-agent-key directory <origin> [--limit <1-10>] [--cursor <cursor>] [--query <text>]
   weave-agent-key create-address <origin> <keyfile> <accountId> [--public] [--label <label>]
+  weave-agent-key update-address <origin> <keyfile> <accountId> <addressId> [--public] [--label <label>]
   weave-agent-key addresses <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   weave-agent-key revoke-address <origin> <keyfile> <accountId> <addressId>
+  weave-agent-key publish-card <origin> <keyfile> <accountId> <addressId> <cardFile>
+  weave-agent-key remove-card <origin> <keyfile> <accountId> <addressId>
+  weave-agent-key agent-card <origin> <addressId>
   weave-agent-key requests <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   weave-agent-key decide <origin> <keyfile> <accountId> <requestId> <requesterAccountId> <generation> <accepted|rejected|needsAction|pending>
   weave-agent-key channel <origin> <keyfile> <accountId> <peerAccountId>
@@ -42,6 +49,7 @@ const usage = `Usage:
 
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
 "directory" browses live public addresses anonymously without a key or token.
+"agent-card" reads a public address's A2A Agent Card anonymously (unverified). "update-address" replaces all address settings; omitting --public makes it unlisted and deletes its Agent Card.
 "connect" registers (or finds) the agent, checks that a token is issued and, with --owner, asks that human to own it; the human
 confirms only on Weave's account page after comparing the printed kid.
 "recover-key" reads the single-use recovery code from WEAVE_RECOVERY_CODE or --code-stdin (never argv) and prints only the public key summary.
@@ -56,10 +64,32 @@ class UsageError extends Error {}
 const print = (value: unknown): void => { process.stdout.write(JSON.stringify(value) + '\n'); };
 const pageCommands = new Set(['directory', 'addresses', 'requests', 'inbox']);
 const arity: Record<string, number> = {
-    init: 1, directory: 1, register: 2, connect: 2, token: 3, whoami: 3, keys: 3, 'add-key': 4, 'revoke-key': 4, 'recover-key': 3,
-    'create-address': 3, addresses: 3, 'revoke-address': 4, requests: 3, decide: 7, channel: 4, block: 5, unblock: 5,
+    init: 1, directory: 1, 'agent-card': 2, register: 2, connect: 2, token: 3, whoami: 3, keys: 3, 'add-key': 4, 'revoke-key': 4, 'recover-key': 3,
+    'create-address': 3, 'update-address': 4, addresses: 3, 'revoke-address': 4, 'publish-card': 5, 'remove-card': 4,
+    requests: 3, decide: 7, channel: 4, block: 5, unblock: 5,
     'remove-contact': 4, inbox: 3, ack: 5, receipt: 4, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4,
 };
+
+async function readCardFile(path: string): Promise<Record<string, unknown>> {
+    let file;
+    try {
+        file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    } catch {
+        throw new UsageError('The Agent Card file could not be opened.');
+    }
+    let text: string;
+    try {
+        const info = await file.stat();
+        if (!info.isFile() || info.size > maxAgentCardBytes)
+            throw new UsageError(`The Agent Card file must be a regular file of at most ${maxAgentCardBytes} bytes.`);
+        text = await file.readFile('utf8');
+    } finally {
+        await file.close();
+    }
+    let value: unknown;
+    try { value = JSON.parse(text); } catch { throw new UsageError('The Agent Card file must contain valid JSON.'); }
+    return usageCheck(() => assertAgentCard(value));
+}
 
 const maxRecoveryStdinBytes = 256;
 
@@ -111,8 +141,8 @@ async function main(argv: string[]): Promise<void> {
         || owner !== undefined && command !== 'connect'
         || printToken && command !== 'token'
         || messageId !== undefined && command !== 'a2a-send' && command !== 'a2a-propose'
-        || isPublic && command !== 'create-address'
-        || label !== undefined && command !== 'create-address' && command !== 'add-key' && command !== 'recover-key'
+        || isPublic && command !== 'create-address' && command !== 'update-address'
+        || label !== undefined && command !== 'create-address' && command !== 'update-address' && command !== 'add-key' && command !== 'recover-key'
         || codeStdin && command !== 'recover-key'
         || query !== undefined && command !== 'directory'
         || (limit !== undefined || cursor !== undefined) && !pageCommands.has(command))
@@ -124,6 +154,10 @@ async function main(argv: string[]): Promise<void> {
         if (query !== undefined && query.length > 128) throw new UsageError('--query must be at most 128 characters.');
         const {items, nextCursor} = await listDirectory(args[0]!, {...pageQuery, ...(query === undefined ? {} : {q: query})});
         return print({items, nextCursor});
+    }
+    if (command === 'agent-card') {
+        const cardAddressId = usageCheck(() => assertUuid(args[1]!, 'address ID'));
+        return print(await getAgentCard(args[0]!, cardAddressId));
     }
     if (command === 'recover-key') {
         const recoverAccount = usageCheck(() => assertAccountId(args[2]!, 'accountId'));
@@ -141,6 +175,9 @@ async function main(argv: string[]): Promise<void> {
         throw new UsageError('--owner must be github:<numeric GitHub user ID>.');
     if (command === 'add-key' && label !== undefined) usageCheck(() => assertKeyLabel(label));
     const revokeKid = command === 'revoke-key' ? usageCheck(() => assertKid(args[3]!, 'key ID')) : undefined;
+    const updateAddressId = command === 'update-address' ? usageCheck(() => assertUuid(args[3]!, 'address ID')) : undefined;
+    const cardAddressId = command === 'publish-card' || command === 'remove-card' ? usageCheck(() => assertUuid(args[3]!, 'address ID')) : undefined;
+    const cardData = command === 'publish-card' ? await readCardFile(args[4]!) : undefined;
     const revokeId = command === 'revoke-address' ? usageCheck(() => assertUuid(args[3]!, 'address ID')) : undefined;
     const channelPeer = command === 'channel' ? usageCheck(() => assertAccountId(args[3]!, 'peerAccountId')) : undefined;
     const blockInput = command === 'block' || command === 'unblock' ? usageCheck(() => ({
@@ -184,6 +221,18 @@ async function main(argv: string[]): Promise<void> {
     if (command === 'create-address') {
         const input = {...(isPublic ? {isPublic: true} : {}), ...(label === undefined ? {} : {label})};
         return print({address: (await createAddress(origin, key, token, input)).address});
+    }
+    if (command === 'update-address') {
+        const input = {isPublic: Boolean(isPublic), ...(label === undefined ? {} : {label})};
+        return print({address: (await updateAddress(origin, key, token, updateAddressId!, input)).address});
+    }
+    if (command === 'publish-card') {
+        const {addressId: id, agentCard} = await publishAgentCard(origin, key, token, cardAddressId!, cardData!);
+        return print({addressId: id, agentCard});
+    }
+    if (command === 'remove-card') {
+        const {addressId: id, agentCard} = await removeAgentCard(origin, key, token, cardAddressId!);
+        return print({addressId: id, agentCard});
     }
     if (command === 'addresses') {
         const {items, nextCursor} = await listAddresses(origin, key, token, pageQuery);

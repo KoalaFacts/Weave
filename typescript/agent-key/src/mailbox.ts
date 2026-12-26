@@ -116,6 +116,21 @@ export async function createAddress(origin: string, key: AgentKey, token: Access
     return {address: data, token: current};
 }
 
+/** Replaces all settings of one owned address (`PUT /v1/addresses/{addressId}`). Setting `isPublic: false` deletes its Agent Card. */
+export async function updateAddress(origin: string, key: AgentKey, token: AccessToken, addressId: string, input: AddressInput,
+    options?: HelperOptions): Promise<{address: AddressView; token: AccessToken}> {
+    assertUuid(addressId, 'address ID');
+    if (input.isPublic !== undefined && typeof input.isPublic !== 'boolean')
+        throw new TypeError('isPublic must be a boolean.');
+    const body: Record<string, unknown> = {};
+    for (const field of addressFields) if (input[field] !== undefined) body[field] = input[field];
+    const {data, status, token: current} = await callJson('Update address', origin, key, token, 'PUT',
+        `/v1/addresses/${addressId}`, body, options);
+    if (!isAddressView(data, current.accountId) || data.addressId !== addressId)
+        throw new WeaveHttpError('Update address', status, 'unexpected-response');
+    return {address: data, token: current};
+}
+
 /** Lists this agent's addresses (`GET /v1/addresses`). */
 export async function listAddresses(origin: string, key: AgentKey, token: AccessToken, query?: ListAddressesQuery,
     options?: HelperOptions): Promise<{items: AddressView[]; nextCursor: string | null; token: AccessToken}> {
