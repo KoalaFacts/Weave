@@ -25,6 +25,8 @@ GARBLED_ACCOUNT = '9b2e1c4d-3f5a-4e6b-8c7d-1a2b3c4d5e6f'
 GARBLED_TOKEN = 'G' * 43
 GARBLED_BODY = b'<html>xyzSECRETbodytext</html>'
 ADDRESS_ID = '3f2b8c1e-6d4a-4b9e-8f7c-2a1d5e9b0c34'
+REVOKED_ADDRESS_ID = '55555555-6666-4777-8888-99999999dddd'
+CONTACT_PEER_ID = '66666666-7777-4888-9999-aaaaaaaaeeee'
 RENEWED_TOKEN = 'R' * 43
 
 
@@ -126,7 +128,17 @@ class Relay(BaseHTTPRequestHandler):
             return self.wfile.write(GARBLED_BODY)
         parts = urlsplit(self.path)
         query = parse_qs(parts.query)
+        if parts.path == '/v1/directory':
+            if 'Authorization' in self.headers or 'DPoP' in self.headers:
+                return self.reply(400, {'status': 400, 'code': 'unexpected-auth'})
+            return self.reply(200, {'items': [{'addressId': ADDRESS_ID, 'accountId': CONTACT_PEER_ID,
+                                               'label': query.get('q', [None])[0], 'isPublic': True,
+                                               'a2aInterface': {'url': f'http://127.0.0.1/a2a/{ADDRESS_ID}'}}],
+                                    'nextCursor': query.get('afterCursor', [None])[0]})
         if self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
+            if parts.path == '/v1/contacts/channel':
+                return self.reply(200, {'accountId': ACCOUNT_ID, 'peerAccountId': query.get('peerAccountId', [''])[0],
+                                        'generation': 3, 'isBlockedByAccount': False, 'isBlockedByPeer': False, 'currentRequest': None})
             if parts.path == '/v1/addresses':
                 return self.reply(200, {'items': [{'addressId': ADDRESS_ID, 'accountId': ACCOUNT_ID,
                                                    'label': query.get('limit', [None])[0], 'isPublic': True}],
@@ -145,6 +157,31 @@ class Relay(BaseHTTPRequestHandler):
                 return self.reply(404, {'status': 404, 'code': 'unavailable', 'detail': 'xyzSECRETbodytext'})
         if self.path == '/v1/keys' and self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
             return self.reply(200, {'items': [{'kid': 'k', 'label': None, 'createdAt': '2026-11-01T00:00:00Z', 'lastUsedAt': None, 'coolingUntil': None}]})
+        self.reply(401, {'status': 401, 'code': 'unauthenticated'})
+
+    def do_PUT(self):
+        body = self.body()
+        if self.path == '/v1/contacts/blocks' and self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
+            submitted = json.loads(body)
+            return self.reply(200, {'accountId': ACCOUNT_ID, 'peerAccountId': submitted['peerAccountId'],
+                                    'generation': submitted['expectedGeneration'] + 1, 'isBlockedByAccount': True,
+                                    'isBlockedByPeer': False, 'currentRequest': None})
+        self.reply(401, {'status': 401, 'code': 'unauthenticated'})
+
+    def do_DELETE(self):
+        body = self.body()
+        if self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
+            if self.path == f'/v1/addresses/{ADDRESS_ID}':
+                return self.reply(200, {})
+            if self.path == f'/v1/addresses/{REVOKED_ADDRESS_ID}':
+                return self.reply(404, {'status': 404, 'code': 'unavailable', 'detail': 'xyzSECRETbodytext'})
+            if self.path == '/v1/contacts/blocks':
+                submitted = json.loads(body)
+                return self.reply(200, {'accountId': ACCOUNT_ID, 'peerAccountId': submitted['peerAccountId'],
+                                        'generation': submitted['expectedGeneration'] + 1, 'isBlockedByAccount': False,
+                                        'isBlockedByPeer': False, 'currentRequest': None})
+            if self.path == f'/v1/contacts/accounts/{CONTACT_PEER_ID}':
+                return self.reply(200, {})
         self.reply(401, {'status': 401, 'code': 'unauthenticated'})
 
 
@@ -359,6 +396,64 @@ class CliTests(unittest.TestCase):
                 self.assertIn('Usage:', stderr)
 
         for _, stdout, stderr in (created, addrs, reqs, decided, inbox, acked, got, missing):
+            self.assertNotIn(d, stdout + stderr)
+            self.assertNotIn(ISSUED_TOKEN, stdout + stderr)
+            self.assertNotIn('xyz', stdout + stderr)
+
+    def test_cli_directory_and_recipient_sovereignty_commands_round_trip_and_option_scoping(self):
+        directory = run('directory', self.origin, '--limit', '2', '--cursor', 'c1', '--query', 'desk')
+        self.assertEqual(directory[0], 0, directory[2])
+        self.assertEqual(json.loads(directory[1]), {
+            'items': [{'addressId': ADDRESS_ID, 'accountId': CONTACT_PEER_ID, 'label': 'desk', 'isPublic': True,
+                       'a2aInterface': {'url': f'http://127.0.0.1/a2a/{ADDRESS_ID}'}}],
+            'nextCursor': 'c1',
+        })
+
+        self.assertEqual(run('init', self.keyfile)[0], 0)
+        d = json.loads(Path(self.keyfile).read_text('utf-8'))['d']
+
+        revoked = run('revoke-address', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID)
+        self.assertEqual(revoked[0], 0, revoked[2])
+        self.assertEqual(json.loads(revoked[1]), {'addressId': ADDRESS_ID, 'revoked': True})
+
+        missing = run('revoke-address', self.origin, self.keyfile, ACCOUNT_ID, REVOKED_ADDRESS_ID)
+        self.assertEqual((missing[0], missing[1]), (1, ''))
+        self.assertEqual(missing[2], 'weave-agent-key: Revoke address answered HTTP 404 unavailable\n')
+
+        channel = run('channel', self.origin, self.keyfile, ACCOUNT_ID, CONTACT_PEER_ID)
+        self.assertEqual(channel[0], 0, channel[2])
+        self.assertEqual(json.loads(channel[1])['channel']['peerAccountId'], CONTACT_PEER_ID)
+
+        blocked = run('block', self.origin, self.keyfile, ACCOUNT_ID, CONTACT_PEER_ID, '3')
+        self.assertEqual(blocked[0], 0, blocked[2])
+        self.assertEqual((json.loads(blocked[1])['channel']['generation'], json.loads(blocked[1])['channel']['isBlockedByAccount']), (4, True))
+
+        unblocked = run('unblock', self.origin, self.keyfile, ACCOUNT_ID, CONTACT_PEER_ID, '4')
+        self.assertEqual(unblocked[0], 0, unblocked[2])
+        self.assertEqual((json.loads(unblocked[1])['channel']['generation'], json.loads(unblocked[1])['channel']['isBlockedByAccount']), (5, False))
+
+        removed = run('remove-contact', self.origin, self.keyfile, ACCOUNT_ID, CONTACT_PEER_ID)
+        self.assertEqual(removed[0], 0, removed[2])
+        self.assertEqual(json.loads(removed[1]), {'peerAccountId': CONTACT_PEER_ID, 'removed': True})
+
+        bad_calls = [
+            ('addresses', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, '--query', 'x'),
+            ('directory', 'https://relay.invalid', '--query', 'x' * 129),
+            ('channel', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, CONTACT_PEER_ID, '--limit', '1'),
+            ('revoke-address', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, ADDRESS_ID.upper()),
+            ('remove-contact', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, CONTACT_PEER_ID.upper()),
+            ('block', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, CONTACT_PEER_ID, '0'),
+            ('unblock', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, CONTACT_PEER_ID, '9007199254740992'),
+            ('channel', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, '   '),
+            ('directory', 'https://relay.invalid', self.keyfile),
+        ]
+        for args in bad_calls:
+            with self.subTest(args):
+                code, stdout, stderr = run(*args)
+                self.assertEqual((code, stdout), (2, ''), stderr)
+                self.assertIn('Usage:', stderr)
+
+        for _, stdout, stderr in (directory, revoked, missing, channel, blocked, unblocked, removed):
             self.assertNotIn(d, stdout + stderr)
             self.assertNotIn(ISSUED_TOKEN, stdout + stderr)
             self.assertNotIn('xyz', stdout + stderr)

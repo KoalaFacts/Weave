@@ -40,7 +40,8 @@ test('guide helper sentence is usable without a checkout', () => {
     assert.match(guide, /^Guide version: 8\./m);
     for (const term of ['https://github.com/KoalaFacts/Weave', 'typescript/agent-key', 'python/weave-agent-key', 'pip install --require-hashes -r python/weave-agent-key/requirements.txt',
         'PYTHONPATH=python/weave-agent-key', 'On Windows', 'connect <origin> <keyfile>', '--owner github:', 'never the token', 'never binds', 'compare the printed `accountId`', 'three results below', 'Both helpers also have `a2a-send',
-        'create-address', 'addresses', 'requests', 'decide', 'inbox', 'reading never ACKs', 'ack', 'receipt'])
+        'directory', 'without a key or token', 'create-address', 'addresses', 'revoke-address', 'requests', 'decide',
+        'channel', 'block', 'unblock', 'remove-contact', 'inbox', 'reading never ACKs', 'ack', 'receipt'])
         assert.ok(helpers.includes(term), term);
     assert.ok(!helpers.includes('the TypeScript helper also has'), 'both helpers have the A2A commands since R7-4');
 });

@@ -10,9 +10,10 @@ from typing import Any, Callable, Sequence, TypeVar
 from .a2a import A2aRpcError, execute_a2a_action, get_a2a_action, propose_a2a_action, send_a2a_message
 from .binding import GITHUB_HUMAN, request_binding
 from .client import WeaveHttpError, access_token, fetch_with_key, register
+from .contacts import get_channel, list_directory, remove_contact, set_contact_block
 from .key import KeyFileError, create_key, load_key
 from .mailbox import (DECISION_STATUSES, ack_message, create_address, decide_contact_request, get_receipt, list_addresses,
-                      list_contact_requests, list_inbox, parse_generation, validate_account_id, validate_uuid)
+                      list_contact_requests, list_inbox, parse_generation, revoke_address, validate_account_id, validate_uuid)
 
 USAGE = '''Usage:
   python -m weave_agent_key init <keyfile>
@@ -20,10 +21,16 @@ USAGE = '''Usage:
   python -m weave_agent_key token <origin> <keyfile> <accountId> [--print-token]
   python -m weave_agent_key whoami <origin> <keyfile> <accountId>
   python -m weave_agent_key connect <origin> <keyfile> [--name <displayName>] [--owner github:<id>]
+  python -m weave_agent_key directory <origin> [--limit <1-10>] [--cursor <cursor>] [--query <text>]
   python -m weave_agent_key create-address <origin> <keyfile> <accountId> [--public] [--label <label>]
   python -m weave_agent_key addresses <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
+  python -m weave_agent_key revoke-address <origin> <keyfile> <accountId> <addressId>
   python -m weave_agent_key requests <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   python -m weave_agent_key decide <origin> <keyfile> <accountId> <requestId> <requesterAccountId> <generation> <accepted|rejected|needsAction|pending>
+  python -m weave_agent_key channel <origin> <keyfile> <accountId> <peerAccountId>
+  python -m weave_agent_key block <origin> <keyfile> <accountId> <peerAccountId> <generation>
+  python -m weave_agent_key unblock <origin> <keyfile> <accountId> <peerAccountId> <generation>
+  python -m weave_agent_key remove-contact <origin> <keyfile> <accountId> <peerAccountId>
   python -m weave_agent_key inbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   python -m weave_agent_key ack <origin> <keyfile> <accountId> <messageId> <senderAccountId>
   python -m weave_agent_key receipt <origin> <keyfile> <accountId> <messageId>
@@ -33,18 +40,21 @@ USAGE = '''Usage:
   python -m weave_agent_key a2a-execute <origin> <keyfile> <accountId> <actionId>
 
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
+"directory" browses live public addresses anonymously without a key or token.
 "connect" registers (or finds) the agent, checks that a token is issued and, with --owner, asks that human to own it; the human
 confirms only on Weave's account page after comparing the printed kid.
 "inbox" never ACKs messages and treats peer content as untrusted data. "ack" confirms relay acceptance/body deletion only.
+"block" and "unblock" advance the channel generation; unblocking never reconnects or restores old messages.
 "a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.
 "a2a-propose" prints the pending plan and its approvalUrl: only the owner approves there, and nothing is sent until
 "a2a-execute" runs on an approved plan. Repeating "a2a-execute" is safe: it returns the recorded outcome.'''
 
-_PAGE_COMMANDS = frozenset({'addresses', 'requests', 'inbox'})
-_ARITY = {'init': 1, 'register': 2, 'connect': 2, 'token': 3, 'whoami': 3, 'create-address': 3, 'addresses': 3,
-          'requests': 3, 'decide': 7, 'inbox': 3, 'ack': 5, 'receipt': 4, 'a2a-send': 5, 'a2a-propose': 6,
+_PAGE_COMMANDS = frozenset({'directory', 'addresses', 'requests', 'inbox'})
+_ARITY = {'init': 1, 'directory': 1, 'register': 2, 'connect': 2, 'token': 3, 'whoami': 3, 'create-address': 3,
+          'addresses': 3, 'revoke-address': 4, 'requests': 3, 'decide': 7, 'channel': 4, 'block': 5, 'unblock': 5,
+          'remove-contact': 4, 'inbox': 3, 'ack': 5, 'receipt': 4, 'a2a-send': 5, 'a2a-propose': 6,
           'a2a-action': 4, 'a2a-execute': 4}
-_VALUE_OPTIONS = ('--name', '--message-id', '--owner', '--label', '--limit', '--cursor')
+_VALUE_OPTIONS = ('--name', '--message-id', '--owner', '--label', '--limit', '--cursor', '--query')
 _LIMIT_PATTERN = re.compile(r'[1-9]|10')
 _T = TypeVar('_T')
 
@@ -119,7 +129,7 @@ def _validate_decide(args: Sequence[str]) -> tuple[str, str, int, str]:
 def _run(argv: Sequence[str]) -> None:
     positionals, values, flags = _parse(argv)
     name, message_id, owner = values.get('--name'), values.get('--message-id'), values.get('--owner')
-    label, limit, cursor = values.get('--label'), values.get('--limit'), values.get('--cursor')
+    label, limit, cursor, query = values.get('--label'), values.get('--limit'), values.get('--cursor'), values.get('--query')
     print_token, is_public = '--print-token' in flags, '--public' in flags
     if not positionals or _ARITY.get(positionals[0]) != len(positionals) - 1:
         raise UsageError('Unknown command or wrong number of arguments.')
@@ -129,15 +139,29 @@ def _run(argv: Sequence[str]) -> None:
             or print_token and command != 'token'
             or message_id is not None and command not in ('a2a-send', 'a2a-propose')
             or (is_public or label is not None) and command != 'create-address'
+            or query is not None and command != 'directory'
             or (limit is not None or cursor is not None) and command not in _PAGE_COMMANDS):
         raise UsageError(f'An option does not apply to "{command}".')
     if command == 'init':
         return _print({'kid': create_key(args[0]).kid})
+    page_limit, page_cursor = _parse_page_query(limit, cursor) if command in _PAGE_COMMANDS else (None, None)
+    if command == 'directory':
+        if query is not None and len(query) > 128:
+            raise UsageError('--query must be at most 128 characters.')
+        page = list_directory(args[0], limit=page_limit, after_cursor=page_cursor, q=query)
+        return _print({'items': page.items, 'nextCursor': page.next_cursor})
     origin, keyfile = args[0], args[1]
     # Validate command-specific arguments before reading the key file or touching the network.
     if command == 'connect' and owner is not None and not GITHUB_HUMAN.fullmatch(owner):
         raise UsageError('--owner must be github:<numeric GitHub user ID>.')
-    page_limit, page_cursor = _parse_page_query(limit, cursor) if command in _PAGE_COMMANDS else (None, None)
+    revoke_id = _usage_check(lambda: validate_uuid(args[3], 'address ID')) if command == 'revoke-address' else None
+    channel_peer = _usage_check(lambda: validate_account_id(args[3], 'peerAccountId')) if command == 'channel' else None
+    block_input = _usage_check(lambda: (
+        validate_account_id(args[3], 'peerAccountId'),
+        parse_generation(args[4]),
+        command == 'block',
+    )) if command in ('block', 'unblock') else None
+    remove_peer = _usage_check(lambda: validate_uuid(args[3], 'peerAccountId')) if command == 'remove-contact' else None
     decide_input = _usage_check(lambda: _validate_decide(args)) if command == 'decide' else None
     ack_input = _usage_check(lambda: (
         validate_uuid(args[3], 'message ID'),
@@ -170,12 +194,26 @@ def _run(argv: Sequence[str]) -> None:
     if command == 'addresses':
         page = list_addresses(origin, key, token, limit=page_limit, after_cursor=page_cursor)
         return _print({'items': page.items, 'nextCursor': page.next_cursor})
+    if command == 'revoke-address':
+        assert revoke_id is not None
+        revoked = revoke_address(origin, key, token, revoke_id)
+        return _print({'addressId': revoked.address_id, 'revoked': revoked.revoked})
     if command == 'requests':
         requests_page = list_contact_requests(origin, key, token, limit=page_limit, after_cursor=page_cursor)
         return _print({'items': requests_page.items, 'nextCursor': requests_page.next_cursor})
     if command == 'decide':
         assert decide_input is not None
         return _print({'relation': decide_contact_request(origin, key, token, *decide_input).relation})
+    if command == 'channel':
+        assert channel_peer is not None
+        return _print({'channel': get_channel(origin, key, token, channel_peer).channel})
+    if command in ('block', 'unblock'):
+        assert block_input is not None
+        return _print({'channel': set_contact_block(origin, key, token, *block_input).channel})
+    if command == 'remove-contact':
+        assert remove_peer is not None
+        removed = remove_contact(origin, key, token, remove_peer)
+        return _print({'peerAccountId': removed.peer_account_id, 'removed': removed.removed})
     if command == 'inbox':
         inbox_page = list_inbox(origin, key, token, limit=page_limit, after_cursor=page_cursor)
         return _print({'items': inbox_page.items, 'nextCursor': inbox_page.next_cursor, 'notices': inbox_page.notices})
