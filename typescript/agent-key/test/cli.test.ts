@@ -108,6 +108,18 @@ async function fakeRelay(): Promise<{server: Server; origin: string}> {
         if (url.pathname === `/v1/directory/address/${missingMessageId}/agent-card.json` && request.method === 'GET')
             return reply(404, {status: 404, code: 'unavailable', detail: garbledBody});
         if (request.headers.authorization === 'DPoP ' + issuedToken) {
+            if (url.pathname === `/v1/binding-requests/${requestId}` && request.method === 'GET')
+                return reply(200, {requestId, agentId: accountId, human: 'github:123456', kid: validKid, status: 'pending',
+                    createdAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-02T00:00:00Z', decidedAt: null});
+            if (url.pathname === `/v1/binding-requests/${requestId}` && request.method === 'DELETE')
+                return reply(200, {requestId, agentId: accountId, human: 'github:123456', kid: validKid, status: 'cancelled',
+                    createdAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-02T00:00:00Z', decidedAt: '2026-11-01T01:00:00Z'});
+            if (url.pathname === `/v1/binding-requests/${missingMessageId}` && request.method === 'GET')
+                return reply(404, {status: 404, code: 'unavailable', detail: garbledBody});
+            if (url.pathname === `/v1/addresses/${addressId}` && request.method === 'GET')
+                return reply(200, {addressId, accountId, label: url.searchParams.get('includeRevoked') === 'true' ? 'revoked' : 'live',
+                    isPublic: true, effectiveFrom: null, effectiveTo: null, directUri: null,
+                    ...(url.searchParams.get('includeRevoked') === 'true' ? {revokedAt: '2026-11-01T02:00:00Z'} : {})});
             if (url.pathname === `/v1/addresses/${addressId}` && request.method === 'PUT') {
                 const input = JSON.parse(body) as {label?: string; isPublic?: boolean};
                 return reply(200, {addressId, accountId, label: input.label ?? null, isPublic: input.isPublic ?? false,
@@ -142,6 +154,9 @@ async function fakeRelay(): Promise<{server: Server; origin: string}> {
             }
             if (url.pathname === '/v1/addresses' && request.method === 'GET')
                 return reply(200, {items: [{addressId, accountId, label: url.searchParams.get('limit'), isPublic: true}], nextCursor: url.searchParams.get('afterCursor')});
+            if (url.pathname === `/v1/contacts/requests/${requestId}` && request.method === 'GET')
+                return reply(200, {requestId, requesterAccountId: url.searchParams.get('requesterAccountId'), recipientAccountId: accountId,
+                    status: 'pending', generation: 1});
             if (url.pathname === '/v1/contacts/requests' && request.method === 'GET')
                 return reply(200, {items: [{requestId, requesterAccountId: peerId, recipientAccountId: accountId, status: 'pending', generation: 1}], nextCursor: null});
             if (url.pathname === `/v1/contacts/requests/${requestId}/decision` && request.method === 'POST') {
@@ -156,6 +171,9 @@ async function fakeRelay(): Promise<{server: Server; origin: string}> {
                 return reply(200, {messageId, senderAccountId: input.senderAccountId, recipientAccountId: accountId,
                     state: 'acknowledged', terminalAt: '2026-11-01T00:05:00Z'});
             }
+            if (url.pathname === '/v1/outbox' && request.method === 'GET')
+                return reply(200, {items: [{messageId, senderAccountId: accountId, recipientAccountId: peerId,
+                    state: 'acknowledged', terminalAt: '2026-11-01T00:05:00Z'}], nextCursor: url.searchParams.get('afterCursor')});
             if (url.pathname === `/v1/outbox/${messageId}` && request.method === 'GET')
                 return reply(200, {messageId, senderAccountId: accountId, recipientAccountId: peerId,
                     state: 'acknowledged', terminalAt: '2026-11-01T00:05:00Z'});
@@ -631,6 +649,70 @@ test('cli_AddressUpdateAndAgentCardCommands_RoundTripOptionScopingAndNoSecretLea
             badResults.push(r);
         }
         for (const r of [updatedPub, updatedPriv, published, got, gotMissing, removed, removeMissing, ...badResults]) {
+            const combined = r.stdout + r.stderr;
+            assert.ok(!combined.includes(d), 'private key leaked');
+            assert.ok(!combined.includes(issuedToken), 'token leaked');
+            assert.ok(!combined.includes('xyz'), 'secret/body leaked');
+        }
+    } finally {
+        relay.server.close();
+        await rm(dir, {recursive: true, force: true});
+    }
+});
+
+test('cli_BindingAndSingleItemReadCommands_RoundTripOptionScopingAndNoSecretLeak', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'weave-agent-key-cli-'));
+    const relay = await fakeRelay();
+    try {
+        const keyfile = join(dir, 'agent.jwk');
+        assert.equal((await run('init', keyfile)).code, 0);
+        const {d} = JSON.parse(await readFile(keyfile, 'utf8')) as {d: string};
+
+        const binding = await run('binding', relay.origin, keyfile, accountId, requestId);
+        assert.equal(binding.code, 0, binding.stderr);
+        assert.equal(JSON.parse(binding.stdout).request.status, 'pending');
+
+        const cancelled = await run('cancel-binding', relay.origin, keyfile, accountId, requestId);
+        assert.equal(cancelled.code, 0, cancelled.stderr);
+        assert.equal(JSON.parse(cancelled.stdout).request.status, 'cancelled');
+
+        const missingBinding = await run('binding', relay.origin, keyfile, accountId, missingMessageId);
+        assert.equal(missingBinding.code, 1);
+        assert.equal(missingBinding.stderr, 'weave-agent-key: Binding request answered HTTP 404 unavailable\n');
+
+        const addr = await run('address', relay.origin, keyfile, accountId, addressId, '--include-revoked');
+        assert.equal(addr.code, 0, addr.stderr);
+        assert.equal(JSON.parse(addr.stdout).address.label, 'revoked');
+
+        const addrsRevoked = await run('addresses', relay.origin, keyfile, accountId, '--include-revoked');
+        assert.equal(addrsRevoked.code, 0, addrsRevoked.stderr);
+
+        const req = await run('request', relay.origin, keyfile, accountId, requestId, peerId);
+        assert.equal(req.code, 0, req.stderr);
+        assert.equal(JSON.parse(req.stdout).request.requesterAccountId, peerId);
+
+        const outbox = await run('outbox', relay.origin, keyfile, accountId, '--limit', '2', '--cursor', 'out-1');
+        assert.equal(outbox.code, 0, outbox.stderr);
+        assert.equal(JSON.parse(outbox.stdout).items[0].messageId, messageId);
+        assert.equal(JSON.parse(outbox.stdout).nextCursor, 'out-1');
+
+        const badCalls = [
+            ['inbox', 'https://relay.invalid', keyfile, accountId, '--include-revoked'],
+            ['outbox', 'https://relay.invalid', keyfile, accountId, '--include-revoked'],
+            ['binding', 'https://relay.invalid', keyfile, accountId, requestId.toUpperCase()],
+            ['cancel-binding', 'https://relay.invalid', keyfile, accountId, 'bad'],
+            ['address', 'https://relay.invalid', keyfile, accountId, addressId.toUpperCase()],
+            ['request', 'https://relay.invalid', keyfile, accountId, requestId.toUpperCase(), peerId],
+            ['request', 'https://relay.invalid', keyfile, accountId, requestId, '   '],
+            ['outbox', 'https://relay.invalid', keyfile, accountId, '--limit', '11'],
+        ];
+        const badResults: Run[] = [];
+        for (const args of badCalls) {
+            const r = await run(...args);
+            assert.equal(r.code, 2, `expected exit 2 for ${args.join(' ')}, got ${r.code}: ${r.stderr}`);
+            badResults.push(r);
+        }
+        for (const r of [binding, cancelled, missingBinding, addr, addrsRevoked, req, outbox, ...badResults]) {
             const combined = r.stdout + r.stderr;
             assert.ok(!combined.includes(d), 'private key leaked');
             assert.ok(!combined.includes(issuedToken), 'token leaked');
