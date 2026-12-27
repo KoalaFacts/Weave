@@ -578,3 +578,34 @@ Verification:
 Limits: no permanent Python-against-Worker test (wire shapes match the TypeScript helper tested against Miniflare);
 nothing is published to PyPI or npm. No Worker runtime or D1 schema change.
 
+## Binding-request status/cancel and single-item/outbox read helpers in the TypeScript agent key helper (2026-12-28)
+
+`typescript/agent-key` adds binding-request lifecycle reads/cancellation (`src/binding.ts`) and single-item/outbox reads
+(`src/mailbox.ts`, zero runtime dependencies) plus five CLI commands (`src/cli.ts`):
+
+- `getBindingRequest` / `binding <origin> <keyfile> <accountId> <requestId>` (`GET /v1/binding-requests/{requestId}`)
+- `cancelBindingRequest` / `cancel-binding <origin> <keyfile> <accountId> <requestId>` (`DELETE /v1/binding-requests/{requestId}`)
+  — both validate `requestId`, `agentId`, `human`, 43-character `kid`, status enum (`pending`, `confirmed`, `rejected`,
+  `cancelled`, `expired`), and `decidedAt` (`string | null`) while leaving `requestBinding` unchanged.
+- `getAddress` / `address <origin> <keyfile> <accountId> <addressId> [--include-revoked]`
+  (`GET /v1/addresses/{addressId}`; validates `addressId` UUID, `includeRevoked` boolean, and matching `addressId`/`accountId`)
+- `getContactRequest` / `request <origin> <keyfile> <accountId> <requestId> <requesterAccountId>`
+  (`GET /v1/contacts/requests/{requestId}?requesterAccountId=...`; validates participant membership and matching IDs)
+- `listOutbox` / `outbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]`
+  (`GET /v1/outbox`; validates every item is a receipt with UUID `messageId` and `senderAccountId === current.accountId`)
+
+`--include-revoked` is scoped strictly to `address` and `addresses`. All UUIDs, account IDs, limits, cursors and option
+scopes are validated before reading the key file or touching the network (CLI exit 2).
+
+Verification:
+- `typescript/agent-key`: `npm run build`, `npm run typecheck`, `npm test` — 54 passed, 0 failed, 3 POSIX skipped.
+- Mutation checks: 6/6 caught (`M1-drop-getBindingRequest-agentId-check`, `M2-drop-binding-status-enum-check`,
+  `M3-drop-getAddress-addressId-match`, `M4-drop-getContactRequest-participant-check`,
+  `M5-drop-listOutbox-sender-check`, `M6-drop-cli-include-revoked-scope`).
+- `typescript/mailbox-worker`: `npm run build`, `npm run typecheck`, and 6 `agent-key-*` suites — 26/26 passed
+  (`helperReadsAndBinding_SingleItemReadsOutboxAndBindingCancel_EnforcedEndToEnd` against real built Worker + Miniflare + D1).
+- `scripts/docs`: `npm run typecheck`, `npm test` (39/39), and `npm run check` clean.
+
+Limits: Python parity (`python/weave-agent-key`) and the matching `agent-start.md` guide update are the next slice;
+nothing is published to npm. No Worker runtime or D1 schema change.
+

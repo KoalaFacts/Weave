@@ -7,8 +7,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { start } from './harness.ts';
 import {
-    A2aRpcError, accessToken, ackMessage, createAddress, createKey, decideContactRequest, getChannel, getReceipt, listAddresses,
-    listContactRequests, listDirectory, listInbox, loadKey, register, removeContact, revokeAddress, sendA2aMessage, setContactBlock,
+    A2aRpcError, accessToken, ackMessage, cancelBindingRequest, createAddress, createKey, decideContactRequest, getAddress,
+    getBindingRequest, getChannel, getContactRequest, getReceipt, listAddresses, listContactRequests, listDirectory, listInbox,
+    listOutbox, loadKey, register, removeContact, requestBinding, revokeAddress, sendA2aMessage, setContactBlock,
     WeaveHttpError, type HelperOptions,
 } from '../../agent-key/src/index.ts';
 
@@ -180,5 +181,85 @@ test('helperContacts_DirectoryBlockUnblockRemoveAndRevokeAddress_EnforcedEndToEn
         assert.ok(!afterRevoke.items.some(item => item.addressId === created.address.addressId));
         await assert.rejects(revokeAddress(origin, bobKey, bobToken, created.address.addressId, options),
             (error: unknown) => error instanceof WeaveHttpError && error.status === 404 && error.code === 'unavailable');
+    } finally { await rm(dir, {recursive: true, force: true}); await h.close(); }
+});
+
+test('helperReadsAndBinding_SingleItemReadsOutboxAndBindingCancel_EnforcedEndToEnd', async () => {
+    const h = await start();
+    const dir = await mkdtemp(join(tmpdir(), 'weave-agent-key-reads-'));
+    try {
+        const options: HelperOptions = {fetch: (async (input: string | URL | Request, init: RequestInit = {}) =>
+            await h.mf.dispatchFetch(String(input), init as never) as unknown as Response) as typeof fetch};
+        await createKey(join(dir, 'alice.jwk'));
+        await createKey(join(dir, 'bob.jwk'));
+        const aliceKey = await loadKey(join(dir, 'alice.jwk'));
+        const bobKey = await loadKey(join(dir, 'bob.jwk'));
+        const alice = await register(origin, aliceKey, {displayName: 'Alice'}, options);
+        const bob = await register(origin, bobKey, {displayName: 'Bob'}, options);
+        let aliceToken = await accessToken(origin, aliceKey, alice.accountId, options);
+        let bobToken = await accessToken(origin, bobKey, bob.accountId, options);
+
+        // 1. Binding request status and cancel lifecycle + cross-agent isolation.
+        const asked = await requestBinding(origin, aliceKey, aliceToken, 'github:123456', options);
+        aliceToken = asked.token;
+        const readPending = await getBindingRequest(origin, aliceKey, aliceToken, asked.request.requestId, options);
+        aliceToken = readPending.token;
+        assert.equal(readPending.request.status, 'pending');
+        assert.equal(readPending.request.kid, aliceKey.kid);
+        assert.equal(readPending.request.decidedAt, null);
+        await assert.rejects(getBindingRequest(origin, bobKey, bobToken, asked.request.requestId, options),
+            (error: unknown) => error instanceof WeaveHttpError && error.status === 404 && error.code === 'unavailable');
+        const cancelled = await cancelBindingRequest(origin, aliceKey, aliceToken, asked.request.requestId, options);
+        aliceToken = cancelled.token;
+        assert.equal(cancelled.request.status, 'cancelled');
+        assert.notEqual(cancelled.request.decidedAt, null);
+        const cancelledAgain = await cancelBindingRequest(origin, aliceKey, aliceToken, asked.request.requestId, options);
+        aliceToken = cancelledAgain.token;
+        assert.equal(cancelledAgain.request.status, 'cancelled');
+        assert.equal(cancelledAgain.request.decidedAt, cancelled.request.decidedAt);
+
+        // 2. Single-address read including revoked history.
+        const created = await createAddress(origin, bobKey, bobToken, {isPublic: true, label: 'Bob desk'}, options);
+        bobToken = created.token;
+        const liveAddr = await getAddress(origin, bobKey, bobToken, created.address.addressId, undefined, options);
+        bobToken = liveAddr.token;
+        assert.equal(liveAddr.address.addressId, created.address.addressId);
+
+        // 3. Single contact-request read by requester & recipient, refused for wrong requester.
+        const intro = await sendA2aMessage(origin, aliceKey, aliceToken, created.address.addressId, {text: 'Hi Bob'}, options);
+        aliceToken = intro.token;
+        const reqs = await listContactRequests(origin, bobKey, bobToken, {limit: 10}, options);
+        bobToken = reqs.token;
+        const req = reqs.items.find(r => r.requesterAccountId === alice.accountId)!;
+        const aliceReq = await getContactRequest(origin, aliceKey, aliceToken, req.requestId, alice.accountId, options);
+        aliceToken = aliceReq.token;
+        assert.equal(aliceReq.request.status, 'pending');
+        const bobReq = await getContactRequest(origin, bobKey, bobToken, req.requestId, alice.accountId, options);
+        bobToken = bobReq.token;
+        assert.equal(bobReq.request.requestId, req.requestId);
+        await assert.rejects(getContactRequest(origin, bobKey, bobToken, req.requestId, bob.accountId, options),
+            (error: unknown) => error instanceof WeaveHttpError && error.status === 404 && error.code === 'unavailable');
+
+        // 4. Outbox listing before and after recipient ACK.
+        bobToken = (await decideContactRequest(origin, bobKey, bobToken, req.requestId,
+            {requesterAccountId: alice.accountId, expectedGeneration: req.generation, status: 'accepted'}, options)).token;
+        const sent = await sendA2aMessage(origin, aliceKey, aliceToken, created.address.addressId, {text: 'ping'}, options);
+        aliceToken = sent.token;
+        const sentId = String(sent.receipt.messageId);
+        const beforeAck = await listOutbox(origin, aliceKey, aliceToken, {limit: 10}, options);
+        aliceToken = beforeAck.token;
+        assert.equal(beforeAck.items.find(item => item.messageId === sentId)?.state, 'pending');
+        bobToken = (await ackMessage(origin, bobKey, bobToken, sentId, alice.accountId, options)).token;
+        const afterAck = await listOutbox(origin, aliceKey, aliceToken, {limit: 10}, options);
+        aliceToken = afterAck.token;
+        assert.equal(afterAck.items.find(item => item.messageId === sentId)?.state, 'acknowledged');
+
+        // 5. Revoked address hidden by default, visible with includeRevoked.
+        bobToken = (await revokeAddress(origin, bobKey, bobToken, created.address.addressId, options)).token;
+        await assert.rejects(getAddress(origin, bobKey, bobToken, created.address.addressId, undefined, options),
+            (error: unknown) => error instanceof WeaveHttpError && error.status === 404 && error.code === 'unavailable');
+        const historical = await getAddress(origin, bobKey, bobToken, created.address.addressId, {includeRevoked: true}, options);
+        assert.equal(historical.address.addressId, created.address.addressId);
+        assert.notEqual(historical.address.revokedAt, null);
     } finally { await rm(dir, {recursive: true, force: true}); await h.close(); }
 });

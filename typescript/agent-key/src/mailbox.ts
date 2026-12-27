@@ -100,9 +100,15 @@ const isAddressView = (value: unknown, accountId: string): value is AddressView 
     record(value) && typeof value.addressId === 'string' && uuidPattern.test(value.addressId)
     && value.accountId === accountId && typeof value.isPublic === 'boolean';
 export const isCursor = (value: unknown): value is string | null => value === null || typeof value === 'string';
-const isReceiptView = (value: unknown, messageId: string): value is ReceiptView =>
-    record(value) && value.messageId === messageId && typeof value.state === 'string'
-    && receiptStates.has(value.state as ReceiptState)
+const isContactRequestView = (value: unknown): value is ContactRequestView =>
+    record(value) && typeof value.requestId === 'string' && typeof value.requesterAccountId === 'string'
+    && typeof value.recipientAccountId === 'string' && typeof value.status === 'string' && isSafePositiveInt(value.generation);
+const isReceiptView = (value: unknown, expectedMessageId?: string): value is ReceiptView =>
+    record(value)
+    && (expectedMessageId === undefined
+        ? typeof value.messageId === 'string' && uuidPattern.test(value.messageId)
+        : value.messageId === expectedMessageId)
+    && typeof value.state === 'string' && receiptStates.has(value.state as ReceiptState)
     && typeof value.senderAccountId === 'string' && typeof value.recipientAccountId === 'string'
     && (value.terminalAt === null || typeof value.terminalAt === 'string');
 
@@ -131,6 +137,21 @@ export async function updateAddress(origin: string, key: AgentKey, token: Access
     return {address: data, token: current};
 }
 
+/** Reads one address owned by this agent (`GET /v1/addresses/{addressId}`). */
+export async function getAddress(origin: string, key: AgentKey, token: AccessToken, addressId: string,
+    query?: {includeRevoked?: boolean}, options?: HelperOptions): Promise<{address: AddressView; token: AccessToken}> {
+    assertUuid(addressId, 'address ID');
+    let path = `/v1/addresses/${addressId}`;
+    if (query?.includeRevoked !== undefined) {
+        if (typeof query.includeRevoked !== 'boolean') throw new TypeError('includeRevoked must be a boolean.');
+        path = `${path}?includeRevoked=${query.includeRevoked}`;
+    }
+    const {data, status, token: current} = await callJson('Address', origin, key, token, 'GET', path, undefined, options);
+    if (!isAddressView(data, current.accountId) || data.addressId !== addressId)
+        throw new WeaveHttpError('Address', status, 'unexpected-response');
+    return {address: data, token: current};
+}
+
 /** Lists this agent's addresses (`GET /v1/addresses`). */
 export async function listAddresses(origin: string, key: AgentKey, token: AccessToken, query?: ListAddressesQuery,
     options?: HelperOptions): Promise<{items: AddressView[]; nextCursor: string | null; token: AccessToken}> {
@@ -142,17 +163,27 @@ export async function listAddresses(origin: string, key: AgentKey, token: Access
     return {items: data.items, nextCursor: data.nextCursor, token: current};
 }
 
+/** Reads one contact request involving this agent (`GET /v1/contacts/requests/{requestId}?requesterAccountId=...`). */
+export async function getContactRequest(origin: string, key: AgentKey, token: AccessToken, requestId: string, requesterAccountId: string,
+    options?: HelperOptions): Promise<{request: ContactRequestView; token: AccessToken}> {
+    assertUuid(requestId, 'request ID');
+    const requester = assertAccountId(requesterAccountId, 'requesterAccountId');
+    const path = `/v1/contacts/requests/${requestId}?${new URLSearchParams({requesterAccountId: requester}).toString()}`;
+    const {data, status, token: current} = await callJson('Contact request', origin, key, token, 'GET', path, undefined, options);
+    if (!isContactRequestView(data) || data.requestId !== requestId || data.requesterAccountId !== requester
+        || (data.requesterAccountId !== current.accountId && data.recipientAccountId !== current.accountId))
+        throw new WeaveHttpError('Contact request', status, 'unexpected-response');
+    return {request: data, token: current};
+}
+
 /** Lists contact requests involving this agent (`GET /v1/contacts/requests`). */
 export async function listContactRequests(origin: string, key: AgentKey, token: AccessToken, query?: PageQuery,
     options?: HelperOptions): Promise<{items: ContactRequestView[]; nextCursor: string | null; token: AccessToken}> {
     const path = listPath('/v1/contacts/requests', query);
     const {data, status, token: current} = await callJson('Contact requests', origin, key, token, 'GET', path, undefined, options);
-    if (!record(data) || !Array.isArray(data.items) || !isCursor(data.nextCursor)
-        || !data.items.every(item => record(item) && typeof item.requestId === 'string'
-            && typeof item.requesterAccountId === 'string' && typeof item.recipientAccountId === 'string'
-            && typeof item.status === 'string' && isSafePositiveInt(item.generation)))
+    if (!record(data) || !Array.isArray(data.items) || !isCursor(data.nextCursor) || !data.items.every(isContactRequestView))
         throw new WeaveHttpError('Contact requests', status, 'unexpected-response');
-    return {items: data.items as ContactRequestView[], nextCursor: data.nextCursor, token: current};
+    return {items: data.items, nextCursor: data.nextCursor, token: current};
 }
 
 /** Decides a contact request addressed to this agent (`POST /v1/contacts/requests/{requestId}/decision`). */
@@ -194,6 +225,17 @@ export async function ackMessage(origin: string, key: AgentKey, token: AccessTok
     if (!isReceiptView(data, messageId) || data.recipientAccountId !== current.accountId || data.senderAccountId !== sender)
         throw new WeaveHttpError('Message ACK', status, 'unexpected-response');
     return {receipt: data, token: current};
+}
+
+/** Lists sender-owned body-free delivery receipts (`GET /v1/outbox`). */
+export async function listOutbox(origin: string, key: AgentKey, token: AccessToken, query?: PageQuery,
+    options?: HelperOptions): Promise<{items: ReceiptView[]; nextCursor: string | null; token: AccessToken}> {
+    const path = listPath('/v1/outbox', query);
+    const {data, status, token: current} = await callJson('Outbox', origin, key, token, 'GET', path, undefined, options);
+    if (!record(data) || !Array.isArray(data.items) || !isCursor(data.nextCursor)
+        || !data.items.every(item => isReceiptView(item) && item.senderAccountId === current.accountId))
+        throw new WeaveHttpError('Outbox', status, 'unexpected-response');
+    return {items: data.items, nextCursor: data.nextCursor, token: current};
 }
 
 /** Reads a sender-owned receipt (`GET /v1/outbox/{messageId}`). */

@@ -4,15 +4,16 @@ import { open } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { A2aRpcError, sendA2aMessage } from './a2a.ts';
 import { executeA2aAction, getA2aAction, proposeA2aAction } from './a2a-actions.ts';
-import { requestBinding } from './binding.ts';
+import { cancelBindingRequest, getBindingRequest, requestBinding } from './binding.ts';
 import { assertAgentCard, getAgentCard, maxAgentCardBytes, publishAgentCard, removeAgentCard } from './cards.ts';
 import { accessToken, fetchWithKey, register, responseJson, WeaveHttpError } from './client.ts';
 import { getChannel, listDirectory, removeContact, setContactBlock } from './contacts.ts';
 import { createKey, KeyFileError, loadKey } from './key.ts';
 import { addKey, assertKeyLabel, assertKid, assertRecoveryCode, listKeys, redeemRecoveryCode, revokeKey } from './keys.ts';
 import {
-    ackMessage, assertAccountId, assertUuid, createAddress, decideContactRequest, decisionStatuses, getReceipt,
-    listAddresses, listContactRequests, listInbox, parseGeneration, revokeAddress, updateAddress, type ContactDecisionStatus, type PageQuery,
+    ackMessage, assertAccountId, assertUuid, createAddress, decideContactRequest, decisionStatuses, getAddress, getContactRequest,
+    getReceipt, listAddresses, listContactRequests, listInbox, listOutbox, parseGeneration, revokeAddress, updateAddress,
+    type ContactDecisionStatus, type PageQuery,
 } from './mailbox.ts';
 
 const usage = `Usage:
@@ -25,14 +26,18 @@ const usage = `Usage:
   weave-agent-key revoke-key <origin> <keyfile> <accountId> <kid>
   weave-agent-key recover-key <origin> <newKeyfile> <accountId> [--code-stdin] [--label <label>]
   weave-agent-key connect <origin> <keyfile> [--name <displayName>] [--owner github:<id>]
+  weave-agent-key binding <origin> <keyfile> <accountId> <requestId>
+  weave-agent-key cancel-binding <origin> <keyfile> <accountId> <requestId>
   weave-agent-key directory <origin> [--limit <1-10>] [--cursor <cursor>] [--query <text>]
   weave-agent-key create-address <origin> <keyfile> <accountId> [--public] [--label <label>]
   weave-agent-key update-address <origin> <keyfile> <accountId> <addressId> [--public] [--label <label>]
-  weave-agent-key addresses <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
+  weave-agent-key address <origin> <keyfile> <accountId> <addressId> [--include-revoked]
+  weave-agent-key addresses <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>] [--include-revoked]
   weave-agent-key revoke-address <origin> <keyfile> <accountId> <addressId>
   weave-agent-key publish-card <origin> <keyfile> <accountId> <addressId> <cardFile>
   weave-agent-key remove-card <origin> <keyfile> <accountId> <addressId>
   weave-agent-key agent-card <origin> <addressId>
+  weave-agent-key request <origin> <keyfile> <accountId> <requestId> <requesterAccountId>
   weave-agent-key requests <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   weave-agent-key decide <origin> <keyfile> <accountId> <requestId> <requesterAccountId> <generation> <accepted|rejected|needsAction|pending>
   weave-agent-key channel <origin> <keyfile> <accountId> <peerAccountId>
@@ -41,6 +46,7 @@ const usage = `Usage:
   weave-agent-key remove-contact <origin> <keyfile> <accountId> <peerAccountId>
   weave-agent-key inbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   weave-agent-key ack <origin> <keyfile> <accountId> <messageId> <senderAccountId>
+  weave-agent-key outbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   weave-agent-key receipt <origin> <keyfile> <accountId> <messageId>
   weave-agent-key a2a-send <origin> <keyfile> <accountId> <addressId> <text> [--message-id <id>]
   weave-agent-key a2a-propose <origin> <keyfile> <accountId> <credentialRef> <operation> <content> [--message-id <id>]
@@ -62,12 +68,13 @@ confirms only on Weave's account page after comparing the printed kid.
 class UsageError extends Error {}
 
 const print = (value: unknown): void => { process.stdout.write(JSON.stringify(value) + '\n'); };
-const pageCommands = new Set(['directory', 'addresses', 'requests', 'inbox']);
+const pageCommands = new Set(['directory', 'addresses', 'requests', 'inbox', 'outbox']);
 const arity: Record<string, number> = {
     init: 1, directory: 1, 'agent-card': 2, register: 2, connect: 2, token: 3, whoami: 3, keys: 3, 'add-key': 4, 'revoke-key': 4, 'recover-key': 3,
-    'create-address': 3, 'update-address': 4, addresses: 3, 'revoke-address': 4, 'publish-card': 5, 'remove-card': 4,
-    requests: 3, decide: 7, channel: 4, block: 5, unblock: 5,
-    'remove-contact': 4, inbox: 3, ack: 5, receipt: 4, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4,
+    binding: 4, 'cancel-binding': 4,
+    'create-address': 3, 'update-address': 4, address: 4, addresses: 3, 'revoke-address': 4, 'publish-card': 5, 'remove-card': 4,
+    request: 5, requests: 3, decide: 7, channel: 4, block: 5, unblock: 5,
+    'remove-contact': 4, inbox: 3, ack: 5, outbox: 3, receipt: 4, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4,
 };
 
 async function readCardFile(path: string): Promise<Record<string, unknown>> {
@@ -131,17 +138,21 @@ async function main(argv: string[]): Promise<void> {
         parsed = parseArgs({args: argv, allowPositionals: true, strict: true, options: {
             name: {type: 'string'}, 'print-token': {type: 'boolean'}, 'message-id': {type: 'string'}, owner: {type: 'string'},
             public: {type: 'boolean'}, label: {type: 'string'}, limit: {type: 'string'}, cursor: {type: 'string'},
-            query: {type: 'string'}, 'code-stdin': {type: 'boolean'},
+            query: {type: 'string'}, 'code-stdin': {type: 'boolean'}, 'include-revoked': {type: 'boolean'},
         }});
     } catch (error) { throw new UsageError((error as Error).message); }
     const [command, ...args] = parsed.positionals;
-    const {name, 'print-token': printToken, 'message-id': messageId, owner, public: isPublic, label, limit, cursor, query, 'code-stdin': codeStdin} = parsed.values;
+    const {
+        name, 'print-token': printToken, 'message-id': messageId, owner, public: isPublic, label, limit, cursor, query,
+        'code-stdin': codeStdin, 'include-revoked': includeRevoked,
+    } = parsed.values;
     if (command === undefined || arity[command] !== args.length) throw new UsageError('Unknown command or wrong number of arguments.');
     if (name !== undefined && command !== 'register' && command !== 'connect'
         || owner !== undefined && command !== 'connect'
         || printToken && command !== 'token'
         || messageId !== undefined && command !== 'a2a-send' && command !== 'a2a-propose'
         || isPublic && command !== 'create-address' && command !== 'update-address'
+        || includeRevoked && command !== 'address' && command !== 'addresses'
         || label !== undefined && command !== 'create-address' && command !== 'update-address' && command !== 'add-key' && command !== 'recover-key'
         || codeStdin && command !== 'recover-key'
         || query !== undefined && command !== 'directory'
@@ -175,10 +186,14 @@ async function main(argv: string[]): Promise<void> {
         throw new UsageError('--owner must be github:<numeric GitHub user ID>.');
     if (command === 'add-key' && label !== undefined) usageCheck(() => assertKeyLabel(label));
     const revokeKid = command === 'revoke-key' ? usageCheck(() => assertKid(args[3]!, 'key ID')) : undefined;
-    const updateAddressId = command === 'update-address' ? usageCheck(() => assertUuid(args[3]!, 'address ID')) : undefined;
+    const bindingRequestId = command === 'binding' || command === 'cancel-binding' ? usageCheck(() => assertUuid(args[3]!, 'request ID')) : undefined;
+    const updateAddressId = command === 'update-address' || command === 'address' ? usageCheck(() => assertUuid(args[3]!, 'address ID')) : undefined;
     const cardAddressId = command === 'publish-card' || command === 'remove-card' ? usageCheck(() => assertUuid(args[3]!, 'address ID')) : undefined;
     const cardData = command === 'publish-card' ? await readCardFile(args[4]!) : undefined;
     const revokeId = command === 'revoke-address' ? usageCheck(() => assertUuid(args[3]!, 'address ID')) : undefined;
+    const singleRequest = command === 'request' ? usageCheck(() => ({
+        requestId: assertUuid(args[3]!, 'request ID'), requesterAccountId: assertAccountId(args[4]!, 'requesterAccountId'),
+    })) : undefined;
     const channelPeer = command === 'channel' ? usageCheck(() => assertAccountId(args[3]!, 'peerAccountId')) : undefined;
     const blockInput = command === 'block' || command === 'unblock' ? usageCheck(() => ({
         peer: assertAccountId(args[3]!, 'peerAccountId'), generation: parseGeneration(args[4]!), blocked: command === 'block',
@@ -218,6 +233,8 @@ async function main(argv: string[]): Promise<void> {
         const revoked = await revokeKey(origin, key, token, revokeKid!);
         return print({kid: revoked.kid, revokedAt: revoked.revokedAt});
     }
+    if (command === 'binding' || command === 'cancel-binding')
+        return print({request: (await (command === 'binding' ? getBindingRequest : cancelBindingRequest)(origin, key, token, bindingRequestId!)).request});
     if (command === 'create-address') {
         const input = {...(isPublic ? {isPublic: true} : {}), ...(label === undefined ? {} : {label})};
         return print({address: (await createAddress(origin, key, token, input)).address});
@@ -226,6 +243,8 @@ async function main(argv: string[]): Promise<void> {
         const input = {isPublic: Boolean(isPublic), ...(label === undefined ? {} : {label})};
         return print({address: (await updateAddress(origin, key, token, updateAddressId!, input)).address});
     }
+    if (command === 'address')
+        return print({address: (await getAddress(origin, key, token, updateAddressId!, includeRevoked ? {includeRevoked: true} : undefined)).address});
     if (command === 'publish-card') {
         const {addressId: id, agentCard} = await publishAgentCard(origin, key, token, cardAddressId!, cardData!);
         return print({addressId: id, agentCard});
@@ -235,13 +254,15 @@ async function main(argv: string[]): Promise<void> {
         return print({addressId: id, agentCard});
     }
     if (command === 'addresses') {
-        const {items, nextCursor} = await listAddresses(origin, key, token, pageQuery);
+        const {items, nextCursor} = await listAddresses(origin, key, token, {...pageQuery, ...(includeRevoked ? {includeRevoked: true} : {})});
         return print({items, nextCursor});
     }
     if (command === 'revoke-address') {
         const {addressId, revoked} = await revokeAddress(origin, key, token, revokeId!);
         return print({addressId, revoked});
     }
+    if (command === 'request')
+        return print({request: (await getContactRequest(origin, key, token, singleRequest!.requestId, singleRequest!.requesterAccountId)).request});
     if (command === 'requests') {
         const {items, nextCursor} = await listContactRequests(origin, key, token, pageQuery);
         return print({items, nextCursor});
@@ -259,6 +280,10 @@ async function main(argv: string[]): Promise<void> {
         return print({items, nextCursor, notices});
     }
     if (command === 'ack') return print({receipt: (await ackMessage(origin, key, token, ackInput!.messageId, ackInput!.senderAccountId)).receipt});
+    if (command === 'outbox') {
+        const {items, nextCursor} = await listOutbox(origin, key, token, pageQuery);
+        return print({items, nextCursor});
+    }
     if (command === 'receipt') return print({receipt: (await getReceipt(origin, key, token, receiptId!)).receipt});
     if (command === 'a2a-send') {
         const [, , , addressId, text] = args as [string, string, string, string, string];

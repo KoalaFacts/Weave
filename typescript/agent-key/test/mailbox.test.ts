@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-    ackMessage, createAddress, createKey, decideContactRequest, getReceipt, listAddresses, listContactRequests, listInbox,
-    loadKey, WeaveHttpError, type AgentKey, type HelperOptions,
+    ackMessage, createAddress, createKey, decideContactRequest, getAddress, getContactRequest, getReceipt, listAddresses,
+    listContactRequests, listInbox, listOutbox, loadKey, WeaveHttpError, type AgentKey, type HelperOptions,
 } from '../src/index.ts';
 
 const origin = 'https://relay.example';
@@ -178,4 +178,62 @@ test('mailbox_401RenewsTokenOnceAndReturnsRenewedToken', async () => withKey(asy
     assert.equal(result.token.token, renewedToken);
     assert.equal(result.receipt.messageId, messageId);
     assert.deepEqual(seen.map(c => new URL(c.url).pathname), ['/v1/outbox/' + messageId, '/v1/token', '/v1/outbox/' + messageId]);
+}));
+
+test('mailbox_GetAddressGetContactRequestAndListOutbox_SendExactRequestsAndRejectDrift', async () => withKey(async key => {
+    const seen: Seen[] = [];
+    const addr = await getAddress(origin, key, token, addressId, undefined, relay(() => json(addressView()), seen));
+    assert.equal(addr.address.addressId, addressId);
+    assert.equal(seen[0]?.url, `${origin}/v1/addresses/${addressId}`);
+
+    const addrRevoked = await getAddress(origin, key, token, addressId, {includeRevoked: true},
+        relay(() => json(addressView({revokedAt: '2026-11-01T02:00:00Z'})), seen));
+    assert.equal(addrRevoked.address.revokedAt, '2026-11-01T02:00:00Z');
+    assert.equal(seen[1]?.url, `${origin}/v1/addresses/${addressId}?includeRevoked=true`);
+
+    const req = await getContactRequest(origin, key, token, requestId, peerId, relay(() => json(requestSummary()), seen));
+    assert.equal(req.request.requestId, requestId);
+    assert.equal(seen[2]?.url, `${origin}/v1/contacts/requests/${requestId}?requesterAccountId=${peerId}`);
+
+    const outbox = await listOutbox(origin, key, token, {limit: 4, afterCursor: 'cur-2'},
+        relay(() => json({items: [receiptView()], nextCursor: 'cur-3'}), seen));
+    assert.equal(outbox.items[0]?.messageId, messageId);
+    assert.equal(outbox.nextCursor, 'cur-3');
+    assert.equal(seen[3]?.url, `${origin}/v1/outbox?limit=4&afterCursor=cur-2`);
+
+    const badSeen: Seen[] = [];
+    const badOpts = relay(() => json({}), badSeen);
+    for (const badUuid of ['../keys', addressId.toUpperCase(), 'not-a-uuid']) {
+        await assert.rejects(getAddress(origin, key, token, badUuid, undefined, badOpts), TypeError);
+        await assert.rejects(getContactRequest(origin, key, token, badUuid, peerId, badOpts), TypeError);
+    }
+    await assert.rejects(getAddress(origin, key, token, addressId, {includeRevoked: 'true' as unknown as boolean}, badOpts), TypeError);
+    for (const badAccount of ['', '   ', 'bad\naccount', 'x'.repeat(129)])
+        await assert.rejects(getContactRequest(origin, key, token, requestId, badAccount, badOpts), TypeError);
+    for (const badLimit of [0, 11, 1.5])
+        await assert.rejects(listOutbox(origin, key, token, {limit: badLimit}, badOpts), TypeError);
+    assert.equal(badSeen.length, 0);
+
+    for (const badCall of [
+        () => getAddress(origin, key, token, addressId, undefined, relay(() => json(addressView({addressId: requestId})))),
+        () => getAddress(origin, key, token, addressId, undefined, relay(() => json(addressView({accountId: peerId})))),
+        () => getContactRequest(origin, key, token, requestId, peerId, relay(() => json(requestSummary({requestId: addressId})))),
+        () => getContactRequest(origin, key, token, requestId, peerId, relay(() => json(requestSummary({requesterAccountId: addressId})))),
+        () => getContactRequest(origin, key, token, requestId, peerId,
+            relay(() => json(requestSummary({requesterAccountId: peerId, recipientAccountId: addressId})))),
+        () => listOutbox(origin, key, token, undefined, relay(() => json({items: [receiptView({senderAccountId: peerId})], nextCursor: null}))),
+        () => listOutbox(origin, key, token, undefined, relay(() => json({items: [receiptView({messageId: 'NOT-UUID'})], nextCursor: null}))),
+        () => listOutbox(origin, key, token, undefined, relay(() => json({items: [receiptView({state: 'read'})], nextCursor: null}))),
+    ]) {
+        await assert.rejects(badCall, (error: unknown) => error instanceof WeaveHttpError && error.code === 'unexpected-response');
+    }
+
+    let calls = 0;
+    const renewed = await listOutbox(origin, key, token, undefined, relay(url => {
+        if (url === `${origin}/v1/token`) return json({access_token: renewedToken, token_type: 'DPoP', expires_in: 900});
+        calls += 1;
+        return calls === 1 ? json({code: 'unauthenticated'}, 401) : json({items: [receiptView()], nextCursor: null});
+    }));
+    assert.equal(renewed.token.token, renewedToken);
+    assert.equal(renewed.items.length, 1);
 }));

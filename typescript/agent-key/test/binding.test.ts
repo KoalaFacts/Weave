@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createKey, loadKey, requestBinding, WeaveHttpError, type AgentKey, type HelperOptions } from '../src/index.ts';
+import { cancelBindingRequest, createKey, getBindingRequest, loadKey, requestBinding, WeaveHttpError, type AgentKey, type HelperOptions } from '../src/index.ts';
 
 const origin = 'https://relay.example';
 const accountId = '0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -12,6 +12,9 @@ const token = {token: 'T'.repeat(43), expiresAt: '2026-11-01T00:15:00.000Z', acc
 const secret = 'xyzSECRETbodytext';
 const human = 'github:123456';
 const view = {requestId, agentId: accountId, human, kid: 'k', status: 'pending', createdAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-08T00:00:00Z', decidedAt: null};
+const detailKid = 'K'.repeat(43);
+const detailView = {...view, kid: detailKid};
+const renewedToken = 'R'.repeat(43);
 
 async function withKey(body: (key: AgentKey) => Promise<void>): Promise<void> {
     const dir = await mkdtemp(join(tmpdir(), 'weave-agent-key-binding-'));
@@ -57,6 +60,57 @@ test('requestBinding_RefusalOrUnexpectedAnswer_SafeCodeOnlyNeverBody', async () 
     for (const answer of [new Response(secret, {status: 200}), json({...view, agentId: requestId}), json({...view, human: 'github:999'}),
         json({...view, requestId: secret}), json({...view, status: 7}), json({...view, expiresAt: undefined})]) {
         await assert.rejects(requestBinding(origin, key, token, human, relay(() => answer.clone())),
+            (error: unknown) => error instanceof WeaveHttpError && error.code === 'unexpected-response' && !error.message.includes('xyz'));
+    }
+}));
+
+test('getAndCancelBindingRequest_SendExactRequestsAndRenewOn401', async () => withKey(async key => {
+    const seen: Seen[] = [];
+    const got = await getBindingRequest(origin, key, token, requestId, relay(() => json(detailView), seen));
+    assert.deepEqual(got.request, detailView);
+    assert.equal(seen[0]?.url, `${origin}/v1/binding-requests/${requestId}`);
+    assert.equal(seen[0]?.init.method, 'GET');
+
+    const cancelledView = {...detailView, status: 'cancelled', decidedAt: '2026-11-01T01:00:00Z'};
+    const cancelled = await cancelBindingRequest(origin, key, token, requestId, relay(() => json(cancelledView), seen));
+    assert.deepEqual(cancelled.request, cancelledView);
+    assert.equal(seen[1]?.url, `${origin}/v1/binding-requests/${requestId}`);
+    assert.equal(seen[1]?.init.method, 'DELETE');
+    assert.equal(seen[1]?.init.body, undefined);
+
+    let calls = 0;
+    const renewed = await getBindingRequest(origin, key, token, requestId, relay(() => {
+        if (seen[seen.length - 1]?.url === `${origin}/v1/token`) return json({access_token: renewedToken, token_type: 'DPoP', expires_in: 900});
+        calls += 1;
+        return calls === 1 ? json({code: 'unauthenticated'}, 401) : json(detailView);
+    }, seen));
+    assert.equal(renewed.token.token, renewedToken);
+    assert.equal(renewed.request.requestId, requestId);
+}));
+
+test('getAndCancelBindingRequest_InvalidInputsAndMismatchedResponsesRejected', async () => withKey(async key => {
+    const seen: Seen[] = [];
+    for (const badId of ['../keys', requestId.toUpperCase(), 'not-a-uuid', '']) {
+        await assert.rejects(getBindingRequest(origin, key, token, badId, relay(() => json(detailView), seen)), TypeError);
+        await assert.rejects(cancelBindingRequest(origin, key, token, badId, relay(() => json(detailView), seen)), TypeError);
+    }
+    assert.equal(seen.length, 0);
+
+    await assert.rejects(getBindingRequest(origin, key, token, requestId, relay(() => json({code: '<b>' + secret}, 404))),
+        (error: unknown) => error instanceof WeaveHttpError && error.status === 404 && error.code === 'unexpected-error-code' && !error.message.includes('xyz'));
+
+    for (const bad of [
+        new Response(secret, {status: 200}),
+        json({...detailView, requestId: accountId}),
+        json({...detailView, agentId: requestId}),
+        json({...detailView, human: 'alice'}),
+        json({...detailView, kid: 'short'}),
+        json({...detailView, status: 'approved'}),
+        json({...detailView, decidedAt: 123}),
+    ]) {
+        await assert.rejects(getBindingRequest(origin, key, token, requestId, relay(() => bad.clone())),
+            (error: unknown) => error instanceof WeaveHttpError && error.code === 'unexpected-response' && !error.message.includes('xyz'));
+        await assert.rejects(cancelBindingRequest(origin, key, token, requestId, relay(() => bad.clone())),
             (error: unknown) => error instanceof WeaveHttpError && error.code === 'unexpected-response' && !error.message.includes('xyz'));
     }
 }));
