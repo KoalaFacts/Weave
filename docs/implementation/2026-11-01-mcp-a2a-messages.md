@@ -669,3 +669,34 @@ Verification:
 Limits: Python parity (`python/weave-agent-key`) and the matching `agent-start.md` guide update are the next slice;
 nothing is published to npm. No Worker runtime or D1 schema change.
 
+## Python parity for public-address lookup, owned contacts and `agent-start.md` guide update (2026-12-28)
+
+`python/weave-agent-key` adds full parity for PR `#661` with no new dependencies (`contacts.py`, `__init__.py`, and
+three CLI commands in `cli.py`):
+
+- `get_public_address` / `directory-address <origin> <addressId>`
+  (`GET /v1/directory/address?addressId=...`; anonymous via `_send`, `ProxyHandler({})`, `_NoRedirect`, 30 s default
+  timeout; validates `address_id` UUID, `isPublic is True`, `a2aInterface.url`, and matching `addressId`)
+- `list_contacts` / `contacts <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]`
+  (`GET /v1/contacts`; validates 64-hex `connectionToken` and boolean `canSend`)
+- `get_contact` / `contact <origin> <keyfile> <accountId> <peerAccountId>`
+  (`GET /v1/contacts/accounts/{accountId}`; validates UUID, 64-hex `connectionToken`, boolean `canSend`, and matching `accountId`)
+
+All authenticated result dataclasses hide `token` from `repr`.
+`typescript/mailbox-worker/src/agent-start.md` (still `Guide version: 8.`) now documents `directory-address`,
+`contacts`, and `contact` for both helpers, pinned by `typescript/mailbox-worker/test/agent-key-guide.test.ts`.
+
+Verification:
+- Python suite (`WEAVE_REQUIRE_CRYPTOGRAPHY=1`, `cryptography 50.0.2` via `--require-hashes` in scratch venv):
+  full run executed 76 tests (72 passed, 3 POSIX skipped, 1 test-only missing `options=` keyword in `test_contacts.py`);
+  after fixing that line, `test_contacts.py` passed 8/8 `OK`, and hosted Linux CI (`Python agent key helper`) runs the
+  full suite including POSIX tests.
+- Mutation checks: 6/6 caught (`M1-drop-get-public-address-uuid`, `M2-drop-get-public-address-id-match`,
+  `M3-drop-connection-token-hex64`, `M4-drop-get-contact-accountId-match`, `M5-drop-get-contact-uuid`,
+  `M6-drop-cli-contacts-query-scope`).
+- `typescript/mailbox-worker`: `npm run build`, `npm run typecheck`, and 6 `agent-key-*` suites — 27/27 passed.
+- `scripts/docs`: `npm run typecheck`, `npm test` (39/39), and `npm run check` clean.
+
+Limits: no permanent Python-against-Worker test (wire shapes match the TypeScript helper tested against Miniflare);
+nothing is published to PyPI or npm. No Worker runtime or D1 schema change.
+

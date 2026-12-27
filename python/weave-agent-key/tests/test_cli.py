@@ -170,6 +170,14 @@ class Relay(BaseHTTPRequestHandler):
                                                'label': query.get('q', [None])[0], 'isPublic': True,
                                                'a2aInterface': {'url': f'http://127.0.0.1/a2a/{ADDRESS_ID}'}}],
                                     'nextCursor': query.get('afterCursor', [None])[0]})
+        if parts.path == '/v1/directory/address':
+            if 'Authorization' in self.headers or 'DPoP' in self.headers:
+                return self.reply(400, {'status': 400, 'code': 'unexpected-auth'})
+            addr_id = query.get('addressId', [''])[0]
+            if addr_id == REVOKED_ADDRESS_ID:
+                return self.reply(404, {'status': 404, 'code': 'unavailable', 'detail': 'xyzSECRETbodytext'})
+            return self.reply(200, {'addressId': addr_id, 'accountId': CONTACT_PEER_ID, 'label': 'Exact', 'isPublic': True,
+                                    'a2aInterface': {'url': f'http://127.0.0.1/a2a/{addr_id}'}})
         if parts.path == f'/v1/directory/address/{ADDRESS_ID}/agent-card.json':
             if 'Authorization' in self.headers or 'DPoP' in self.headers:
                 return self.reply(400, {'status': 400, 'code': 'unexpected-auth'})
@@ -197,6 +205,13 @@ class Relay(BaseHTTPRequestHandler):
                 return self.reply(200, {'items': [{'messageId': MESSAGE_ID, 'senderAccountId': ACCOUNT_ID, 'recipientAccountId': PEER_ID,
                                                    'state': 'acknowledged', 'terminalAt': '2026-11-01T00:05:00Z'}],
                                         'nextCursor': query.get('afterCursor', [None])[0]})
+            if parts.path == '/v1/contacts':
+                return self.reply(200, {'items': [{'accountId': CONTACT_PEER_ID, 'connectionToken': 'a' * 64, 'canSend': True}],
+                                        'nextCursor': query.get('afterCursor', [None])[0]})
+            if parts.path == f'/v1/contacts/accounts/{CONTACT_PEER_ID}':
+                return self.reply(200, {'accountId': CONTACT_PEER_ID, 'connectionToken': 'a' * 64, 'canSend': True})
+            if parts.path == f'/v1/contacts/accounts/{REVOKED_ADDRESS_ID}':
+                return self.reply(404, {'status': 404, 'code': 'unavailable', 'detail': 'xyzSECRETbodytext'})
             if parts.path == '/v1/contacts/channel':
                 return self.reply(200, {'accountId': ACCOUNT_ID, 'peerAccountId': query.get('peerAccountId', [''])[0],
                                         'generation': 3, 'isBlockedByAccount': False, 'isBlockedByPeer': False, 'currentRequest': None})
@@ -731,6 +746,52 @@ class CliTests(unittest.TestCase):
                 bad_results.append((code, stdout, stderr))
 
         for _, stdout, stderr in (binding, cancelled, missing_binding, addr, addrs, req, outbox, *bad_results):
+            combined = stdout + stderr
+            self.assertNotIn(d, combined)
+            self.assertNotIn(ISSUED_TOKEN, combined)
+            self.assertNotIn('xyz', combined)
+
+    def test_cli_directory_address_and_owned_contacts_commands_round_trip_option_scoping_and_no_secret_leak(self):
+        self.assertEqual(run('init', self.keyfile)[0], 0)
+        d = json.loads(Path(self.keyfile).read_text('utf-8'))['d']
+
+        exact = run('directory-address', self.origin, ADDRESS_ID)
+        self.assertEqual(exact[0], 0, exact[2])
+        self.assertEqual(json.loads(exact[1])['address']['label'], 'Exact')
+
+        missing_exact = run('directory-address', self.origin, REVOKED_ADDRESS_ID)
+        self.assertEqual((missing_exact[0], missing_exact[1]), (1, ''))
+        self.assertEqual(missing_exact[2], 'weave-agent-key: Public address answered HTTP 404 unavailable\n')
+
+        contacts = run('contacts', self.origin, self.keyfile, ACCOUNT_ID, '--limit', '3', '--cursor', 'ct-1')
+        self.assertEqual(contacts[0], 0, contacts[2])
+        self.assertEqual((json.loads(contacts[1])['items'][0]['accountId'], json.loads(contacts[1])['nextCursor']), (CONTACT_PEER_ID, 'ct-1'))
+
+        contact = run('contact', self.origin, self.keyfile, ACCOUNT_ID, CONTACT_PEER_ID)
+        self.assertEqual(contact[0], 0, contact[2])
+        self.assertTrue(json.loads(contact[1])['contact']['canSend'])
+
+        missing_contact = run('contact', self.origin, self.keyfile, ACCOUNT_ID, REVOKED_ADDRESS_ID)
+        self.assertEqual((missing_contact[0], missing_contact[1]), (1, ''))
+        self.assertEqual(missing_contact[2], 'weave-agent-key: Contact answered HTTP 404 unavailable\n')
+
+        bad_calls = [
+            ('directory-address', 'https://relay.invalid', ADDRESS_ID.upper()),
+            ('directory-address', 'https://relay.invalid', ADDRESS_ID, '--query', 'x'),
+            ('contacts', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, '--query', 'x'),
+            ('contacts', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, '--limit', '11'),
+            ('contact', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, CONTACT_PEER_ID.upper()),
+            ('contact', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, CONTACT_PEER_ID, '--limit', '1'),
+        ]
+        bad_results = []
+        for args in bad_calls:
+            with self.subTest(args):
+                code, stdout, stderr = run(*args)
+                self.assertEqual((code, stdout), (2, ''), stderr)
+                self.assertIn('Usage:', stderr)
+                bad_results.append((code, stdout, stderr))
+
+        for _, stdout, stderr in (exact, missing_exact, contacts, contact, missing_contact, *bad_results):
             combined = stdout + stderr
             self.assertNotIn(d, combined)
             self.assertNotIn(ISSUED_TOKEN, combined)
