@@ -9,8 +9,9 @@ import unittest
 from pathlib import Path
 
 import support
-from weave_agent_key import (AccessToken, HelperOptions, HttpResponse, WeaveHttpError, create_key, get_channel, list_directory,
-                             load_key, remove_contact, revoke_address, set_contact_block)
+from weave_agent_key import (AccessToken, HelperOptions, HttpResponse, WeaveHttpError, create_key, get_channel, get_contact,
+                             get_public_address, list_contacts, list_directory, load_key, remove_contact, revoke_address,
+                             set_contact_block)
 
 ORIGIN = 'https://relay.example'
 ACCOUNT_ID = '0f8fad5b-d9cb-469f-a165-70867728950e'
@@ -34,6 +35,13 @@ def directory_entry(**overrides):
 def channel_view(**overrides):
     return {'accountId': ACCOUNT_ID, 'peerAccountId': PEER_ID, 'generation': 3,
             'isBlockedByAccount': False, 'isBlockedByPeer': False, 'currentRequest': None, **overrides}
+
+
+CONNECTION_TOKEN = 'a' * 64
+
+
+def contact_view(**overrides):
+    return {'accountId': PEER_ID, 'connectionToken': CONNECTION_TOKEN, 'canSend': True, **overrides}
 
 
 class ContactsTests(unittest.TestCase):
@@ -237,6 +245,120 @@ except WeaveHttpError as error:
         self.seen.clear()
         revoked = revoke_address(ORIGIN, self.key, TOKEN, ADDRESS_ID, self.relay(make_responder({})))
         self.assertEqual((revoked.token.token, revoked.revoked), (RENEWED_TOKEN, True))
+
+    def test_get_public_address_default_transport_refuses_redirects_and_ignores_proxy(self):
+        hits = {'redirect': 0, 'target': 0, 'proxy': 0}
+
+        def start_server(name):
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    if self.path == '/target':
+                        hits['target'] += 1
+                        body = json.dumps(directory_entry()).encode()
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/json')
+                        self.send_header('Content-Length', str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
+                    hits[name] += 1
+                    self.send_response(302)
+                    self.send_header('Location', '/target')
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+
+                def log_message(self, *args):
+                    pass
+
+            instance = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+            threading.Thread(target=instance.serve_forever, daemon=True).start()
+            self.addCleanup(instance.server_close)
+            self.addCleanup(instance.shutdown)
+            return instance.server_address[1]
+
+        relay_port, proxy_port = start_server('redirect'), start_server('proxy')
+        proxy = f'http://127.0.0.1:{proxy_port}'
+        env = {k: v for k, v in os.environ.items() if k.lower() not in ('no_proxy', 'http_proxy', 'https_proxy', 'all_proxy')}
+        env.update({'http_proxy': proxy, 'HTTP_PROXY': proxy, 'PYTHONPATH': str(support.PACKAGE_ROOT)})
+        script = f"""
+from weave_agent_key import WeaveHttpError, get_public_address
+try:
+    get_public_address('http://127.0.0.1:{relay_port}', '{ADDRESS_ID}')
+except WeaveHttpError as error:
+    print(f'{{error.status}}:{{error.code}}')
+"""
+        done = subprocess.run([sys.executable, '-c', script], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.stdout.strip(), '302:None', done.stderr)
+        self.assertEqual(hits, {'redirect': 1, 'target': 0, 'proxy': 0})
+
+    def test_get_public_address_list_contacts_and_get_contact_send_exact_requests_and_reject_drift(self):
+        found = get_public_address(ORIGIN, ADDRESS_ID, options=self.relay(answer(directory_entry())))
+        self.assertEqual(found.address['addressId'], ADDRESS_ID)
+        self.assertEqual((self.seen[0].method, self.seen[0].url), ('GET', f'{ORIGIN}/v1/directory/address?addressId={ADDRESS_ID}'))
+        self.assertEqual(self.seen[0].headers, {})
+        self.assertIsNone(self.seen[0].body)
+
+        listed = list_contacts(ORIGIN, self.key, TOKEN, limit=5, after_cursor='cur-1',
+                               options=self.relay(answer({'items': [contact_view()], 'nextCursor': 'cur-2'})))
+        self.assertEqual((listed.items, listed.next_cursor), ([contact_view()], 'cur-2'))
+        self.assertNotIn(TOKEN.token, repr(listed))
+        self.assertEqual((self.seen[1].method, self.seen[1].url), ('GET', f'{ORIGIN}/v1/contacts?limit=5&afterCursor=cur-1'))
+
+        single = get_contact(ORIGIN, self.key, TOKEN, PEER_ID, options=self.relay(answer(contact_view(canSend=False))))
+        self.assertEqual(single.contact, contact_view(canSend=False))
+        self.assertNotIn(TOKEN.token, repr(single))
+        self.assertEqual((self.seen[2].method, self.seen[2].url), ('GET', f'{ORIGIN}/v1/contacts/accounts/{PEER_ID}'))
+
+        self.seen.clear()
+        options = self.relay(answer({}))
+        self.assertRaises(ValueError, get_public_address, 'http://example.test', ADDRESS_ID, options)
+        for bad_uuid in ('../keys', ADDRESS_ID.upper(), 'not-a-uuid', ''):
+            self.assertRaises(ValueError, get_public_address, ORIGIN, bad_uuid, options)
+            self.assertRaises(ValueError, get_contact, ORIGIN, self.key, TOKEN, bad_uuid, options)
+        for bad_limit in (0, 11, True, 1.5):
+            self.assertRaises(ValueError, list_contacts, ORIGIN, self.key, TOKEN, limit=bad_limit, options=options)
+        self.assertRaises(ValueError, list_contacts, ORIGIN, self.key, TOKEN, after_cursor='', options=options)
+        self.assertEqual(self.seen, [])
+
+        with self.assertRaises(WeaveHttpError) as caught:
+            get_public_address(ORIGIN, ADDRESS_ID, options=self.relay(answer({'code': '<b>' + SECRET}, 404)))
+        self.assertEqual((caught.exception.status, caught.exception.code), (404, 'unexpected-error-code'))
+        self.assertNotIn('xyz', str(caught.exception))
+
+        deep = b'[' * 100000 + b']' * 100000
+        for call in (
+            lambda: get_public_address(ORIGIN, ADDRESS_ID, options=self.relay(HttpResponse(200, {'Content-Type': 'text/html'}, SECRET.encode()))),
+            lambda: get_public_address(ORIGIN, ADDRESS_ID, options=self.relay(HttpResponse(200, {'Content-Type': 'application/json'}, deep))),
+            lambda: get_public_address(ORIGIN, ADDRESS_ID, options=self.relay(answer(directory_entry(addressId=PEER_ID)))),
+            lambda: get_public_address(ORIGIN, ADDRESS_ID, options=self.relay(answer(directory_entry(isPublic=False)))),
+            lambda: list_contacts(ORIGIN, self.key, TOKEN, options=self.relay(answer({'items': [contact_view(connectionToken='short')], 'nextCursor': None}))),
+            lambda: list_contacts(ORIGIN, self.key, TOKEN, options=self.relay(answer({'items': [contact_view(connectionToken='Z' * 64)], 'nextCursor': None}))),
+            lambda: list_contacts(ORIGIN, self.key, TOKEN, options=self.relay(answer({'items': [contact_view(canSend='yes')], 'nextCursor': None}))),
+            lambda: get_contact(ORIGIN, self.key, TOKEN, PEER_ID, options=self.relay(answer(contact_view(accountId=ACCOUNT_ID)))),
+            lambda: get_contact(ORIGIN, self.key, TOKEN, PEER_ID, options=self.relay(answer(contact_view(connectionToken='bad')))),
+            lambda: get_contact(ORIGIN, self.key, TOKEN, PEER_ID, options=self.relay(answer(contact_view(canSend=1)))),
+        ):
+            with self.assertRaises(WeaveHttpError) as caught:
+                call()
+            self.assertEqual(caught.exception.code, 'unexpected-response')
+            self.assertNotIn('xyz', str(caught.exception))
+
+        def make_renewer(final_body):
+            calls = 0
+
+            def respond(request):
+                nonlocal calls
+                if request.url == f'{ORIGIN}/v1/token':
+                    return answer({'access_token': RENEWED_TOKEN, 'token_type': 'DPoP', 'expires_in': 900})
+                calls += 1
+                return answer({'code': 'unauthenticated'}, 401) if calls == 1 else answer(final_body)
+
+            return respond
+
+        renewed = get_contact(ORIGIN, self.key, TOKEN, PEER_ID, self.relay(make_renewer(contact_view())))
+        self.assertEqual((renewed.token.token, renewed.contact['accountId']), (RENEWED_TOKEN, PEER_ID))
+        renewed_list = list_contacts(ORIGIN, self.key, TOKEN, options=self.relay(make_renewer({'items': [contact_view()], 'nextCursor': None})))
+        self.assertEqual((renewed_list.token.token, len(renewed_list.items)), (RENEWED_TOKEN, 1))
 
 
 if __name__ == '__main__':

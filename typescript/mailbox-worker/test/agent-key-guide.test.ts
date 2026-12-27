@@ -41,10 +41,10 @@ test('guide helper sentence is usable without a checkout', () => {
     for (const term of ['https://github.com/KoalaFacts/Weave', 'typescript/agent-key', 'python/weave-agent-key', 'pip install --require-hashes -r python/weave-agent-key/requirements.txt',
         'PYTHONPATH=python/weave-agent-key', 'On Windows', 'connect <origin> <keyfile>', '--owner github:', 'never the token', 'never binds', 'compare the printed `accountId`', 'three results below', 'Both helpers also have `a2a-send',
         'add-key', 'revoke-key', 'recover-key', 'WEAVE_RECOVERY_CODE', '--code-stdin',
-        'directory', 'without a key or token', 'binding', 'cancel-binding', 'create-address', 'update-address',
+        'directory', 'directory-address', 'without a key or token', 'binding', 'cancel-binding', 'create-address', 'update-address',
         'address <origin>', 'addresses', '--include-revoked', 'revoke-address', 'publish-card', 'remove-card', 'agent-card',
-        'request <origin>', 'requests', 'decide', 'channel', 'block', 'unblock', 'remove-contact', 'inbox',
-        'reading never ACKs', 'ack', 'outbox', 'receipt'])
+        'request <origin>', 'requests', 'decide', 'channel', 'block', 'unblock', 'contacts', 'contact <origin>',
+        'remove-contact', 'inbox', 'reading never ACKs', 'ack', 'outbox', 'receipt'])
         assert.ok(helpers.includes(term), term);
     assert.ok(!helpers.includes('the TypeScript helper also has'), 'both helpers have the A2A commands since R7-4');
 });

@@ -7,8 +7,9 @@ from .cards import (AddressAgentCardResult, PublicAgentCardResult, RemovedAgentC
                     publish_agent_card, remove_agent_card)
 from .client import (AccessToken, HelperOptions, HttpRequest, HttpResponse, KeyedResponse, RateLimitedError, Registration, WeaveHttpError,
                      access_token, dpop_proof, fetch_with_key, register, service_origin)
-from .contacts import (ContactChannelResult, DirectoryPageResult, RemoveContactResult, get_channel, list_directory,
-                       remove_contact, set_contact_block)
+from .contacts import (ContactChannelResult, DirectoryPageResult, OwnedContactPageResult, OwnedContactResult,
+                       PublicAddressResult, RemoveContactResult, get_channel, get_contact, get_public_address, list_contacts,
+                       list_directory, remove_contact, set_contact_block)
 from .key import AgentKey, CreatedKey, KeyFileError, create_key, load_key
 from .keys import (AddKeyResult, KeyListResult, RecoverKeyResult, RevokeKeyResult, add_key, list_keys,
                    redeem_recovery_code, revoke_key)
@@ -24,8 +25,9 @@ __all__ = ['A2aActionResult', 'A2aRpcError', 'A2aSendResult', 'GOVERNED_ACTIONS_
            'publish_agent_card', 'remove_agent_card',
            'AccessToken', 'AgentKey', 'CreatedKey', 'HelperOptions', 'HttpRequest', 'HttpResponse', 'KeyFileError', 'KeyedResponse',
            'RateLimitedError', 'Registration', 'WeaveHttpError', 'access_token', 'create_key', 'dpop_proof', 'fetch_with_key', 'load_key',
-           'register', 'service_origin', 'ContactChannelResult', 'DirectoryPageResult', 'RemoveContactResult', 'get_channel',
-           'list_directory', 'remove_contact', 'set_contact_block', 'AddKeyResult', 'KeyListResult', 'RecoverKeyResult',
+           'register', 'service_origin', 'ContactChannelResult', 'DirectoryPageResult', 'OwnedContactPageResult',
+           'OwnedContactResult', 'PublicAddressResult', 'RemoveContactResult', 'get_channel', 'get_contact',
+           'get_public_address', 'list_contacts', 'list_directory', 'remove_contact', 'set_contact_block', 'AddKeyResult', 'KeyListResult', 'RecoverKeyResult',
            'RevokeKeyResult', 'add_key', 'list_keys', 'redeem_recovery_code', 'revoke_key', 'AddressPageResult', 'AddressResult',
            'ContactDecisionResult', 'ContactRequestPageResult', 'ContactRequestResult', 'InboxPageResult', 'OutboxPageResult',
            'ReceiptResult', 'RevokeAddressResult', 'ack_message', 'create_address', 'decide_contact_request', 'get_address',
