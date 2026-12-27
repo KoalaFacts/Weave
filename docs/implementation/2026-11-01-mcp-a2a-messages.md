@@ -609,3 +609,36 @@ Verification:
 Limits: Python parity (`python/weave-agent-key`) and the matching `agent-start.md` guide update are the next slice;
 nothing is published to npm. No Worker runtime or D1 schema change.
 
+## Python parity for binding status/cancel, single-item/outbox reads and `agent-start.md` guide update (2026-12-28)
+
+`python/weave-agent-key` adds full parity for PR `#659` with no new dependencies (`binding.py`, `mailbox.py`,
+`__init__.py`, and five CLI commands in `cli.py`):
+
+- `get_binding_request` / `binding <origin> <keyfile> <accountId> <requestId>` (`GET /v1/binding-requests/{requestId}`)
+- `cancel_binding_request` / `cancel-binding <origin> <keyfile> <accountId> <requestId>` (`DELETE /v1/binding-requests/{requestId}`)
+  — both validate `requestId`, `agentId`, `human`, 43-character `kid`, status enum (`BINDING_STATUSES`), and `decidedAt`
+  (`str | None`) while leaving `request_binding` unchanged.
+- `get_address` / `address <origin> <keyfile> <accountId> <addressId> [--include-revoked]`
+  (`GET /v1/addresses/{addressId}`; validates `address_id` UUID, `include_revoked` bool, and matching `addressId`/`accountId`)
+- `get_contact_request` / `request <origin> <keyfile> <accountId> <requestId> <requesterAccountId>`
+  (`GET /v1/contacts/requests/{requestId}?requesterAccountId=...`; validates participant membership and matching IDs)
+- `list_outbox` / `outbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]`
+  (`GET /v1/outbox`; validates every item is a receipt with UUID `messageId` and `senderAccountId == current.account_id`)
+
+`--include-revoked` is scoped strictly to `address` and `addresses`; all result dataclasses hide `token` from `repr`.
+`typescript/mailbox-worker/src/agent-start.md` (still `Guide version: 8.`) now documents `binding`, `cancel-binding`,
+`address`, `request`, `outbox`, and `--include-revoked` for both helpers, pinned by
+`typescript/mailbox-worker/test/agent-key-guide.test.ts`.
+
+Verification:
+- Python suite (`WEAVE_REQUIRE_CRYPTOGRAPHY=1`, `cryptography 50.0.2` via `--require-hashes` in scratch venv):
+  73 tests, `OK (skipped=3)` (POSIX file-mode tests skipped on Windows, verified on Linux CI).
+- Mutation checks: 6/6 caught (`M1-drop-get-binding-agentId-check`, `M2-drop-binding-status-enum-check`,
+  `M3-drop-get-address-id-match`, `M4-drop-get-contact-request-participant-check`,
+  `M5-drop-list-outbox-sender-check`, `M6-drop-cli-include-revoked-scope`).
+- `typescript/mailbox-worker`: `npm run build`, `npm run typecheck`, and 6 `agent-key-*` suites — 26/26 passed.
+- `scripts/docs`: `npm run typecheck`, `npm test` (39/39), and `npm run check` clean.
+
+Limits: no permanent Python-against-Worker test (wire shapes match the TypeScript helper tested against Miniflare);
+nothing is published to PyPI or npm. No Worker runtime or D1 schema change.
+

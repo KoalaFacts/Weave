@@ -10,15 +10,15 @@ import sys
 from typing import Any, Callable, Sequence, TypeVar
 
 from .a2a import A2aRpcError, execute_a2a_action, get_a2a_action, propose_a2a_action, send_a2a_message
-from .binding import GITHUB_HUMAN, request_binding
+from .binding import GITHUB_HUMAN, cancel_binding_request, get_binding_request, request_binding
 from .cards import MAX_AGENT_CARD_BYTES, get_agent_card, publish_agent_card, remove_agent_card, validate_agent_card
 from .client import WeaveHttpError, _refuse_constant, access_token, fetch_with_key, register
 from .contacts import get_channel, list_directory, remove_contact, set_contact_block
 from .key import KeyFileError, create_key, load_key
 from .keys import add_key, list_keys, redeem_recovery_code, revoke_key, validate_key_label, validate_kid, validate_recovery_code
-from .mailbox import (DECISION_STATUSES, ack_message, create_address, decide_contact_request, get_receipt, list_addresses,
-                      list_contact_requests, list_inbox, parse_generation, revoke_address, update_address, validate_account_id,
-                      validate_uuid)
+from .mailbox import (DECISION_STATUSES, ack_message, create_address, decide_contact_request, get_address, get_contact_request,
+                      get_receipt, list_addresses, list_contact_requests, list_inbox, list_outbox, parse_generation,
+                      revoke_address, update_address, validate_account_id, validate_uuid)
 
 USAGE = '''Usage:
   python -m weave_agent_key init <keyfile>
@@ -30,14 +30,18 @@ USAGE = '''Usage:
   python -m weave_agent_key revoke-key <origin> <keyfile> <accountId> <kid>
   python -m weave_agent_key recover-key <origin> <newKeyfile> <accountId> [--code-stdin] [--label <label>]
   python -m weave_agent_key connect <origin> <keyfile> [--name <displayName>] [--owner github:<id>]
+  python -m weave_agent_key binding <origin> <keyfile> <accountId> <requestId>
+  python -m weave_agent_key cancel-binding <origin> <keyfile> <accountId> <requestId>
   python -m weave_agent_key directory <origin> [--limit <1-10>] [--cursor <cursor>] [--query <text>]
   python -m weave_agent_key create-address <origin> <keyfile> <accountId> [--public] [--label <label>]
   python -m weave_agent_key update-address <origin> <keyfile> <accountId> <addressId> [--public] [--label <label>]
-  python -m weave_agent_key addresses <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
+  python -m weave_agent_key address <origin> <keyfile> <accountId> <addressId> [--include-revoked]
+  python -m weave_agent_key addresses <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>] [--include-revoked]
   python -m weave_agent_key revoke-address <origin> <keyfile> <accountId> <addressId>
   python -m weave_agent_key publish-card <origin> <keyfile> <accountId> <addressId> <cardFile>
   python -m weave_agent_key remove-card <origin> <keyfile> <accountId> <addressId>
   python -m weave_agent_key agent-card <origin> <addressId>
+  python -m weave_agent_key request <origin> <keyfile> <accountId> <requestId> <requesterAccountId>
   python -m weave_agent_key requests <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   python -m weave_agent_key decide <origin> <keyfile> <accountId> <requestId> <requesterAccountId> <generation> <accepted|rejected|needsAction|pending>
   python -m weave_agent_key channel <origin> <keyfile> <accountId> <peerAccountId>
@@ -46,6 +50,7 @@ USAGE = '''Usage:
   python -m weave_agent_key remove-contact <origin> <keyfile> <accountId> <peerAccountId>
   python -m weave_agent_key inbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   python -m weave_agent_key ack <origin> <keyfile> <accountId> <messageId> <senderAccountId>
+  python -m weave_agent_key outbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   python -m weave_agent_key receipt <origin> <keyfile> <accountId> <messageId>
   python -m weave_agent_key a2a-send <origin> <keyfile> <accountId> <addressId> <text> [--message-id <id>]
   python -m weave_agent_key a2a-propose <origin> <keyfile> <accountId> <credentialRef> <operation> <content> [--message-id <id>]
@@ -64,12 +69,12 @@ confirms only on Weave's account page after comparing the printed kid.
 "a2a-propose" prints the pending plan and its approvalUrl: only the owner approves there, and nothing is sent until
 "a2a-execute" runs on an approved plan. Repeating "a2a-execute" is safe: it returns the recorded outcome.'''
 
-_PAGE_COMMANDS = frozenset({'directory', 'addresses', 'requests', 'inbox'})
+_PAGE_COMMANDS = frozenset({'directory', 'addresses', 'requests', 'inbox', 'outbox'})
 _ARITY = {'init': 1, 'directory': 1, 'agent-card': 2, 'register': 2, 'connect': 2, 'token': 3, 'whoami': 3, 'keys': 3,
-          'add-key': 4, 'revoke-key': 4, 'recover-key': 3, 'create-address': 3, 'update-address': 4, 'addresses': 3,
-          'revoke-address': 4, 'publish-card': 5, 'remove-card': 4, 'requests': 3, 'decide': 7, 'channel': 4, 'block': 5,
-          'unblock': 5, 'remove-contact': 4, 'inbox': 3, 'ack': 5, 'receipt': 4, 'a2a-send': 5, 'a2a-propose': 6,
-          'a2a-action': 4, 'a2a-execute': 4}
+          'add-key': 4, 'revoke-key': 4, 'recover-key': 3, 'binding': 4, 'cancel-binding': 4, 'create-address': 3,
+          'update-address': 4, 'address': 4, 'addresses': 3, 'revoke-address': 4, 'publish-card': 5, 'remove-card': 4,
+          'request': 5, 'requests': 3, 'decide': 7, 'channel': 4, 'block': 5, 'unblock': 5, 'remove-contact': 4,
+          'inbox': 3, 'ack': 5, 'outbox': 3, 'receipt': 4, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4}
 _MAX_RECOVERY_STDIN_BYTES = 256
 _VALUE_OPTIONS = ('--name', '--message-id', '--owner', '--label', '--limit', '--cursor', '--query')
 _LIMIT_PATTERN = re.compile(r'[1-9]|10')
@@ -92,7 +97,7 @@ def _parse(argv: Sequence[str]) -> tuple[list[str], dict[str, str], set[str]]:
     while index < len(argv):
         arg = argv[index]
         option = next((name for name in _VALUE_OPTIONS if arg == name or arg.startswith(name + '=')), None)
-        if arg in ('--print-token', '--public', '--code-stdin'):
+        if arg in ('--print-token', '--public', '--code-stdin', '--include-revoked'):
             flags.add(arg)
         elif option is not None:
             if arg == option:
@@ -193,6 +198,7 @@ def _run(argv: Sequence[str]) -> None:
     name, message_id, owner = values.get('--name'), values.get('--message-id'), values.get('--owner')
     label, limit, cursor, query = values.get('--label'), values.get('--limit'), values.get('--cursor'), values.get('--query')
     print_token, is_public, code_stdin = '--print-token' in flags, '--public' in flags, '--code-stdin' in flags
+    include_revoked = '--include-revoked' in flags
     if not positionals or _ARITY.get(positionals[0]) != len(positionals) - 1:
         raise UsageError('Unknown command or wrong number of arguments.')
     command, args = positionals[0], positionals[1:]
@@ -201,6 +207,7 @@ def _run(argv: Sequence[str]) -> None:
             or print_token and command != 'token'
             or message_id is not None and command not in ('a2a-send', 'a2a-propose')
             or is_public and command not in ('create-address', 'update-address')
+            or include_revoked and command not in ('address', 'addresses')
             or label is not None and command not in ('create-address', 'update-address', 'add-key', 'recover-key')
             or code_stdin and command != 'recover-key'
             or query is not None and command != 'directory'
@@ -235,10 +242,15 @@ def _run(argv: Sequence[str]) -> None:
     if command == 'add-key' and label is not None:
         _usage_check(lambda: validate_key_label(label))
     revoke_kid = _usage_check(lambda: validate_kid(args[3], 'key ID')) if command == 'revoke-key' else None
-    update_address_id = _usage_check(lambda: validate_uuid(args[3], 'address ID')) if command == 'update-address' else None
+    binding_request_id = _usage_check(lambda: validate_uuid(args[3], 'request ID')) if command in ('binding', 'cancel-binding') else None
+    update_address_id = _usage_check(lambda: validate_uuid(args[3], 'address ID')) if command in ('update-address', 'address') else None
     card_address_id = _usage_check(lambda: validate_uuid(args[3], 'address ID')) if command in ('publish-card', 'remove-card') else None
     card_data = _read_card_file(args[4]) if command == 'publish-card' else None
     revoke_id = _usage_check(lambda: validate_uuid(args[3], 'address ID')) if command == 'revoke-address' else None
+    single_request = _usage_check(lambda: (
+        validate_uuid(args[3], 'request ID'),
+        validate_account_id(args[4], 'requesterAccountId'),
+    )) if command == 'request' else None
     channel_peer = _usage_check(lambda: validate_account_id(args[3], 'peerAccountId')) if command == 'channel' else None
     block_input = _usage_check(lambda: (
         validate_account_id(args[3], 'peerAccountId'),
@@ -279,6 +291,10 @@ def _run(argv: Sequence[str]) -> None:
         assert revoke_kid is not None
         revoked = revoke_key(origin, key, token, revoke_kid)
         return _print({'kid': revoked.kid, 'revokedAt': revoked.revoked_at})
+    if command in ('binding', 'cancel-binding'):
+        assert binding_request_id is not None
+        result = (get_binding_request if command == 'binding' else cancel_binding_request)(origin, key, token, binding_request_id)
+        return _print({'request': result.request.view()})
     if command == 'create-address':
         kwargs: dict[str, Any] = {}
         if is_public:
@@ -292,6 +308,10 @@ def _run(argv: Sequence[str]) -> None:
             update_kwargs['label'] = label
         assert update_address_id is not None
         return _print({'address': update_address(origin, key, token, update_address_id, **update_kwargs).address})
+    if command == 'address':
+        assert update_address_id is not None
+        return _print({'address': get_address(origin, key, token, update_address_id,
+                                              include_revoked=True if include_revoked else None).address})
     if command == 'publish-card':
         assert card_address_id is not None and card_data is not None
         published = publish_agent_card(origin, key, token, card_address_id, card_data)
@@ -301,12 +321,16 @@ def _run(argv: Sequence[str]) -> None:
         removed_card = remove_agent_card(origin, key, token, card_address_id)
         return _print({'addressId': removed_card.address_id, 'agentCard': removed_card.agent_card})
     if command == 'addresses':
-        page = list_addresses(origin, key, token, limit=page_limit, after_cursor=page_cursor)
+        page = list_addresses(origin, key, token, limit=page_limit, after_cursor=page_cursor,
+                              include_revoked=True if include_revoked else None)
         return _print({'items': page.items, 'nextCursor': page.next_cursor})
     if command == 'revoke-address':
         assert revoke_id is not None
         revoked = revoke_address(origin, key, token, revoke_id)
         return _print({'addressId': revoked.address_id, 'revoked': revoked.revoked})
+    if command == 'request':
+        assert single_request is not None
+        return _print({'request': get_contact_request(origin, key, token, *single_request).request})
     if command == 'requests':
         requests_page = list_contact_requests(origin, key, token, limit=page_limit, after_cursor=page_cursor)
         return _print({'items': requests_page.items, 'nextCursor': requests_page.next_cursor})
@@ -329,6 +353,9 @@ def _run(argv: Sequence[str]) -> None:
     if command == 'ack':
         assert ack_input is not None
         return _print({'receipt': ack_message(origin, key, token, *ack_input).receipt})
+    if command == 'outbox':
+        outbox_page = list_outbox(origin, key, token, limit=page_limit, after_cursor=page_cursor)
+        return _print({'items': outbox_page.items, 'nextCursor': outbox_page.next_cursor})
     if command == 'receipt':
         assert receipt_id is not None
         return _print({'receipt': get_receipt(origin, key, token, receipt_id).receipt})
