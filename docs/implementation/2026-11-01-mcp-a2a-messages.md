@@ -642,3 +642,30 @@ Verification:
 Limits: no permanent Python-against-Worker test (wire shapes match the TypeScript helper tested against Miniflare);
 nothing is published to PyPI or npm. No Worker runtime or D1 schema change.
 
+## Exact public-address lookup and owned contacts in the TypeScript agent key helper (2026-12-28)
+
+`typescript/agent-key` adds anonymous exact public-address lookup and owned contact reads (`src/contacts.ts`, zero
+runtime dependencies) plus three CLI commands (`src/cli.ts`):
+
+- `getPublicAddress` / `directory-address <origin> <addressId>`
+  (`GET /v1/directory/address?addressId=...`; anonymous via `send`, no key/token/headers, `redirect: 'manual'`,
+  30 s default timeout; validates `addressId` UUID, `isPublic === true`, `a2aInterface.url`, and matching `addressId`)
+- `listContacts` / `contacts <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]`
+  (`GET /v1/contacts`; validates 64-hex `connectionToken` and boolean `canSend`)
+- `getContact` / `contact <origin> <keyfile> <accountId> <peerAccountId>`
+  (`GET /v1/contacts/accounts/{accountId}`; validates UUID, 64-hex `connectionToken`, boolean `canSend`, and matching `accountId`)
+
+All inputs and option scopes are validated before reading the key file or touching the network (CLI exit 2).
+
+Verification:
+- `typescript/agent-key`: `npm run build`, `npm run typecheck`, `npm test` — 56 passed, 0 failed, 3 POSIX skipped.
+- Mutation checks: 6/6 caught (`M1-drop-getPublicAddress-uuid`, `M2-drop-getPublicAddress-id-match`,
+  `M3-drop-connectionToken-hex64-check`, `M4-drop-getContact-accountId-match`, `M5-drop-getContact-uuid`,
+  `M6-drop-cli-contacts-page-scope`).
+- `typescript/mailbox-worker`: `npm run build`, `npm run typecheck`, and 6 `agent-key-*` suites — 27/27 passed
+  (`helperDirectoryLookupAndOwnedContacts_ExactLookupListAndCanSend_EnforcedEndToEnd` against real built Worker + Miniflare + D1).
+- `scripts/docs`: `npm run typecheck`, `npm test` (39/39), and `npm run check` clean.
+
+Limits: Python parity (`python/weave-agent-key`) and the matching `agent-start.md` guide update are the next slice;
+nothing is published to npm. No Worker runtime or D1 schema change.
+

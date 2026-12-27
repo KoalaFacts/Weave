@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-    createKey, getChannel, listDirectory, loadKey, removeContact, revokeAddress, setContactBlock, WeaveHttpError,
-    type AgentKey, type HelperOptions,
+    createKey, getChannel, getContact, getPublicAddress, listContacts, listDirectory, loadKey, removeContact, revokeAddress,
+    setContactBlock, WeaveHttpError, type AgentKey, type HelperOptions,
 } from '../src/index.ts';
 
 const origin = 'https://relay.example';
@@ -39,6 +39,8 @@ const channelView = (overrides: Record<string, unknown> = {}) => ({
     accountId, peerAccountId: peerId, generation: 2,
     isBlockedByAccount: false, isBlockedByPeer: false, currentRequest: null, ...overrides,
 });
+const connectionToken = 'a'.repeat(64);
+const contactView = (overrides: Record<string, unknown> = {}) => ({accountId: peerId, connectionToken, canSend: true, ...overrides});
 
 test('contacts_ListDirectory_AnonymousGetWithQueryRedirectManualAndValidation', async () => {
     const seen: Seen[] = [];
@@ -136,4 +138,71 @@ test('contacts_GetChannelAndSetContactBlock_ExactMethodsBodiesAndValidation', as
     await assert.rejects(setContactBlock(origin, key, token, peerId, 2, true,
         relay(() => json(channelView({isBlockedByAccount: false})))),
         (error: unknown) => error instanceof WeaveHttpError && error.code === 'unexpected-response');
+}));
+
+test('contacts_GetPublicAddressListContactsAndGetContact_SendExactRequestsAndRejectDrift', async () => withKey(async key => {
+    const seen: Seen[] = [];
+    const found = await getPublicAddress(origin, addressId, relay(() => json(directoryEntry()), seen));
+    assert.equal(found.address.addressId, addressId);
+    assert.equal(seen[0]?.url, `${origin}/v1/directory/address?addressId=${addressId}`);
+    assert.equal(seen[0]?.init.method, 'GET');
+    assert.equal(seen[0]?.init.redirect, 'manual');
+    assert.ok(seen[0]?.init.signal instanceof AbortSignal);
+    assert.equal(seen[0]?.init.headers, undefined, 'getPublicAddress must be anonymous');
+
+    const listed = await listContacts(origin, key, token, {limit: 5, afterCursor: 'cur-1'},
+        relay(() => json({items: [contactView()], nextCursor: 'cur-2'}), seen));
+    assert.deepEqual(listed.items, [contactView()]);
+    assert.equal(listed.nextCursor, 'cur-2');
+    assert.equal(seen[1]?.url, `${origin}/v1/contacts?limit=5&afterCursor=cur-1`);
+
+    const single = await getContact(origin, key, token, peerId, relay(() => json(contactView({canSend: false})), seen));
+    assert.deepEqual(single.contact, contactView({canSend: false}));
+    assert.equal(seen[2]?.url, `${origin}/v1/contacts/accounts/${peerId}`);
+
+    const badSeen: Seen[] = [];
+    const badOpts = relay(() => json({}), badSeen);
+    await assert.rejects(getPublicAddress('http://example.test', addressId, badOpts), TypeError);
+    for (const badUuid of ['../keys', addressId.toUpperCase(), 'not-a-uuid', '']) {
+        await assert.rejects(getPublicAddress(origin, badUuid, badOpts), TypeError);
+        await assert.rejects(getContact(origin, key, token, badUuid, badOpts), TypeError);
+    }
+    for (const badLimit of [0, 11, 1.5])
+        await assert.rejects(listContacts(origin, key, token, {limit: badLimit}, badOpts), TypeError);
+    await assert.rejects(listContacts(origin, key, token, {afterCursor: ''}, badOpts), TypeError);
+    assert.equal(badSeen.length, 0);
+
+    await assert.rejects(getPublicAddress(origin, addressId, relay(() => json({code: '<b>' + secret}, 404))),
+        (error: unknown) => error instanceof WeaveHttpError && error.status === 404 && error.code === 'unexpected-error-code' && !error.message.includes('xyz'));
+
+    for (const badCall of [
+        () => getPublicAddress(origin, addressId, relay(() => json(directoryEntry({addressId: peerId})))),
+        () => getPublicAddress(origin, addressId, relay(() => json(directoryEntry({isPublic: false})))),
+        () => listContacts(origin, key, token, undefined, relay(() => json({items: [contactView({connectionToken: 'short'})], nextCursor: null}))),
+        () => listContacts(origin, key, token, undefined, relay(() => json({items: [contactView({connectionToken: 'Z'.repeat(64)})], nextCursor: null}))),
+        () => listContacts(origin, key, token, undefined, relay(() => json({items: [contactView({canSend: 'yes'})], nextCursor: null}))),
+        () => getContact(origin, key, token, peerId, relay(() => json(contactView({accountId})))),
+        () => getContact(origin, key, token, peerId, relay(() => json(contactView({connectionToken: 'bad'})))),
+        () => getContact(origin, key, token, peerId, relay(() => json(contactView({canSend: 1})))),
+    ]) {
+        await assert.rejects(badCall, (error: unknown) => error instanceof WeaveHttpError && error.code === 'unexpected-response');
+    }
+
+    let calls = 0;
+    const renewed = await getContact(origin, key, token, peerId, relay(url => {
+        if (url === `${origin}/v1/token`) return json({access_token: renewedToken, token_type: 'DPoP', expires_in: 900});
+        calls += 1;
+        return calls === 1 ? json({code: 'unauthenticated'}, 401) : json(contactView());
+    }));
+    assert.equal(renewed.token.token, renewedToken);
+    assert.equal(renewed.contact.accountId, peerId);
+
+    calls = 0;
+    const renewedList = await listContacts(origin, key, token, undefined, relay(url => {
+        if (url === `${origin}/v1/token`) return json({access_token: renewedToken, token_type: 'DPoP', expires_in: 900});
+        calls += 1;
+        return calls === 1 ? json({code: 'unauthenticated'}, 401) : json({items: [contactView()], nextCursor: null});
+    }));
+    assert.equal(renewedList.token.token, renewedToken);
+    assert.equal(renewedList.items.length, 1);
 }));
