@@ -5,7 +5,8 @@ from pathlib import Path
 
 import support  # noqa: F401
 from weave_agent_key import (AccessToken, HelperOptions, HttpResponse, WeaveHttpError, ack_message, create_address, create_key,
-                             decide_contact_request, get_receipt, list_addresses, list_contact_requests, list_inbox, load_key)
+                             decide_contact_request, get_address, get_contact_request, get_receipt, list_addresses,
+                             list_contact_requests, list_inbox, list_outbox, load_key)
 
 ORIGIN = 'https://relay.example'
 ACCOUNT_ID = '0f8fad5b-d9cb-469f-a165-70867728950e'
@@ -192,6 +193,69 @@ class MailboxTests(unittest.TestCase):
         self.assertEqual((result.token.token, result.receipt['messageId']), (RENEWED_TOKEN, MESSAGE_ID))
         self.assertEqual([r.url for r in self.seen],
                          [f'{ORIGIN}/v1/outbox/{MESSAGE_ID}', f'{ORIGIN}/v1/token', f'{ORIGIN}/v1/outbox/{MESSAGE_ID}'])
+
+    def test_get_address_get_contact_request_and_list_outbox_send_exact_requests_and_reject_drift(self):
+        addr = get_address(ORIGIN, self.key, TOKEN, ADDRESS_ID, options=self.relay(answer(address_view())))
+        self.assertEqual(addr.address['addressId'], ADDRESS_ID)
+        self.assertNotIn(TOKEN.token, repr(addr))
+        self.assertEqual((self.seen[0].method, self.seen[0].url), ('GET', f'{ORIGIN}/v1/addresses/{ADDRESS_ID}'))
+
+        addr_rev = get_address(ORIGIN, self.key, TOKEN, ADDRESS_ID, include_revoked=True,
+                               options=self.relay(answer(address_view(revokedAt='2026-11-01T02:00:00Z'))))
+        self.assertEqual(addr_rev.address['revokedAt'], '2026-11-01T02:00:00Z')
+        self.assertEqual(self.seen[1].url, f'{ORIGIN}/v1/addresses/{ADDRESS_ID}?includeRevoked=true')
+
+        req = get_contact_request(ORIGIN, self.key, TOKEN, REQUEST_ID, PEER_ID, options=self.relay(answer(request_summary())))
+        self.assertEqual(req.request['requestId'], REQUEST_ID)
+        self.assertNotIn(TOKEN.token, repr(req))
+        self.assertEqual(self.seen[2].url, f'{ORIGIN}/v1/contacts/requests/{REQUEST_ID}?requesterAccountId={PEER_ID}')
+
+        outbox = list_outbox(ORIGIN, self.key, TOKEN, limit=4, after_cursor='cur-2',
+                             options=self.relay(answer({'items': [receipt_view()], 'nextCursor': 'cur-3'})))
+        self.assertEqual((outbox.items[0]['messageId'], outbox.next_cursor), (MESSAGE_ID, 'cur-3'))
+        self.assertNotIn(TOKEN.token, repr(outbox))
+        self.assertEqual(self.seen[3].url, f'{ORIGIN}/v1/outbox?limit=4&afterCursor=cur-2')
+
+        self.seen.clear()
+        options = self.relay(answer({}))
+        for bad_uuid in ('../keys', ADDRESS_ID.upper(), 'not-a-uuid', ''):
+            self.assertRaises(ValueError, get_address, ORIGIN, self.key, TOKEN, bad_uuid, options=options)
+            self.assertRaises(ValueError, get_contact_request, ORIGIN, self.key, TOKEN, bad_uuid, PEER_ID, options)
+        self.assertRaises(ValueError, get_address, ORIGIN, self.key, TOKEN, ADDRESS_ID, include_revoked='true', options=options)
+        for bad_account in ('', '   ', 'bad\naccount', 'x' * 129):
+            self.assertRaises(ValueError, get_contact_request, ORIGIN, self.key, TOKEN, REQUEST_ID, bad_account, options)
+        for bad_limit in (0, 11, True, 1.5):
+            self.assertRaises(ValueError, list_outbox, ORIGIN, self.key, TOKEN, limit=bad_limit, options=options)
+        self.assertEqual(self.seen, [])
+
+        for call in (
+            lambda: get_address(ORIGIN, self.key, TOKEN, ADDRESS_ID, options=self.relay(answer(address_view(addressId=REQUEST_ID)))),
+            lambda: get_address(ORIGIN, self.key, TOKEN, ADDRESS_ID, options=self.relay(answer(address_view(accountId=PEER_ID)))),
+            lambda: get_contact_request(ORIGIN, self.key, TOKEN, REQUEST_ID, PEER_ID,
+                                        options=self.relay(answer(request_summary(requestId=ADDRESS_ID)))),
+            lambda: get_contact_request(ORIGIN, self.key, TOKEN, REQUEST_ID, PEER_ID,
+                                        options=self.relay(answer(request_summary(requesterAccountId=ADDRESS_ID)))),
+            lambda: get_contact_request(ORIGIN, self.key, TOKEN, REQUEST_ID, PEER_ID,
+                                        options=self.relay(answer(request_summary(requesterAccountId=PEER_ID, recipientAccountId=ADDRESS_ID)))),
+            lambda: list_outbox(ORIGIN, self.key, TOKEN, options=self.relay(answer({'items': [receipt_view(senderAccountId=PEER_ID)], 'nextCursor': None}))),
+            lambda: list_outbox(ORIGIN, self.key, TOKEN, options=self.relay(answer({'items': [receipt_view(messageId='NOT-UUID')], 'nextCursor': None}))),
+            lambda: list_outbox(ORIGIN, self.key, TOKEN, options=self.relay(answer({'items': [receipt_view(state='read')], 'nextCursor': None}))),
+        ):
+            with self.assertRaises(WeaveHttpError) as caught:
+                call()
+            self.assertEqual(caught.exception.code, 'unexpected-response')
+
+        calls = 0
+
+        def renew_once(request):
+            nonlocal calls
+            if request.url == f'{ORIGIN}/v1/token':
+                return answer({'access_token': RENEWED_TOKEN, 'token_type': 'DPoP', 'expires_in': 900})
+            calls += 1
+            return answer({'code': 'unauthenticated'}, 401) if calls == 1 else answer({'items': [receipt_view()], 'nextCursor': None})
+
+        renewed = list_outbox(ORIGIN, self.key, TOKEN, options=self.relay(renew_once))
+        self.assertEqual((renewed.token.token, len(renewed.items)), (RENEWED_TOKEN, 1))
 
 
 if __name__ == '__main__':

@@ -9,9 +9,10 @@ from urllib.parse import urlencode
 from .client import AccessToken, HelperOptions, WeaveHttpError, _error_code, fetch_with_key
 from .key import AgentKey
 
-__all__ = ['AddressPageResult', 'AddressResult', 'ContactDecisionResult', 'ContactRequestPageResult', 'DECISION_STATUSES',
-           'InboxPageResult', 'ReceiptResult', 'RevokeAddressResult', 'ack_message', 'create_address', 'decide_contact_request',
-           'get_receipt', 'list_addresses', 'list_contact_requests', 'list_inbox', 'revoke_address', 'update_address']
+__all__ = ['AddressPageResult', 'AddressResult', 'ContactDecisionResult', 'ContactRequestPageResult', 'ContactRequestResult',
+           'DECISION_STATUSES', 'InboxPageResult', 'OutboxPageResult', 'ReceiptResult', 'RevokeAddressResult', 'ack_message',
+           'create_address', 'decide_contact_request', 'get_address', 'get_contact_request', 'get_receipt', 'list_addresses',
+           'list_contact_requests', 'list_inbox', 'list_outbox', 'revoke_address', 'update_address']
 
 DECISION_STATUSES = frozenset({'pending', 'needsAction', 'accepted', 'rejected'})
 _RECEIPT_STATES = frozenset({'pending', 'acknowledged', 'expired', 'blocked'})
@@ -41,6 +42,21 @@ class AddressPageResult:
 @dataclass(frozen=True)
 class ContactRequestPageResult:
     """One page from `GET /v1/contacts/requests` and the access token to keep using."""
+    items: list[dict[str, Any]]
+    next_cursor: str | None
+    token: AccessToken = field(repr=False)
+
+
+@dataclass(frozen=True)
+class ContactRequestResult:
+    """One participant-owned contact request from `GET /v1/contacts/requests/{requestId}` and the access token to keep using."""
+    request: dict[str, Any]
+    token: AccessToken = field(repr=False)
+
+
+@dataclass(frozen=True)
+class OutboxPageResult:
+    """One page of sender-owned body-free receipts from `GET /v1/outbox` and the access token to keep using."""
     items: list[dict[str, Any]]
     next_cursor: str | None
     token: AccessToken = field(repr=False)
@@ -135,8 +151,16 @@ def _is_address_view(value: Any, account_id: str) -> bool:
             and value.get('accountId') == account_id and isinstance(value.get('isPublic'), bool))
 
 
-def _is_receipt_view(value: Any, message_id: str) -> bool:
-    return (isinstance(value, dict) and value.get('messageId') == message_id and value.get('state') in _RECEIPT_STATES
+def _is_contact_request_view(value: Any) -> bool:
+    return (isinstance(value, dict) and isinstance(value.get('requestId'), str)
+            and isinstance(value.get('requesterAccountId'), str) and isinstance(value.get('recipientAccountId'), str)
+            and isinstance(value.get('status'), str) and _is_safe_positive_int(value.get('generation')))
+
+
+def _is_receipt_view(value: Any, message_id: str | None = None) -> bool:
+    id_ok = (isinstance(value.get('messageId'), str) and _UUID.fullmatch(value['messageId']) is not None
+             if message_id is None else value.get('messageId') == message_id) if isinstance(value, dict) else False
+    return (isinstance(value, dict) and id_ok and value.get('state') in _RECEIPT_STATES
             and isinstance(value.get('senderAccountId'), str) and isinstance(value.get('recipientAccountId'), str)
             and 'terminalAt' in value and (value['terminalAt'] is None or isinstance(value['terminalAt'], str)))
 
@@ -189,6 +213,21 @@ def update_address(origin: str, key: AgentKey, token: AccessToken, address_id: s
     return AddressResult(data, current)
 
 
+def get_address(origin: str, key: AgentKey, token: AccessToken, address_id: str, *, include_revoked: bool | None = None,
+                options: HelperOptions | None = None) -> AddressResult:
+    """Reads one address owned by this agent (`GET /v1/addresses/{addressId}`)."""
+    validate_uuid(address_id, 'address ID')
+    path = f'/v1/addresses/{address_id}'
+    if include_revoked is not None:
+        if not isinstance(include_revoked, bool):
+            raise ValueError('include_revoked must be a bool.')
+        path = f"{path}?includeRevoked={'true' if include_revoked else 'false'}"
+    data, status, current = _call_json('Address', origin, key, token, 'GET', path, None, options)
+    if not _is_address_view(data, current.account_id) or data['addressId'] != address_id:
+        raise WeaveHttpError('Address', status, 'unexpected-response')
+    return AddressResult(data, current)
+
+
 def list_addresses(origin: str, key: AgentKey, token: AccessToken, *, limit: int | None = None,
                    after_cursor: str | None = None, include_revoked: bool | None = None,
                    options: HelperOptions | None = None) -> AddressPageResult:
@@ -201,6 +240,19 @@ def list_addresses(origin: str, key: AgentKey, token: AccessToken, *, limit: int
     return AddressPageResult(data['items'], data['nextCursor'], current)
 
 
+def get_contact_request(origin: str, key: AgentKey, token: AccessToken, request_id: str, requester_account_id: str,
+                        options: HelperOptions | None = None) -> ContactRequestResult:
+    """Reads one participant-owned contact request (`GET /v1/contacts/requests/{requestId}?requesterAccountId=...`)."""
+    validate_uuid(request_id, 'request ID')
+    requester = validate_account_id(requester_account_id, 'requesterAccountId')
+    path = f"/v1/contacts/requests/{request_id}?{urlencode([('requesterAccountId', requester)])}"
+    data, status, current = _call_json('Contact request', origin, key, token, 'GET', path, None, options)
+    if (not _is_contact_request_view(data) or data['requestId'] != request_id or data['requesterAccountId'] != requester
+            or current.account_id not in (data['requesterAccountId'], data['recipientAccountId'])):
+        raise WeaveHttpError('Contact request', status, 'unexpected-response')
+    return ContactRequestResult(data, current)
+
+
 def list_contact_requests(origin: str, key: AgentKey, token: AccessToken, *, limit: int | None = None,
                           after_cursor: str | None = None, options: HelperOptions | None = None) -> ContactRequestPageResult:
     """Lists contact requests involving this agent (`GET /v1/contacts/requests`)."""
@@ -208,9 +260,7 @@ def list_contact_requests(origin: str, key: AgentKey, token: AccessToken, *, lim
     data, status, current = _call_json('Contact requests', origin, key, token, 'GET', path, None, options)
     items = data.get('items') if isinstance(data, dict) else None
     if (not isinstance(data, dict) or not isinstance(items, list) or 'nextCursor' not in data or not _is_cursor(data['nextCursor'])
-            or not all(isinstance(item, dict) and isinstance(item.get('requestId'), str)
-                       and isinstance(item.get('requesterAccountId'), str) and isinstance(item.get('recipientAccountId'), str)
-                       and isinstance(item.get('status'), str) and _is_safe_positive_int(item.get('generation')) for item in items)):
+            or not all(_is_contact_request_view(item) for item in items)):
         raise WeaveHttpError('Contact requests', status, 'unexpected-response')
     return ContactRequestPageResult(items, data['nextCursor'], current)
 
@@ -261,6 +311,19 @@ def ack_message(origin: str, key: AgentKey, token: AccessToken, message_id: str,
             or data['senderAccountId'] != sender):
         raise WeaveHttpError('Message ACK', status, 'unexpected-response')
     return ReceiptResult(data, current)
+
+
+def list_outbox(origin: str, key: AgentKey, token: AccessToken, *, limit: int | None = None,
+                after_cursor: str | None = None, options: HelperOptions | None = None) -> OutboxPageResult:
+    """Lists sender-owned body-free delivery receipts (`GET /v1/outbox`)."""
+    path = _list_path('/v1/outbox', limit, after_cursor)
+    data, status, current = _call_json('Outbox', origin, key, token, 'GET', path, None, options)
+    items = data.get('items') if isinstance(data, dict) else None
+    if (not isinstance(data, dict) or not isinstance(items, list) or 'nextCursor' not in data
+            or not _is_cursor(data['nextCursor'])
+            or not all(_is_receipt_view(item) and item['senderAccountId'] == current.account_id for item in items)):
+        raise WeaveHttpError('Outbox', status, 'unexpected-response')
+    return OutboxPageResult(items, data['nextCursor'], current)
 
 
 def get_receipt(origin: str, key: AgentKey, token: AccessToken, message_id: str,

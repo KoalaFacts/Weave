@@ -179,6 +179,24 @@ class Relay(BaseHTTPRequestHandler):
         if parts.path == f'/v1/directory/address/{REVOKED_ADDRESS_ID}/agent-card.json':
             return self.reply(404, {'status': 404, 'code': 'unavailable', 'detail': 'xyzSECRETbodytext'})
         if self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
+            if parts.path == f'/v1/binding-requests/{REQUEST_ID}':
+                return self.reply(200, {'requestId': REQUEST_ID, 'agentId': ACCOUNT_ID, 'human': 'github:123456', 'kid': VALID_KID,
+                                        'status': 'pending', 'createdAt': '2026-11-01T00:00:00Z',
+                                        'expiresAt': '2026-11-02T00:00:00Z', 'decidedAt': None})
+            if parts.path == f'/v1/binding-requests/{MISSING_MESSAGE_ID}':
+                return self.reply(404, {'status': 404, 'code': 'unavailable', 'detail': 'xyzSECRETbodytext'})
+            if parts.path == f'/v1/addresses/{ADDRESS_ID}':
+                rev = query.get('includeRevoked') == ['true']
+                return self.reply(200, {'addressId': ADDRESS_ID, 'accountId': ACCOUNT_ID, 'label': 'revoked' if rev else 'live',
+                                        'isPublic': True, 'effectiveFrom': None, 'effectiveTo': None, 'directUri': None,
+                                        **({'revokedAt': '2026-11-01T02:00:00Z'} if rev else {})})
+            if parts.path == f'/v1/contacts/requests/{REQUEST_ID}':
+                return self.reply(200, {'requestId': REQUEST_ID, 'requesterAccountId': query.get('requesterAccountId', [''])[0],
+                                        'recipientAccountId': ACCOUNT_ID, 'status': 'pending', 'generation': 1})
+            if parts.path == '/v1/outbox':
+                return self.reply(200, {'items': [{'messageId': MESSAGE_ID, 'senderAccountId': ACCOUNT_ID, 'recipientAccountId': PEER_ID,
+                                                   'state': 'acknowledged', 'terminalAt': '2026-11-01T00:05:00Z'}],
+                                        'nextCursor': query.get('afterCursor', [None])[0]})
             if parts.path == '/v1/contacts/channel':
                 return self.reply(200, {'accountId': ACCOUNT_ID, 'peerAccountId': query.get('peerAccountId', [''])[0],
                                         'generation': 3, 'isBlockedByAccount': False, 'isBlockedByPeer': False, 'currentRequest': None})
@@ -230,6 +248,10 @@ class Relay(BaseHTTPRequestHandler):
                 return self.reply(409, {'status': 409, 'code': 'conflict', 'reason': 'cooling', 'detail': 'xyzSECRETbodytext'})
             if self.path == f'/v1/addresses/{ADDRESS_ID}':
                 return self.reply(200, {})
+            if self.path == f'/v1/binding-requests/{REQUEST_ID}':
+                return self.reply(200, {'requestId': REQUEST_ID, 'agentId': ACCOUNT_ID, 'human': 'github:123456', 'kid': VALID_KID,
+                                        'status': 'cancelled', 'createdAt': '2026-11-01T00:00:00Z',
+                                        'expiresAt': '2026-11-02T00:00:00Z', 'decidedAt': '2026-11-01T01:00:00Z'})
             if self.path == f'/v1/addresses/{ADDRESS_ID}/agent-card':
                 return self.reply(200, {'addressId': ADDRESS_ID, 'agentCard': None})
             if self.path == f'/v1/addresses/{REVOKED_ADDRESS_ID}':
@@ -654,6 +676,61 @@ class CliTests(unittest.TestCase):
                 bad_results.append((code, stdout, stderr))
 
         for _, stdout, stderr in (fetched, missing_card, updated_pub, updated_priv, published, publish_missing, removed, *bad_results):
+            combined = stdout + stderr
+            self.assertNotIn(d, combined)
+            self.assertNotIn(ISSUED_TOKEN, combined)
+            self.assertNotIn('xyz', combined)
+
+    def test_cli_binding_and_single_item_read_commands_round_trip_option_scoping_and_no_secret_leak(self):
+        self.assertEqual(run('init', self.keyfile)[0], 0)
+        d = json.loads(Path(self.keyfile).read_text('utf-8'))['d']
+
+        binding = run('binding', self.origin, self.keyfile, ACCOUNT_ID, REQUEST_ID)
+        self.assertEqual(binding[0], 0, binding[2])
+        self.assertEqual(json.loads(binding[1])['request']['status'], 'pending')
+
+        cancelled = run('cancel-binding', self.origin, self.keyfile, ACCOUNT_ID, REQUEST_ID)
+        self.assertEqual(cancelled[0], 0, cancelled[2])
+        self.assertEqual(json.loads(cancelled[1])['request']['status'], 'cancelled')
+
+        missing_binding = run('binding', self.origin, self.keyfile, ACCOUNT_ID, MISSING_MESSAGE_ID)
+        self.assertEqual((missing_binding[0], missing_binding[1]), (1, ''))
+        self.assertEqual(missing_binding[2], 'weave-agent-key: Binding request answered HTTP 404 unavailable\n')
+
+        addr = run('address', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID, '--include-revoked')
+        self.assertEqual(addr[0], 0, addr[2])
+        self.assertEqual(json.loads(addr[1])['address']['label'], 'revoked')
+
+        addrs = run('addresses', self.origin, self.keyfile, ACCOUNT_ID, '--include-revoked')
+        self.assertEqual(addrs[0], 0, addrs[2])
+
+        req = run('request', self.origin, self.keyfile, ACCOUNT_ID, REQUEST_ID, PEER_ID)
+        self.assertEqual(req[0], 0, req[2])
+        self.assertEqual(json.loads(req[1])['request']['requesterAccountId'], PEER_ID)
+
+        outbox = run('outbox', self.origin, self.keyfile, ACCOUNT_ID, '--limit', '2', '--cursor', 'out-1')
+        self.assertEqual(outbox[0], 0, outbox[2])
+        self.assertEqual((json.loads(outbox[1])['items'][0]['messageId'], json.loads(outbox[1])['nextCursor']), (MESSAGE_ID, 'out-1'))
+
+        bad_calls = [
+            ('inbox', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, '--include-revoked'),
+            ('outbox', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, '--include-revoked'),
+            ('binding', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, REQUEST_ID.upper()),
+            ('cancel-binding', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, 'bad'),
+            ('address', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, ADDRESS_ID.upper()),
+            ('request', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, REQUEST_ID.upper(), PEER_ID),
+            ('request', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, REQUEST_ID, '   '),
+            ('outbox', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, '--limit', '11'),
+        ]
+        bad_results = []
+        for args in bad_calls:
+            with self.subTest(args):
+                code, stdout, stderr = run(*args)
+                self.assertEqual((code, stdout), (2, ''), stderr)
+                self.assertIn('Usage:', stderr)
+                bad_results.append((code, stdout, stderr))
+
+        for _, stdout, stderr in (binding, cancelled, missing_binding, addr, addrs, req, outbox, *bad_results):
             combined = stdout + stderr
             self.assertNotIn(d, combined)
             self.assertNotIn(ISSUED_TOKEN, combined)

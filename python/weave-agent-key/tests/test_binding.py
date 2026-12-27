@@ -7,7 +7,8 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 import support  # noqa: F401
-from weave_agent_key import AccessToken, HelperOptions, HttpResponse, WeaveHttpError, create_key, load_key, request_binding
+from weave_agent_key import (AccessToken, HelperOptions, HttpResponse, WeaveHttpError, cancel_binding_request, create_key,
+                             get_binding_request, load_key, request_binding)
 
 ORIGIN = 'https://relay.example'
 ACCOUNT_ID = '0f8fad5b-d9cb-469f-a165-70867728950e'
@@ -17,6 +18,8 @@ SECRET = 'xyzSECRETbodytext'
 HUMAN = 'github:123456'
 VIEW = {'requestId': REQUEST_ID, 'agentId': ACCOUNT_ID, 'human': HUMAN, 'kid': 'k', 'status': 'pending', 'createdAt': '2026-11-01T00:00:00Z',
         'expiresAt': '2026-11-08T00:00:00Z', 'decidedAt': None}
+DETAIL_KID = 'K' * 43
+DETAIL_VIEW = {**VIEW, 'kid': DETAIL_KID}
 
 
 def answer(value, status=200):
@@ -92,6 +95,54 @@ class BindingTests(unittest.TestCase):
         with self.assertRaises(WeaveHttpError) as raised:
             request_binding(ORIGIN, self.key, TOKEN, HUMAN, self.relay(garbled))
         self.assertEqual(str(raised.exception), 'Binding request answered HTTP 200 unexpected-response')
+
+    def test_get_and_cancel_binding_request_send_exact_requests_and_renew_on_401(self):
+        got = get_binding_request(ORIGIN, self.key, TOKEN, REQUEST_ID, self.relay(answer(DETAIL_VIEW)))
+        self.assertEqual(got.request.view(), DETAIL_VIEW)
+        self.assertNotIn(TOKEN.token, repr(got))
+        self.assertEqual((self.seen[0].method, self.seen[0].url), ('GET', f'{ORIGIN}/v1/binding-requests/{REQUEST_ID}'))
+
+        cancelled_view = {**DETAIL_VIEW, 'status': 'cancelled', 'decidedAt': '2026-11-01T01:00:00Z'}
+        cancelled = cancel_binding_request(ORIGIN, self.key, TOKEN, REQUEST_ID, self.relay(answer(cancelled_view)))
+        self.assertEqual(cancelled.request.view(), cancelled_view)
+        self.assertNotIn(TOKEN.token, repr(cancelled))
+        self.assertEqual((self.seen[1].method, self.seen[1].url), ('DELETE', f'{ORIGIN}/v1/binding-requests/{REQUEST_ID}'))
+        self.assertIsNone(self.seen[1].body)
+
+        issued = answer({'access_token': 'R' * 43, 'token_type': 'DPoP', 'expires_in': 900})
+        renewed = get_binding_request(ORIGIN, self.key, TOKEN, REQUEST_ID,
+                                      self.relay(answer({'code': 'unauthenticated'}, 401), issued, answer(DETAIL_VIEW)))
+        self.assertEqual(renewed.token.token, 'R' * 43)
+        self.assertEqual(renewed.request.request_id, REQUEST_ID)
+
+    def test_get_and_cancel_binding_request_invalid_inputs_and_mismatched_responses_rejected(self):
+        for bad_id in ('../keys', REQUEST_ID.upper(), 'not-a-uuid', ''):
+            with self.assertRaises(ValueError):
+                get_binding_request(ORIGIN, self.key, TOKEN, bad_id, self.relay(answer(DETAIL_VIEW)))
+            with self.assertRaises(ValueError):
+                cancel_binding_request(ORIGIN, self.key, TOKEN, bad_id, self.relay(answer(DETAIL_VIEW)))
+        self.assertEqual(self.seen, [])
+
+        with self.assertRaises(WeaveHttpError) as raised:
+            get_binding_request(ORIGIN, self.key, TOKEN, REQUEST_ID, self.relay(answer({'code': '<b>' + SECRET}, 404)))
+        self.assertEqual((raised.exception.status, raised.exception.code), (404, 'unexpected-error-code'))
+        self.assertNotIn('xyz', str(raised.exception))
+
+        for bad in (
+            HttpResponse(200, {'Content-Type': 'text/html'}, SECRET.encode()),
+            answer({**DETAIL_VIEW, 'requestId': ACCOUNT_ID}),
+            answer({**DETAIL_VIEW, 'agentId': REQUEST_ID}),
+            answer({**DETAIL_VIEW, 'human': 'alice'}),
+            answer({**DETAIL_VIEW, 'kid': 'short'}),
+            answer({**DETAIL_VIEW, 'status': 'approved'}),
+            answer({**DETAIL_VIEW, 'decidedAt': 123}),
+            answer({k: v for k, v in DETAIL_VIEW.items() if k != 'decidedAt'}),
+        ):
+            for fn in (get_binding_request, cancel_binding_request):
+                with self.assertRaises(WeaveHttpError) as raised:
+                    fn(ORIGIN, self.key, TOKEN, REQUEST_ID, self.relay(bad))
+                self.assertEqual(raised.exception.code, 'unexpected-response')
+                self.assertNotIn('xyz', str(raised.exception))
 
 
 if __name__ == '__main__':
