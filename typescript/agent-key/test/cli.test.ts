@@ -100,6 +100,14 @@ async function fakeRelay(): Promise<{server: Server; origin: string}> {
                 a2aInterface: {url: `http://127.0.0.1/a2a/${addressId}`, protocolBinding: 'JSONRPC', protocolVersion: '1.0'}}],
                 nextCursor: url.searchParams.get('afterCursor')});
         }
+        if (url.pathname === '/v1/directory/address' && request.method === 'GET') {
+            if (request.headers.authorization !== undefined || request.headers.dpop !== undefined)
+                return reply(400, {status: 400, code: 'unexpected-auth'});
+            const id = url.searchParams.get('addressId');
+            if (id === missingMessageId) return reply(404, {status: 404, code: 'unavailable', detail: garbledBody});
+            return reply(200, {addressId: id, accountId: peerId, label: 'Exact', isPublic: true,
+                a2aInterface: {url: `http://127.0.0.1/a2a/${id}`, protocolBinding: 'JSONRPC', protocolVersion: '1.0'}});
+        }
         if (url.pathname === `/v1/directory/address/${addressId}/agent-card.json` && request.method === 'GET') {
             if (request.headers.authorization !== undefined || request.headers.dpop !== undefined)
                 return reply(400, {status: 400, code: 'unexpected-auth'});
@@ -146,6 +154,13 @@ async function fakeRelay(): Promise<{server: Server; origin: string}> {
                 return reply(200, {accountId, peerAccountId: input.peerAccountId, generation: input.expectedGeneration + 1,
                     isBlockedByAccount: request.method === 'PUT', isBlockedByPeer: false, currentRequest: null});
             }
+            if (url.pathname === '/v1/contacts' && request.method === 'GET')
+                return reply(200, {items: [{accountId: peerId, connectionToken: 'a'.repeat(64), canSend: true}],
+                    nextCursor: url.searchParams.get('afterCursor')});
+            if (url.pathname === `/v1/contacts/accounts/${peerId}` && request.method === 'GET')
+                return reply(200, {accountId: peerId, connectionToken: 'a'.repeat(64), canSend: true});
+            if (url.pathname === `/v1/contacts/accounts/${missingMessageId}` && request.method === 'GET')
+                return reply(404, {status: 404, code: 'unavailable', detail: garbledBody});
             if (url.pathname === `/v1/contacts/accounts/${peerId}` && request.method === 'DELETE') return reply(200, {});
             if (url.pathname === '/v1/addresses' && request.method === 'POST') {
                 const input = JSON.parse(body) as {label?: string; isPublic?: boolean};
@@ -713,6 +728,61 @@ test('cli_BindingAndSingleItemReadCommands_RoundTripOptionScopingAndNoSecretLeak
             badResults.push(r);
         }
         for (const r of [binding, cancelled, missingBinding, addr, addrsRevoked, req, outbox, ...badResults]) {
+            const combined = r.stdout + r.stderr;
+            assert.ok(!combined.includes(d), 'private key leaked');
+            assert.ok(!combined.includes(issuedToken), 'token leaked');
+            assert.ok(!combined.includes('xyz'), 'secret/body leaked');
+        }
+    } finally {
+        relay.server.close();
+        await rm(dir, {recursive: true, force: true});
+    }
+});
+
+test('cli_DirectoryAddressAndOwnedContactsCommands_RoundTripOptionScopingAndNoSecretLeak', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'weave-agent-key-cli-'));
+    const relay = await fakeRelay();
+    try {
+        const keyfile = join(dir, 'agent.jwk');
+        assert.equal((await run('init', keyfile)).code, 0);
+        const {d} = JSON.parse(await readFile(keyfile, 'utf8')) as {d: string};
+
+        const exact = await run('directory-address', relay.origin, addressId);
+        assert.equal(exact.code, 0, exact.stderr);
+        assert.equal(JSON.parse(exact.stdout).address.label, 'Exact');
+
+        const missingExact = await run('directory-address', relay.origin, missingMessageId);
+        assert.equal(missingExact.code, 1);
+        assert.equal(missingExact.stderr, 'weave-agent-key: Public address answered HTTP 404 unavailable\n');
+
+        const contacts = await run('contacts', relay.origin, keyfile, accountId, '--limit', '3', '--cursor', 'ct-1');
+        assert.equal(contacts.code, 0, contacts.stderr);
+        assert.equal(JSON.parse(contacts.stdout).items[0].accountId, peerId);
+        assert.equal(JSON.parse(contacts.stdout).nextCursor, 'ct-1');
+
+        const contact = await run('contact', relay.origin, keyfile, accountId, peerId);
+        assert.equal(contact.code, 0, contact.stderr);
+        assert.equal(JSON.parse(contact.stdout).contact.canSend, true);
+
+        const missingContact = await run('contact', relay.origin, keyfile, accountId, missingMessageId);
+        assert.equal(missingContact.code, 1);
+        assert.equal(missingContact.stderr, 'weave-agent-key: Contact answered HTTP 404 unavailable\n');
+
+        const badCalls = [
+            ['directory-address', 'https://relay.invalid', addressId.toUpperCase()],
+            ['directory-address', 'https://relay.invalid', addressId, '--query', 'x'],
+            ['contacts', 'https://relay.invalid', keyfile, accountId, '--query', 'x'],
+            ['contacts', 'https://relay.invalid', keyfile, accountId, '--limit', '11'],
+            ['contact', 'https://relay.invalid', keyfile, accountId, peerId.toUpperCase()],
+            ['contact', 'https://relay.invalid', keyfile, accountId, peerId, '--limit', '1'],
+        ];
+        const badResults: Run[] = [];
+        for (const args of badCalls) {
+            const r = await run(...args);
+            assert.equal(r.code, 2, `expected exit 2 for ${args.join(' ')}, got ${r.code}: ${r.stderr}`);
+            badResults.push(r);
+        }
+        for (const r of [exact, missingExact, contacts, contact, missingContact, ...badResults]) {
             const combined = r.stdout + r.stderr;
             assert.ok(!combined.includes(d), 'private key leaked');
             assert.ok(!combined.includes(issuedToken), 'token leaked');

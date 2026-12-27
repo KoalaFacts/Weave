@@ -17,8 +17,8 @@ export {
     type AddressAgentCardResult, type AgentCard, type PublicAgentCardResult, type RemovedAgentCardResult,
 } from './cards.ts';
 export {
-    getChannel, listDirectory, removeContact, setContactBlock,
-    type ContactChannelView, type DirectoryAddressView, type DirectoryQuery,
+    getChannel, getContact, getPublicAddress, listContacts, listDirectory, removeContact, setContactBlock,
+    type ContactChannelView, type DirectoryAddressView, type DirectoryQuery, type OwnedContactView,
 } from './contacts.ts';
 export {
     addKey, listKeys, redeemRecoveryCode, revokeKey,

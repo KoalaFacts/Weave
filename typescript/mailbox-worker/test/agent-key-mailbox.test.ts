@@ -8,9 +8,9 @@ import { test } from 'node:test';
 import { start } from './harness.ts';
 import {
     A2aRpcError, accessToken, ackMessage, cancelBindingRequest, createAddress, createKey, decideContactRequest, getAddress,
-    getBindingRequest, getChannel, getContactRequest, getReceipt, listAddresses, listContactRequests, listDirectory, listInbox,
-    listOutbox, loadKey, register, removeContact, requestBinding, revokeAddress, sendA2aMessage, setContactBlock,
-    WeaveHttpError, type HelperOptions,
+    getBindingRequest, getChannel, getContact, getContactRequest, getPublicAddress, getReceipt, listAddresses,
+    listContactRequests, listContacts, listDirectory, listInbox, listOutbox, loadKey, publishAgentCard, register,
+    removeContact, requestBinding, revokeAddress, sendA2aMessage, setContactBlock, WeaveHttpError, type HelperOptions,
 } from '../../agent-key/src/index.ts';
 
 const origin = 'http://localhost';
@@ -261,5 +261,80 @@ test('helperReadsAndBinding_SingleItemReadsOutboxAndBindingCancel_EnforcedEndToE
         const historical = await getAddress(origin, bobKey, bobToken, created.address.addressId, {includeRevoked: true}, options);
         assert.equal(historical.address.addressId, created.address.addressId);
         assert.notEqual(historical.address.revokedAt, null);
+    } finally { await rm(dir, {recursive: true, force: true}); await h.close(); }
+});
+
+test('helperDirectoryLookupAndOwnedContacts_ExactLookupListAndCanSend_EnforcedEndToEnd', async () => {
+    const h = await start();
+    const dir = await mkdtemp(join(tmpdir(), 'weave-agent-key-contacts-'));
+    try {
+        const options: HelperOptions = {fetch: (async (input: string | URL | Request, init: RequestInit = {}) =>
+            await h.mf.dispatchFetch(String(input), init as never) as unknown as Response) as typeof fetch};
+        await createKey(join(dir, 'alice.jwk'));
+        await createKey(join(dir, 'bob.jwk'));
+        const aliceKey = await loadKey(join(dir, 'alice.jwk'));
+        const bobKey = await loadKey(join(dir, 'bob.jwk'));
+        const alice = await register(origin, aliceKey, {displayName: 'Alice'}, options);
+        const bob = await register(origin, bobKey, {displayName: 'Bob'}, options);
+        let aliceToken = await accessToken(origin, aliceKey, alice.accountId, options);
+        let bobToken = await accessToken(origin, bobKey, bob.accountId, options);
+
+        // 1. Bob creates a public address with Agent Card and an unlisted address.
+        const pub = await createAddress(origin, bobKey, bobToken, {isPublic: true, label: 'Bob public'}, options);
+        bobToken = pub.token;
+        const card = {name: 'Bob Card', description: 'Lookup test.', version: '1.0.0',
+            supportedInterfaces: [{url: `https://bob.example/a2a`, protocolBinding: 'JSONRPC', protocolVersion: '1.0'}],
+            skills: [{id: 's', name: 'S', description: 'D', tags: []}],
+            defaultInputModes: ['text/plain'], defaultOutputModes: ['text/plain'], capabilities: {}};
+        bobToken = (await publishAgentCard(origin, bobKey, bobToken, pub.address.addressId, card, options)).token;
+        const priv = await createAddress(origin, bobKey, bobToken, {isPublic: false, label: 'Bob private'}, options);
+        bobToken = priv.token;
+
+        // 2. Anonymous exact lookup finds public address + a2aInterface + card, hides unlisted address.
+        const found = await getPublicAddress(origin, pub.address.addressId, options);
+        assert.equal(found.address.addressId, pub.address.addressId);
+        assert.equal(found.address.a2aInterface.url, `${origin}/a2a/${pub.address.addressId}`);
+        assert.equal((found.address.agentCard as {name?: string} | undefined)?.name, 'Bob Card');
+        await assert.rejects(getPublicAddress(origin, priv.address.addressId, options),
+            (error: unknown) => error instanceof WeaveHttpError && error.status === 404 && error.code === 'unavailable');
+
+        // 3. Before acceptance, owned contacts list is empty and single read is 404.
+        const emptyContacts = await listContacts(origin, aliceKey, aliceToken, {limit: 10}, options);
+        aliceToken = emptyContacts.token;
+        assert.deepEqual(emptyContacts.items, []);
+        await assert.rejects(getContact(origin, aliceKey, aliceToken, bob.accountId, options),
+            (error: unknown) => error instanceof WeaveHttpError && error.status === 404 && error.code === 'unavailable');
+
+        // 4. After connection, both list and single reads show canSend: true and matching connectionToken.
+        aliceToken = (await sendA2aMessage(origin, aliceKey, aliceToken, pub.address.addressId, {text: 'Hi Bob'}, options)).token;
+        const reqs = await listContactRequests(origin, bobKey, bobToken, {limit: 10}, options);
+        bobToken = reqs.token;
+        const req = reqs.items.find(r => r.requesterAccountId === alice.accountId)!;
+        bobToken = (await decideContactRequest(origin, bobKey, bobToken, req.requestId,
+            {requesterAccountId: alice.accountId, expectedGeneration: req.generation, status: 'accepted'}, options)).token;
+
+        const aliceList = await listContacts(origin, aliceKey, aliceToken, {limit: 10}, options);
+        aliceToken = aliceList.token;
+        const aliceContact = await getContact(origin, aliceKey, aliceToken, bob.accountId, options);
+        aliceToken = aliceContact.token;
+        const bobContact = await getContact(origin, bobKey, bobToken, alice.accountId, options);
+        bobToken = bobContact.token;
+        assert.equal(aliceList.items.length, 1);
+        assert.equal(aliceContact.contact.canSend, true);
+        assert.equal(bobContact.contact.canSend, true);
+        assert.equal(aliceContact.contact.connectionToken, bobContact.contact.connectionToken);
+
+        // 5. After Bob blocks Alice, Alice's contact reports canSend: false; after Bob removes contact, Bob's list omits Alice.
+        const ch = await getChannel(origin, bobKey, bobToken, alice.accountId, options);
+        bobToken = ch.token;
+        bobToken = (await setContactBlock(origin, bobKey, bobToken, alice.accountId, ch.channel.generation, true, options)).token;
+        const aliceBlocked = await getContact(origin, aliceKey, aliceToken, bob.accountId, options);
+        assert.equal(aliceBlocked.contact.canSend, false);
+        bobToken = (await removeContact(origin, bobKey, bobToken, alice.accountId, options)).token;
+        const bobAfter = await listContacts(origin, bobKey, bobToken, {limit: 10}, options);
+        bobToken = bobAfter.token;
+        assert.ok(!bobAfter.items.some(item => item.accountId === alice.accountId));
+        await assert.rejects(getContact(origin, bobKey, bobToken, alice.accountId, options),
+            (error: unknown) => error instanceof WeaveHttpError && error.status === 404 && error.code === 'unavailable');
     } finally { await rm(dir, {recursive: true, force: true}); await h.close(); }
 });
