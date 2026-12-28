@@ -1,14 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {randomBytes} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
 import {build} from 'esbuild';
 import {remoteMcp,type PrivateAccess} from '../src/remote-mcp.ts';
-import {createServer} from 'node:http';
-import {once} from 'node:events';
 import {withTestGrant,start} from './harness.ts';
-import {inProcessMedia} from './in-process-media.ts';
-import {ownerAction,ownerOverview,type OwnerAction} from '../src/owner-actions.ts';
 import type {Env} from '../src/database.ts';
 import {recordOwnerGrant} from '../src/client-grants.ts';
 import {executeOwnerMcp} from '../src/owner-tools.ts';
@@ -61,31 +55,10 @@ test('every MCP tool publishes a closed input schema and an object output schema
     }
 });
 
-test('the action failure descriptions in OpenAPI and MCP name every code execute refuses with before dispatch',async()=>{
-    // Apps decide whether anything was sent from these codes, so each one execute can return must be documented.
-    const codes=[...new Set([...(await readFile('src/external-actions.ts','utf8')).matchAll(/refuse\('([a-z-]+)'\)/g)].map(m=>m[1]))];
-    assert.ok(codes.includes('credential-unreadable')&&codes.length>=5,'positive control: found '+codes.join(', '));
-    const spec=JSON.parse(await readFile('src/openapi.json','utf8'));
-    const descriptions={
-        openapi:spec.components.schemas.ExternalActionView.properties.failure.description as string,
-        ...Object.fromEntries((privateMcpTools as Schema[]).filter(t=>t.outputSchema.properties?.failure).map(t=>[t.name,t.outputSchema.properties.failure.anyOf[0].description as string]))
-    };
-    assert.deepEqual(Object.keys(descriptions).sort(),['execute_external_action','get_external_action','openapi','propose_external_action']);
-    for(const [where,text] of Object.entries(descriptions))for(const code of codes)assert.match(text,new RegExp('\\b'+code+'\\b'),where+' must name '+code);
-});
-
 test('real D1 results of every private tool conform to their published output schemas',async()=>{
-    const mediaKey=randomBytes(32).toString('base64url');
-    const h=await start({bindings:{EXTERNAL_CREDENTIAL_KEY:mediaKey,EXTERNAL_MEDIA_ORIGIN:origin}});
-    // A local fake for the test-only external action provider; it completes every call.
-    let providerCalls=0;
-    const provider=createServer((request,response)=>{providerCalls++;request.resume();request.on('end',()=>
-        response.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({externalId:'post-contract'})));}).listen(0,'127.0.0.1');
-    await once(provider,'listening');
+    const h=await start();
     try{
-        const env:Env={db:h.db,
-            EXTERNAL_ACTION_TEST_ENDPOINT:`http://127.0.0.1:${(provider.address() as {port:number}).port}/post`,
-            EXTERNAL_CREDENTIAL_KEY:mediaKey,EXTERNAL_MEDIA_ORIGIN:origin,EXTERNAL_MEDIA:inProcessMedia(await h.mf.getR2Bucket('EXTERNAL_MEDIA')) as unknown as Env['EXTERNAL_MEDIA']};
+        const env:Env={db:h.db};
         const a=await h.participant(),b=await h.participant();
         const seen=new Set<string>();
         let ownerGrant:string|null=null;
@@ -131,65 +104,15 @@ test('real D1 results of every private tool conform to their published output sc
         assert.equal(blocked.isBlockedByAccount,true,'positive control: the block reaches the schema check');
         await run(a.accountId,'set_contact_block',{peerAccountId:b.accountId,expectedGeneration:blocked.generation,blocked:false});
         await run(a.accountId,'remove_contact',{peerAccountId:b.accountId});
-        const at=(BigInt(Date.now())*10000n).toString();
-        await h.db.prepare(`INSERT INTO external_credentials(account_id,credential_ref,provider,revision,target_account,target_display,created_at,updated_at)
-            VALUES(?,'linkedin-main','test-http','rev-1','urn:li:person:contract','Contract desk',CAST(? AS INTEGER),CAST(? AS INTEGER))`).bind(a.accountId,at,at).run();
-        // A publishing credential, so non-null textRules and mediaRules (X: maxAlt 1000) are checked against the schema too.
-        await h.db.prepare(`INSERT INTO external_credentials(account_id,credential_ref,provider,revision,target_account,target_display,created_at,updated_at)
-            VALUES(?,'x-main','x','rev-1','1234','@contract',CAST(? AS INTEGER),CAST(? AS INTEGER))`).bind(a.accountId,at,at).run();
-        // A text-only publishing credential (Teams: mediaRules max 0) is checked against the schema as well.
-        await h.db.prepare(`INSERT INTO external_credentials(account_id,credential_ref,provider,revision,target_account,target_display,created_at,updated_at)
-            VALUES(?,'teams-main','teams','rev-1',?,'Contract channel',CAST(? AS INTEGER),CAST(? AS INTEGER))`).bind(a.accountId,
-            ['00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','19:contract@thread.v2','https://smba.trafficmanager.net/teams/'].join('|'),at,at).run();
-        const credentials=(await run(a.accountId,'list_my_credentials')).items;
-        assert.deepEqual(credentials.map((item:{credentialRef:string})=>item.credentialRef),['linkedin-main','teams-main','x-main']);
-        assert.equal(credentials[1].mediaRules.max,0,'positive control: the text-only listing reaches the schema check');
-        assert.equal(credentials[2].mediaRules.maxAlt,1000);
-        const upload=await run(a.accountId,'create_media_upload',{contentType:'image/png',bytes:4});
-        assert.equal((await h.mf.dispatchFetch(upload.uploadUrl,{method:'PUT',headers:{'Content-Type':'image/png','Content-Length':'4'},body:'png!'})).status,200);
-        assert.equal((await run(a.accountId,'get_my_media',{mediaId:upload.mediaId})).bytes,4);
-        const fetchBefore=globalThis.fetch;
-        globalThis.fetch=async()=>new Response('gif!',{headers:{'Content-Type':'image/gif','Content-Length':'4'}});
-        try{assert.equal((await run(a.accountId,'import_media_from_url',{url:'https://cdn.example.com/a.gif'})).contentType,'image/gif');}
-        finally{globalThis.fetch=fetchBefore;}
-        const action=await run(a.accountId,'propose_external_action',{credentialRef:'linkedin-main',operation:'publish_text',content:'contract-post'});
-        await run(a.accountId,'get_external_action',{actionId:action.actionId});
-        assert.equal((await run(a.accountId,'list_my_external_actions')).actions.length,1);
         const humanId=(await h.db.prepare('SELECT human_id FROM accounts WHERE account_id=?').bind(a.accountId).first<string>('human_id'))!;
-        const overview=await ownerOverview(env,humanId) as Extract<Awaited<ReturnType<typeof ownerOverview>>,{frozen:false}>;
-        assert.deepEqual(await ownerAction(env,{humanId,authAt:Date.now(),kind:'confirm-action',requestId:action.actionId,
-            planDigest:overview.externalActions[0].planDigest} as OwnerAction),{ok:true});
-        assert.equal((await run(a.accountId,'execute_external_action',{actionId:action.actionId})).status,'completed');
-        assert.equal((await run(a.accountId,'list_my_external_actions',{waiting:false})).actions[0].postUrl,null,'a completed test-http action has no post address');
-        // An owner-settled `unknown` action, so a non-null settlement is checked against both read schemas (#560 S3).
-        await h.db.prepare("UPDATE external_actions SET status='unknown',receipt=NULL,failure='outcome-unknown' WHERE action_id=?").bind(action.actionId).run();
-        await h.db.prepare(`INSERT INTO external_action_settlements(action_id,finding,post_url,settled_by,settled_at)
-            VALUES(?,'posted','https://www.linkedin.com/feed/update/urn:li:share:contract',?,CAST(? AS INTEGER))`).bind(action.actionId,humanId,at).run();
-        assert.equal(providerCalls,1);
-        const settled=await run(a.accountId,'get_external_action',{actionId:action.actionId});
-        assert.equal(settled.settlement?.finding,'posted','positive control: the settlement reaches the schema check');
-        assert.equal(settled.settlement.postUrl,'https://www.linkedin.com/feed/update/urn:li:share:contract');
-        assert.deepEqual((await run(a.accountId,'list_my_external_actions',{waiting:false})).actions[0].settlement,settled.settlement);
-        assert.deepEqual((await run(a.accountId,'execute_external_action',{actionId:action.actionId})).settlement,settled.settlement,'execute answers with the settlement');
-        assert.equal(providerCalls,1,'a settled unknown action is never sent again');
-        const toApprove=await run(a.accountId,'propose_external_action',{credentialRef:'linkedin-main',operation:'publish_text',content:'contract-app-approves'});
-        const toReject=await run(a.accountId,'propose_external_action',{credentialRef:'linkedin-main',operation:'publish_text',content:'contract-app-rejects'});
-        // Agent management runs for the human behind an owner grant; this one may also decide (A1).
+        // Agent management runs for the human behind an owner grant.
         ownerGrant=crypto.randomUUID();
-        assert.deepEqual(await recordOwnerGrant(env,{grantId:ownerGrant,humanId,clientId:'https://office.example/client.json',appDecides:true}),{ok:true});
-        assert.deepEqual((await run(humanId,'list_pending_actions')).items.map((item:{actionId:string})=>item.actionId),[toApprove.actionId,toReject.actionId]);
-        const plan=await run(humanId,'get_pending_action',{actionId:toApprove.actionId});
-        assert.equal(plan.content,'contract-app-approves');
-        assert.equal((await run(humanId,'approve_action',{actionId:toApprove.actionId,planDigest:plan.planDigest})).status,'approved');
-        assert.equal((await run(humanId,'reject_action',{actionId:toReject.actionId})).status,'rejected');
+        assert.deepEqual(await recordOwnerGrant(env,{grantId:ownerGrant,humanId,clientId:'https://office.example/client.json'}),{ok:true});
         const created=await run(humanId,'create_agent',{displayName:'Contract desk'});
         assert.equal((await run(humanId,'list_agents')).items.length,2);
         assert.equal((await run(humanId,'rename_agent',{accountId:created.accountId,displayName:'Renamed desk'})).displayName,'Renamed desk');
-        const hook=await run(humanId,'register_webhook',{url:'https://office.example/hook'});
-        assert.equal((await run(humanId,'list_webhooks')).items.length,1);
-        assert.equal((await run(humanId,'revoke_webhook',{webhookId:hook.webhookId})).revoked,true);
         assert.deepEqual([...seen].sort(),(privateMcpTools as Schema[]).map(t=>t.name).sort(),'every private tool was exercised');
-    }finally{await h.close();provider.close();}
+    }finally{await h.close();}
 });
 
 test('public tool results conform to their output schemas and argument errors name the rule',async()=>{

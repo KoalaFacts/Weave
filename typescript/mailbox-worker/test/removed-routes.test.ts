@@ -59,3 +59,31 @@ test('schema_AccountsHaveNoControlColumns',async()=>{
         assert.deepEqual(columns.filter(name=>name.startsWith('control_')),[]);
     }finally{await h.close();}
 });
+
+test('frozenExternalActionRoutes_Removed_401Anonymous404Authenticated',async()=>{
+    const h=await start();
+    try{
+        const agent=await h.register();
+        const actionId='00000000-0000-4000-8000-000000000001';
+        const routes:[string,string][]=[
+            ['GET','/v1/external-actions'],
+            ['POST','/v1/external-actions'],
+            ['GET','/v1/external-actions/'+actionId],
+            ['POST','/v1/external-actions/'+actionId+'/execute'],
+            ['GET','/v1/external-credentials'],
+            ['PUT','/v1/external-media'],
+            ['POST','/v1/external-media/imports'],
+            ['GET','/v1/external-media/'+actionId],
+            ['GET','/v1/external-media/'+actionId+'/content'],
+            ['PUT','/v1/external-media/'+actionId+'/content'],
+            ['POST','/a2a/actions'],
+        ];
+        for(const [method,path] of routes){
+            const anon=await h.request(path,null,method);
+            assert.equal(anon.status,401,`${method} ${path} anonymous`);
+            const authed=await h.request(path,agent,method,method==='POST'||method==='PUT'?{}:undefined);
+            assert.equal(authed.status,404,`${method} ${path} authenticated`);
+            assert.equal((await authed.json()).code,'unavailable',`${method} ${path}`);
+        }
+    }finally{await h.close();}
+});

@@ -359,6 +359,26 @@
       "file": "docs/implementation/README.md",
       "target": "scripts/acceptance/dependency_policy.py",
       "reason": "Historical ledger entry: names archived path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/implementation/2026-11-05-publishing-router.md",
+      "target": "../../typescript/mailbox-worker/test/slack.test.ts",
+      "reason": "Historical record: links frozen Envoylet publishing code removed in Phase 1 cleanup."
+    },
+    {
+      "file": "docs/implementation/2026-11-05-publishing-router.md",
+      "target": "../../typescript/mailbox-worker/test/teams.test.ts",
+      "reason": "Historical record: links frozen Envoylet publishing code removed in Phase 1 cleanup."
+    },
+    {
+      "file": "docs/implementation/2026-11-05-publishing-router.md",
+      "target": "../../typescript/mailbox-worker/src/publishing.ts",
+      "reason": "Historical record: links frozen Envoylet publishing code removed in Phase 1 cleanup."
+    },
+    {
+      "file": "docs/implementation/2026-11-05-publishing-router.md",
+      "target": "../../typescript/mailbox-worker/src/slack-provider.ts",
+      "reason": "Historical record: links frozen Envoylet publishing code removed in Phase 1 cleanup."
     }
   ]
 }

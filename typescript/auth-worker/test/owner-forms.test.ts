@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 import {randomBytes,randomUUID} from "node:crypto";
 import {test} from "node:test";
 import {signedCookieValue,type HumanSession} from "../src/human-session.ts";
-import {destructiveKinds,ownerActionToken,readActionPageForm,readConnectForm,readOwnerAction,type OwnerFormAction} from "../src/owner-forms.ts";
-import {publishingAdapters} from "../../mailbox-worker/src/external-providers.ts";
-import {ownerConnector} from "../../mailbox-worker/src/publishing.ts";
+import {destructiveKinds,ownerActionToken,readOwnerAction,type OwnerFormAction} from "../src/owner-forms.ts";
 
 const now=1_800_000_000_000;
 const key=randomBytes(32).toString("base64url");
@@ -17,15 +15,12 @@ test("readOwnerAction_RoundTrip_ReturnsAction",async()=>{
   const actions:OwnerFormAction[]=[
     {kind:"confirm-binding",requestId:randomUUID(),keysDigest:randomBytes(32).toString("base64url")},{kind:"reject-binding",requestId:randomUUID()},
     {kind:"confirm-key",requestId:randomUUID()},{kind:"reject-key",requestId:randomUUID()},
-    {kind:"revoke-key",agentId,kid:randomBytes(32).toString("base64url")},{kind:"issue-recovery-code",agentId},
-    {kind:"confirm-action",requestId:randomUUID(),planDigest:randomBytes(32).toString("base64url")},{kind:"reject-action",requestId:randomUUID()},
-    {kind:"settle-action",requestId:randomUUID(),finding:"posted"},{kind:"settle-action",requestId:randomUUID(),finding:"not_posted"},
-    {kind:"connect-youtube",agentId},{kind:"connect-account",agentId,provider:"postiz"},{kind:"revoke-credential",agentId,credentialRef:"youtube"}];
+    {kind:"revoke-key",agentId,kid:randomBytes(32).toString("base64url")},{kind:"issue-recovery-code",agentId}];
   for(const action of actions){
     const token=await ownerActionToken(key,humanId,action,now);
     assert.deepEqual(await readOwnerAction(key,form(["action",token]),sessionFor(humanId),now+1000),action);
   }
-  assert.deepEqual([...destructiveKinds].sort(),["confirm-action","confirm-binding","confirm-key","connect-account","connect-youtube","issue-recovery-code","revoke-key","settle-action"]);
+  assert.deepEqual([...destructiveKinds].sort(),["confirm-binding","confirm-key","issue-recovery-code","revoke-key"]);
 });
 
 test("readOwnerAction_RevokeGrant_RoundTripNotDestructive",async()=>{
@@ -147,67 +142,4 @@ test("readOwnerAction_InvalidUtf8Body_Null",async()=>{
   const request=new Request("https://auth.weave.example/account/action",{method:"POST",
     headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new Uint8Array([0x61,0x63,0x74,0x69,0x6f,0x6e,0x3d,0xff,0xfe])});
   assert.equal(await readOwnerAction(key,request,sessionFor(randomUUID()),now),null);
-});
-
-test("readConnectForm_AllPublishingAdapters_TheirDeclaredFieldsRoundTrip",async()=>{
-  const humanId=randomUUID(),agentId=randomUUID(),session=sessionFor(humanId);
-  const providers=new Set<string>();
-  for(const adapter of publishingAdapters){
-    const connector=ownerConnector(adapter);
-    assert.ok(!providers.has(connector.provider),"duplicate provider "+connector.provider);
-    providers.add(connector.provider);
-    assert.ok(connector.fields.some(field=>field.secret),connector.provider+" must declare its credential fields");
-    const fields: [string,string][]=connector.fields.map(({name})=>[name,"fixture-"+name]);
-    const token=await ownerActionToken(key,humanId,{kind:"connect-account",agentId,provider:connector.provider},now);
-    assert.deepEqual(await readConnectForm(key,form(["action",token],...fields),session,now+1000),
-      {agentId,provider:connector.provider,fields:Object.fromEntries(fields)},connector.provider);
-  }
-});
-
-test("readConnectForm_LongValues_UpTo2048CharactersEachAccepted",async()=>{
-  // LinkedIn asks apps to plan for tokens of at least 1000 characters; each value may be 2048, even when every character is escaped.
-  const humanId=randomUUID(),agentId=randomUUID(),session=sessionFor(humanId);
-  const token=await ownerActionToken(key,humanId,{kind:"connect-account",agentId,provider:"linkedin"},now);
-  const long="/".repeat(2048),fields=Object.fromEntries(["a","b","c","d","e"].map(n=>[n,long]));
-  assert.deepEqual(await readConnectForm(key,form(["action",token],...Object.entries(fields)),session,now+1000),{agentId,provider:"linkedin",fields});
-  assert.equal(await readConnectForm(key,form(["action",token],["accessToken","a".repeat(2049)]),session,now+1000),null,"over 2048 characters");
-});
-
-test("readConnectForm_TokenThenFields_ReturnsProviderAndValues",async()=>{
-  const humanId=randomUUID(),agentId=randomUUID(),session=sessionFor(humanId);
-  const token=await ownerActionToken(key,humanId,{kind:"connect-account",agentId,provider:"bluesky"},now);
-  assert.deepEqual(await readConnectForm(key,form(["action",token],["handle","a.bsky.social"],["appPassword","abcd-efgh-ijkl-mnop"]),session,now+1000),
-    {agentId,provider:"bluesky",fields:{handle:"a.bsky.social",appPassword:"abcd-efgh-ijkl-mnop"}});
-  const other=await ownerActionToken(key,humanId,{kind:"connect-youtube",agentId},now);
-  for(const [name,fields] of [
-    ["no fields",[["action",token]]],["token not first",[["handle","x"],["action",token]]],["empty value",[["action",token],["handle",""]]],
-    ["duplicate field",[["action",token],["handle","a"],["handle","b"]]],["bad name",[["action",token],["user-name","x"]]],
-    ["too many fields",[["action",token],...["a","b","c","d","e","f"].map(n=>[n,"x"])]],["another form's token",[["action",other],["apiKey","x"]]],
-  ] as [string,[string,string][]][])
-    assert.equal(await readConnectForm(key,form(...fields),session,now+1000),null,name);
-  assert.equal(await readConnectForm(key,form(["action",token],["handle","x"]),sessionFor(randomUUID()),now+1000),null,"another human");
-  assert.equal(await readConnectForm(key,form(["action",token],["handle","x"]),session,now+601_000),"expired");
-});
-
-// The page for one action reads its one token, and for "It was posted" also the optional link; anything else is not its form.
-test("readActionPageForm_SettleWithLink_OnlyPostedCarriesALink",async()=>{
-  const humanId=randomUUID(),requestId=randomUUID(),session=sessionFor(humanId);
-  const posted=await ownerActionToken(key,humanId,{kind:"settle-action",requestId,finding:"posted"},now);
-  const notPosted=await ownerActionToken(key,humanId,{kind:"settle-action",requestId,finding:"not_posted"},now);
-  const reject=await ownerActionToken(key,humanId,{kind:"reject-action",requestId},now);
-  const url="https://bsky.app/profile/a.test/post/3k";
-  assert.deepEqual(await readActionPageForm(key,form(["action",posted],["postUrl",url]),session,now),{action:{kind:"settle-action",requestId,finding:"posted"},postUrl:url});
-  assert.deepEqual(await readActionPageForm(key,form(["action",posted],["postUrl",""]),session,now),{action:{kind:"settle-action",requestId,finding:"posted"},postUrl:null},"a blank link is no link");
-  assert.deepEqual(await readActionPageForm(key,form(["action",notPosted]),session,now),{action:{kind:"settle-action",requestId,finding:"not_posted"},postUrl:null});
-  assert.deepEqual(await readActionPageForm(key,form(["action",reject]),session,now),{action:{kind:"reject-action",requestId},postUrl:null},"the page's other forms still read");
-  assert.equal(await readActionPageForm(key,form(["action",notPosted],["postUrl",url]),session,now),null,"not posted carries no link");
-  assert.equal(await readActionPageForm(key,form(["action",reject],["postUrl",url]),session,now),null,"a decision carries no link");
-  assert.equal(await readActionPageForm(key,form(["action",posted],["link",url]),session,now),null,"only postUrl");
-  assert.equal(await readActionPageForm(key,form(["action",posted],["postUrl","https://"+"a".repeat(2041)]),session,now),null,"over 2048 characters");
-  assert.equal(await readActionPageForm(key,form(["action",posted],["postUrl",url],["postUrl",url]),session,now),null,"three fields");
-  assert.equal(await readActionPageForm(key,form(["postUrl",url],["action",posted]),session,now),null,"the token comes first");
-  assert.equal(await readActionPageForm(key,form(["action",posted],["postUrl",url]),sessionFor(randomUUID()),now),null,"another human's session");
-  assert.equal(await readActionPageForm(key,form(["action",posted]),session,now+600_000),"expired");
-  const odd=await signedCookieValue(key,"owner-action",{humanId,kind:"settle-action",requestId,finding:"maybe",expiresAt:now+600_000});
-  assert.equal(await readActionPageForm(key,form(["action",odd]),session,now),null,"an unknown finding");
 });
