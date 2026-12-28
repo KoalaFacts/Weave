@@ -700,3 +700,25 @@ Verification:
 Limits: no permanent Python-against-Worker test (wire shapes match the TypeScript helper tested against Miniflare);
 nothing is published to PyPI or npm. No Worker runtime or D1 schema change.
 
+## SSE inbox watch in the TypeScript agent key helper (2026-12-29)
+
+`typescript/agent-key` adds finite SSE inbox streaming over `GET /v1/inbox/events` with no new dependencies
+(`src/stream.ts`, `src/index.ts`, and `watch-inbox` in `src/cli.ts`):
+
+- `watchInbox` / `watch-inbox <origin> <keyfile> <accountId> [--max-events <1-64>]`
+  (DPoP-authenticated with single 401 token renewal; requires `Content-Type: text/event-stream`; decodes UTF-8 strictly
+  across chunk boundaries; supports `\r\n`/`\n` and multi-line `data:`; validates `event: message`, lowercase UUID
+  `id`, `senderAccountId`, and `envelope.payload.messageId === id`; caps each finite connection at 1 MiB and 64 events;
+  ignores `: pending` comments and incomplete trailing frames; cancels the stream reader immediately on `--max-events`
+  or error so the server releases its stream lease). Reading never ACKs messages and peer content is untrusted data.
+
+`--max-events` is scoped strictly to `watch-inbox` and validated before reading the key file or touching the network
+(CLI exit 2).
+
+Verification: recorded on the PR (`npm run build`, `npm run typecheck`, `npm test`, Miniflare D1 E2E
+`helperWatchInbox_StreamsPendingWithoutAckAndStopsAfterAck_EnforcedEndToEnd`, 6 targeted mutation checks, and
+`scripts/docs`).
+
+Limits: Python parity (`python/weave-agent-key`) and the matching `agent-start.md` guide update are the next slice;
+nothing is published to npm. No Worker runtime or D1 schema change.
+

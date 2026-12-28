@@ -24,3 +24,7 @@ export {
     addKey, listKeys, redeemRecoveryCode, revokeKey,
     type AddKeyInput, type AddKeyResult, type AgentKeySummary, type KeyRequestStatus, type KeyRequestView, type RevokeKeyResult,
 } from './keys.ts';
+export {
+    maxSseBytes, maxSseEvents, watchInbox,
+    type InboxEventView, type WatchInboxQuery,
+} from './stream.ts';

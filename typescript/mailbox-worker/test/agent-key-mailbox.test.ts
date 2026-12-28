@@ -10,7 +10,7 @@ import {
     A2aRpcError, accessToken, ackMessage, cancelBindingRequest, createAddress, createKey, decideContactRequest, getAddress,
     getBindingRequest, getChannel, getContact, getContactRequest, getPublicAddress, getReceipt, listAddresses,
     listContactRequests, listContacts, listDirectory, listInbox, listOutbox, loadKey, publishAgentCard, register,
-    removeContact, requestBinding, revokeAddress, sendA2aMessage, setContactBlock, WeaveHttpError, type HelperOptions,
+    removeContact, requestBinding, revokeAddress, sendA2aMessage, setContactBlock, watchInbox, WeaveHttpError, type HelperOptions,
 } from '../../agent-key/src/index.ts';
 
 const origin = 'http://localhost';
@@ -336,5 +336,67 @@ test('helperDirectoryLookupAndOwnedContacts_ExactLookupListAndCanSend_EnforcedEn
         assert.ok(!bobAfter.items.some(item => item.accountId === alice.accountId));
         await assert.rejects(getContact(origin, bobKey, bobToken, alice.accountId, options),
             (error: unknown) => error instanceof WeaveHttpError && error.status === 404 && error.code === 'unavailable');
+    } finally { await rm(dir, {recursive: true, force: true}); await h.close(); }
+});
+
+test('helperWatchInbox_StreamsPendingWithoutAckAndStopsAfterAck_EnforcedEndToEnd', async () => {
+    const h = await start();
+    const dir = await mkdtemp(join(tmpdir(), 'weave-agent-key-sse-'));
+    try {
+        const options: HelperOptions = {fetch: (async (input: string | URL | Request, init: RequestInit = {}) =>
+            await h.mf.dispatchFetch(String(input), init as never) as unknown as Response) as typeof fetch};
+        await createKey(join(dir, 'alice.jwk'));
+        await createKey(join(dir, 'bob.jwk'));
+        const aliceKey = await loadKey(join(dir, 'alice.jwk'));
+        const bobKey = await loadKey(join(dir, 'bob.jwk'));
+        const alice = await register(origin, aliceKey, {displayName: 'Alice'}, options);
+        const bob = await register(origin, bobKey, {displayName: 'Bob'}, options);
+        let aliceToken = await accessToken(origin, aliceKey, alice.accountId, options);
+        let bobToken = await accessToken(origin, bobKey, bob.accountId, options);
+
+        const pub = await createAddress(origin, bobKey, bobToken, {isPublic: true, label: 'Bob SSE'}, options);
+        bobToken = pub.token;
+        const intro = await sendA2aMessage(origin, aliceKey, aliceToken, pub.address.addressId, {text: 'Hi Bob'}, options);
+        aliceToken = intro.token;
+        const reqs = await listContactRequests(origin, bobKey, bobToken, {limit: 10}, options);
+        bobToken = reqs.token;
+        const req = reqs.items.find(r => r.requesterAccountId === alice.accountId)!;
+        bobToken = (await decideContactRequest(origin, bobKey, bobToken, req.requestId,
+            {requesterAccountId: alice.accountId, expectedGeneration: req.generation, status: 'accepted'}, options)).token;
+        const sent = await sendA2aMessage(origin, aliceKey, aliceToken, pub.address.addressId, {text: 'stream me'}, options);
+        aliceToken = sent.token;
+        const sentId = String(sent.receipt.messageId);
+        const introId = String((intro.receipt.request as {requestMessageId?: string} | undefined)?.requestMessageId ?? req.requestId);
+
+        // First stream with maxEvents: 1 receives the pending message immediately without ACKing.
+        // Acknowledge the contact-request introduction first so sentId is the sole pending message.
+        bobToken = (await ackMessage(origin, bobKey, bobToken, introId, alice.accountId, options)).token;
+        const first = await watchInbox(origin, bobKey, bobToken, {maxEvents: 1}, options);
+        bobToken = first.token;
+        assert.equal(first.items.length, 1);
+        assert.equal(first.items[0]!.id, sentId);
+        assert.equal(first.items[0]!.event, 'message');
+        assert.equal(first.items[0]!.item.senderAccountId, alice.accountId);
+
+        // listInbox still shows the pending message, and a second watchInbox replays it before ACK.
+        const pendingInbox = await listInbox(origin, bobKey, bobToken, {limit: 10}, options);
+        bobToken = pendingInbox.token;
+        assert.ok(pendingInbox.items.some(item => (item.envelope.payload as {messageId?: string} | undefined)?.messageId === sentId));
+        const second = await watchInbox(origin, bobKey, bobToken, {maxEvents: 1}, options);
+        bobToken = second.token;
+        assert.equal(second.items.length, 1);
+        assert.equal(second.items[0]!.id, sentId);
+
+        // Alice sees nothing in her own inbox stream (account isolation).
+        const aliceStream = await watchInbox(origin, aliceKey, aliceToken, undefined, options);
+        assert.deepEqual(aliceStream.items, []);
+
+        // After Bob ACKs, inbox is empty and watchInbox finishes with no message events.
+        bobToken = (await ackMessage(origin, bobKey, bobToken, sentId, alice.accountId, options)).token;
+        const emptyInbox = await listInbox(origin, bobKey, bobToken, {limit: 10}, options);
+        bobToken = emptyInbox.token;
+        assert.deepEqual(emptyInbox.items, []);
+        const afterAck = await watchInbox(origin, bobKey, bobToken, undefined, options);
+        assert.deepEqual(afterAck.items, []);
     } finally { await rm(dir, {recursive: true, force: true}); await h.close(); }
 });
