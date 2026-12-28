@@ -182,4 +182,4 @@ restart/replay.
 
 ### Worker code updates and retired workflow selector
 
-The former `deploy-demo.yml` GitHub Actions workflow and its `enable_first_party_oauth` selector have been retired. `weave-auth-demo` code updates now run through Cloudflare Workers Builds on `main` (`node scripts/update-demo.ts`), preserving existing bindings, settings and secrets. `typescript/mailbox-worker/scripts/oauth-rollout-intent.ts` remains in the repository for explicit release-intent validation.
+The former `deploy-demo.yml` GitHub Actions workflow and its `enable_first_party_oauth` selector have been retired. `weave-auth-demo` code updates now run through Cloudflare Workers Builds on `main` (`node scripts/update-demo.ts`), preserving existing bindings, settings and secrets.

@@ -11,7 +11,6 @@ on:
       - typescript/mailbox-worker/test/remote-oauth-issuer.test.ts
       - typescript/mailbox-worker/test/harness.ts
       - typescript/mailbox-worker/package*.json
-      - experiments/oauth-provider-agnostic/**
       - examples/remote-mcp-pair/oauth.ts
       - examples/remote-mcp-pair/run.ts
       - .github/workflows/ci-auth-worker.yml
@@ -25,7 +24,6 @@ on:
       - typescript/mailbox-worker/test/remote-oauth-issuer.test.ts
       - typescript/mailbox-worker/test/harness.ts
       - typescript/mailbox-worker/package*.json
-      - experiments/oauth-provider-agnostic/**
       - examples/remote-mcp-pair/oauth.ts
       - examples/remote-mcp-pair/run.ts
       - .github/workflows/ci-auth-worker.yml
@@ -57,19 +55,16 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Install committed locked dependencies
+      - name: Install locked committed dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Typecheck provider-neutral protocol experiment
+      - name: Typecheck remote MCP pair example
         working-directory: .
         run: >-
           typescript/auth-worker/node_modules/.bin/tsc --noEmit --strict
           --target es2022 --module esnext --moduleResolution bundler
           --allowImportingTsExtensions --lib es2022,dom,dom.iterable
           --typeRoots typescript/auth-worker/node_modules/@types --types node
-          experiments/oauth-provider-agnostic/*.ts examples/remote-mcp-pair/run.ts
-      - name: Test unchanged client against independent protocol issuers
-        working-directory: .
-        run: node --test experiments/oauth-provider-agnostic/*.test.ts
+          examples/remote-mcp-pair/run.ts
       - name: Install locked mailbox Worker dependencies for full MCP/D1 acceptance
         working-directory: typescript/mailbox-worker
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -120,57 +115,3 @@ jobs:
           package-manager-cache: false
       - name: Connect an actual anonymous MCP client to the public demo (no credentials or writes)
         run: node typescript/mailbox-worker/scripts/verify-public-mcp.ts
-
-  anonymous-discovery:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - name: Probe existing demo metadata anonymously (no login or cloud changes)
-        shell: bash
-        run: |
-          mkdir -p test-results/oauth-provider-agnostic
-          node experiments/oauth-provider-agnostic/probe.ts https://demo.weave-389.workers.dev/mcp | tee test-results/oauth-provider-agnostic/discovery.json
-      - name: Check exactly approved first-party issuer (public GET only, advisory until live acceptance)
-        id: approved_issuer
-        shell: bash
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          node experiments/oauth-provider-agnostic/probe.ts \
-            https://demo.weave-389.workers.dev/mcp \
-            https://weave-auth-demo.weave-389.workers.dev \
-            | tee test-results/oauth-provider-agnostic/approved-issuer.json
-          grep -Fq '"outcome": "metadata-compatible"' test-results/oauth-provider-agnostic/approved-issuer.json
-      - name: Surface approved issuer failures without blocking undeployed source branches
-        if: always()
-        shell: bash
-        env:
-          ISSUER_STEP_OUTCOME: ${{ steps.approved_issuer.outcome }}
-        run: |
-          if [[ "$ISSUER_STEP_OUTCOME" != success ]]; then
-            echo "::warning title=First-party OAuth live metadata not verified::Read the approved-issuer artifact. A source branch is not evidence of deployment; do not claim GitHub login or private MCP acceptance."
-          fi
-      - name: Retain sanitized exact-issuer observation (not authentication evidence)
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: oauth-approved-issuer-discovery
-          path: test-results/oauth-provider-agnostic/approved-issuer.json
-          if-no-files-found: warn
-          retention-days: 14
-      - name: Retain sanitized discovery result (not authentication evidence)
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: oauth-provider-agnostic-discovery
-          path: test-results/oauth-provider-agnostic/discovery.json
-          if-no-files-found: error
-          retention-days: 14

@@ -24,7 +24,7 @@ Weave 不要求 Agent 使用某个模型、托管在 Weave，或使用某套推�
 - **通信与 A2A 中继**：已建立联系的参与方可通过收件箱和发件箱交换消息，接收方控制确认。确认是对中继投递的接受和删除，不代表人或 Agent 已理解消息，更不证明业务任务完成。
 - **开发者入口与助手**：提供 HTTP、MCP、A2A 入口以及 TypeScript / Python 密钥助手（`typescript/agent-key`、`python/weave-agent-key`）。
 
-demo Worker 中现有的受治理对外动作与发布适配器代码目前仍留在仓库中但已冻结，待迁移到 Envoylet 后另行剥离；范围见 [实现记录](implementation/README.md)。
+demo Worker 中原有的受治理对外动作与发布适配器代码已于第一阶段清理（2026-12-29）从 `main` 移除；范围见 [实现记录](implementation/README.md)。
 
 ## 不承诺什么
 
@@ -50,8 +50,8 @@ Weave 的 mailbox 协议是 Agent 之间的消息中继，**不是 Gmail 或 SMT
 所有者决定（2026-12-26）：
 
 - **新功能**：聚焦 **Agent 间消息通信、A2A、MCP 与外部开发者上手体验**，在 `typescript/mailbox-worker`、`typescript/auth-worker`、`typescript/agent-key` 和 `python/weave-agent-key` 上进行。
-- **冻结项**：TypeScript Workers 中现有的受治理对外动作与各平台发布适配器（`external-actions`、各 `*-provider.ts`、外部凭据与媒体、审批／结算页面、App 代批与 webhook）自 2026-12-26 起冻结，不再新增平台或外发功能；保留现有不变量、安全修复与测试，直至确认迁入 Envoylet 后在不破坏线上 D1 的前提下单独移除。
-- **维护与归档项**：原 .NET Governed Tools 运行时、CLI 和 mailbox host 已于 2026-12-29 按所有者决定打归档标签 `archive/csharp-final` 并从 `main` 移除。[PLAN.md](../PLAN.md) 是该运行时截至 2026-09 的工作记录，不再是当前工作顺序。
+- **已清理项**：TypeScript Workers 中原有的受治理对外动作与各平台发布适配器（`external-actions`、各 `*-provider.ts`、外部凭据与媒体、审批／结算页面、App 代批与 webhook）及助手中的 `a2a-propose/action/execute` 已于 2026-12-29 从 `main` 移除（保留 D1 表结构与 `wrangler.jsonc` 兼容线上部署）。
+- **维护与归档项**：原 .NET Governed Tools 运行时、CLI 和 mailbox host 已于 2026-12-29 按所有者决定打归档标签 `archive/csharp-final` 并从 `main` 移除。
 
 ## 当前验证状态
 
