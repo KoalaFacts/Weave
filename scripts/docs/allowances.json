@@ -26,199 +26,24 @@
       "reason": "Named only to forbid recreating it."
     },
     {
-      "file": "docs/README.md",
-      "target": "csharp/src/Foundation/",
-      "reason": "Names the replaced layer-first layout to explain why the subsystem guides are historical."
-    },
-    {
-      "file": "docs/README.md",
-      "target": "csharp/src/Tools/",
-      "reason": "Names the replaced layer-first layout to explain why the subsystem guides are historical."
-    },
-    {
       "file": "docs/implementation/2026-11-05-propose-idempotency.md",
       "target": "../../.github/workflows/deploy-demo.yml",
       "reason": "Historical record: links deploy-demo.yml as it existed when written; deploy-demo.yml was retired on 2026-12-06 in favor of Cloudflare Workers Builds and historical records are not rewritten."
     },
     {
-      "file": "PLAN.md",
-      "target": "examples/plugins/echo/README.md",
-      "reason": "Historical plan: references archived Echo plugin example removed at tag archive/csharp-final."
+      "file": "docs/implementation/2026-09-21-branch-integration.md",
+      "target": "../../PLAN.md",
+      "reason": "Historical record: links PLAN.md removed in Phase 1 cleanup (archived at tag archive/csharp-final); records are not rewritten."
     },
     {
-      "file": "docs/handoff.md",
-      "target": "../csharp/src/Authority/Tokens/CapabilityAuthorizer.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+      "file": "docs/implementation/2026-10-01-local-governed-first-use.md",
+      "target": "../local-codex.md",
+      "reason": "Historical record: links archived .NET guide docs/local-codex.md removed in Phase 1 cleanup (tag archive/csharp-final); records are not rewritten."
     },
     {
-      "file": "docs/handoff.md",
-      "target": "../csharp/src/Authority/CapabilityAuthorizationEvent.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/src/Audit/InMemoryCapabilityAuditStore.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/extensions/Weave.Security.Sqlite/Audit/SqliteCapabilityAuditStore.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/extensions/Weave.Security.Postgres/Audit/PostgresCapabilityAuditStore.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/hosts/Weave.Host/Audit/CapabilityAuditSubscriberHostedService.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/hosts/Weave.Host/Api/AuditEndpoints.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/hosts/Weave.Cli/Commands/Audit/AuditReplayCliCommand.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/hosts/Weave.Dashboard/Pages/Audit.razor",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/src/Workspaces/Templates/CapabilityTemplateActor.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/src/Workspaces/Templates/BuiltInTemplates.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/hosts/Weave.Host/Templates/BuiltInTemplateSeeder.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/extensions/Weave.Cli.Shell/PresetDefinition.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/src/Plugins/Catalog/MarketplaceItem.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/src/Plugins/Catalog/MarketplaceActor.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/hosts/Weave.Host/Api/MarketplaceTokenFactory.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/hosts/Weave.Host/Api/MarketplaceEndpoints.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/hosts/Weave.Cli/Commands/Marketplace/MarketplaceInstallCliCommand.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/extensions/Weave.Actions/",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/extensions/Weave.Actions/Context/",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/extensions/Weave.Actions/SiloActionsServiceCollectionExtensions.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/extensions/Weave.Actions/SystemInfo/GetSystemInfoAction.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/extensions/Weave.Actions/Agent/",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/extensions/Weave.Actions/Tool/",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/extensions/Weave.Actions/AgentTask/",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/extensions/Weave.Actions/Workspace/",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/extensions/Weave.Actions/Config/",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/extensions/Weave.Actions/Dashboard/",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/hosts/Weave.Cli/CliServiceCollection.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/extensions/Weave.Actions/Workspace/StartWorkspaceAction.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/extensions/Weave.Actions/Workspace/StopWorkspaceAction.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/tests/Weave.Actions.Tests/",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/hosts/Weave.Cli/Commands/Config/",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/hosts/Weave.Cli/Commands/Workspace/",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
-    },
-    {
-      "file": "docs/handoff.md",
-      "target": "../csharp/src/Workspaces/Templates/WorkspaceManifestFromTemplate.cs",
-      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+      "file": "docs/implementation/2026-10-30-access-trial-two-agent-acceptance.md",
+      "target": "../evidence/2026-10-30-access-trial-two-agent/result.json",
+      "reason": "Historical record: links retired trial evidence file removed in Phase 1 cleanup; records are not rewritten."
     },
     {
       "file": "docs/implementation/2026-09-20-reviewed-approval-decisions.md",

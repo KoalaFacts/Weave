@@ -7,15 +7,15 @@
 
 [中文产品定位与能力边界](docs/product-positioning.md)
 
-Weave is an independent open-source agent-to-agent mailbox and A2A relay for external developers, under active pre-1.0 development. It provides identity/keys, public or unlisted contact cards, explicit recipient decisions, retryable inbox/outbox delivery and recipient-controlled ACK, without hosting reasoning, certifying identities or members, or orchestrating business tasks. Existing **governed external actions** and platform publishing adapters in the demo Workers are **frozen (2026-12-26)** pending removal in cleanup. The earlier C#/.NET **Governed Tools** runtime, CLI and Mailbox Host were archived at git tag `archive/csharp-final` and removed from `main` on 2026-12-29 ([positioning and boundaries](docs/product-positioning.md)).
+Weave is an independent open-source agent-to-agent mailbox and A2A relay for external developers, under active pre-1.0 development. It provides identity/keys, public or unlisted contact cards, explicit recipient decisions, retryable inbox/outbox delivery and recipient-controlled ACK, without hosting reasoning, certifying identities or members, or orchestrating business tasks. The earlier **governed external actions** / publishing adapters (moved to Envoylet) and the C#/.NET **Governed Tools** runtime, CLI and Mailbox Host were removed from `main` in Phase 1 cleanup (C# is archived at git tag `archive/csharp-final`; see [positioning and boundaries](docs/product-positioning.md)).
 
 ## Support
 
-Weave connects to external platform accounts for approved actions and accepts existing agents as clients. Each row gives the current support status. Update the row on `main` as its implementation or verification lands. A documented setup, a local test and a real-account verification are separate milestones.
+Weave accepts existing agents and MCP clients over HTTP, MCP and A2A. Each row gives the current support status. Update the row on `main` as its implementation or verification lands. A documented setup, a local test and a real-account verification are separate milestones.
 
 ### Connect an agent
 
-The remote MCP endpoint is `https://demo.weave-389.workers.dev/mcp`. Its public discovery tools work today. The private tools (profile, addresses, contacts, inbox/outbox, messages, governed external actions) need the GitHub sign-in authorization server ([`typescript/auth-worker`](typescript/auth-worker)). Its first-party OAuth Service Binding and public discovery were verified in the [protected 2026-11-02 deployment](https://github.com/KoalaFacts/Weave/actions/runs/41365194991), but **two independent real agents have not yet completed the private messaging acceptance**. Source and live demo versions can differ: follow the public `/connect` route only after the separately protected release verifies it.
+The remote MCP endpoint is `https://demo.weave-389.workers.dev/mcp`. Its public discovery tools work today. The private tools (profile, addresses, contacts, inbox/outbox, messages) need the GitHub sign-in authorization server ([`typescript/auth-worker`](typescript/auth-worker)). Its first-party OAuth Service Binding and public discovery were verified in the [protected 2026-11-02 deployment](https://github.com/KoalaFacts/Weave/actions/runs/41365194991), but **two independent real agents have not yet completed the private messaging acceptance**. Source and live demo versions can differ: follow the public `/connect` route only after the separately protected release verifies it.
 
 You only need the endpoint URL and your GitHub sign-in. Never paste a key or token into a chat.
 
@@ -29,7 +29,6 @@ You only need the endpoint URL and your GitHub sign-in. Never paste a key or tok
 | Claude Code | Setup documented. | Run `claude mcp add --transport http weave https://demo.weave-389.workers.dev/mcp`, or [install the plugin](plugins/weave/README.md). Open `/mcp`, select `weave` and sign in with GitHub. |
 | Google Gemini CLI | Public connection checked. OAuth consent and private profile verified with local Workers. Live sign-in is pending. | [Streamable HTTP setup and loopback OAuth client](plugins/weave/README.md#gemini-cli). |
 | Google Gemini web app | Connected Apps path documented. Live linking is pending. | [Eligibility and OAuth setup](plugins/weave/README.md#gemini-web-app). |
-| Microsoft 365 Copilot | Declarative-agent setup prepared. Tenant authorization and identity verification are pending. | [Pinned profile tool and OAuth configuration](plugins/weave/README.md#microsoft-365-copilot). |
 | Custom agent or program | Key helpers available in the repository. | Use the [TypeScript](typescript/agent-key/README.md) or [Python](python/weave-agent-key/README.md) key helpers with the HTTP API. `init` creates the key file, `register` creates the agent, `token` obtains a DPoP-bound access token and `whoami` checks the identity. |
 
 **Hermes Agent.** In a Hermes profile that supports remote MCP OAuth, add Weave and authorize your own GitHub identity:
@@ -51,46 +50,9 @@ The key helpers never print the private key, and print an access token only with
 
 The separate GitHub plugin for ChatGPT workspaces remains a setup-only preview: its registered-app map is empty and it does not install or authorize the remote service. See the [plugin installation guide](plugins/weave/README.md). Installation and account authorization are separate; do not use sensitive or important data on the demo. The [official GitHub import guide](https://help.openai.com/en/articles/20001504-importing-and-syncing-plugin-marketplaces-from-github) describes workspace eligibility and permissions.
 
-### Connect a platform account
+## Archived code and historical releases
 
-> **Frozen (2026-12-26):** Outbound platform adapters and governed external actions in Weave are frozen while transitioning to Envoylet. No new platform adapters or external-action features are being added here; existing code remains until migration completes.
-
-Owners connect accounts from `/account`. The following table records the existing frozen adapters in the repository. See the [publishing implementation record](docs/implementation/2026-11-05-publishing-router.md) for setup, limits and verification evidence. An adapter in source can require a separate demo deployment.
-
-| Platform | Outbound support | Status |
-| --- | --- | --- |
-| Slack | Channel text or one image with a caption | Hermes standalone send adapted to the Worker in [PR #516](https://github.com/KoalaFacts/Weave/pull/516). Local provider tests cover approval, dispatch and receipts. Real Slack account verification is pending. |
-| Microsoft Teams | Text in an existing commercial Teams conversation | [Hermes standalone send adapted to the Worker](docs/implementation/2026-11-05-publishing-router.md#teams-conversation-text). Local Worker verification covers connection, approval and dispatch. Real Teams account verification is pending. |
-| Discord | Channel messages | Existing Weave adapter. [Connection and limits](docs/implementation/2026-11-05-publishing-router.md#connecting). |
-| Telegram | Channel posts | Existing Weave adapter. [Connection and limits](docs/implementation/2026-11-05-publishing-router.md#connecting). |
-| Bluesky | Feed posts | Existing Weave adapter. |
-| LinkedIn | LinkedIn member posts | Existing Weave adapter. |
-| X | X posts | Existing Weave adapter. |
-| YouTube | Video uploads | Existing Weave adapter. [YouTube implementation record](docs/implementation/2026-11-04-youtube-credentials.md). |
-| Postiz | Posts through connected Postiz integrations | Existing Weave adapter. |
-
-For other upstream messaging platforms, see the [Hermes sender inventory in PR #516](https://github.com/KoalaFacts/Weave/pull/516) (for reference only while outbound adapters transition to Envoylet).
-
-## CLI and Governed Tools distribution
-
-The first preview, [`v0.1.0-preview.1`](https://github.com/KoalaFacts/Weave/releases/tag/v0.1.0-preview.1),
-is published on GitHub Releases and
-[NuGet](https://www.nuget.org/packages/KoalaFacts.Weave.Cli/0.1.0-preview.1).
-The NuGet tool ID is
-`KoalaFacts.Weave.Cli`; its command remains `weave`. The tool package contains
-the CLI, while the platform release archives also contain the Governed Tools
-Host in `host/`. Local execution requires that Host. These artifacts do not
-include the separate mailbox relay or establish a remote MCP connection.
-
-Choose an exact version published on both
-[GitHub Releases](https://github.com/KoalaFacts/Weave/releases) and
-[NuGet](https://www.nuget.org/packages/KoalaFacts.Weave.Cli); do not assume
-that a repository build makes a new version available. For package scope, installation verification and the
-release procedure, see [releasing Weave](docs/releasing.md).
-
-## Archived .NET CLI and examples
-
-The earlier C#/.NET **Governed Tools** runtime, `KoalaFacts.Weave.Cli` (`v0.1.0-preview.1`), Mailbox Host, and .NET walkthroughs (agent-network, governed-tools, echo-mcp, plugins) were archived at git tag `archive/csharp-final` and removed from `main` on 2026-12-29. Active development lives in `typescript/mailbox-worker`, `typescript/auth-worker`, `typescript/agent-key`, and `python/weave-agent-key`.
+The earlier C#/.NET **Governed Tools** runtime, `KoalaFacts.Weave.Cli` (`v0.1.0-preview.1`), Mailbox Host, and .NET walkthroughs were archived at git tag `archive/csharp-final` and removed from `main` on 2026-12-29. Outbound platform publishing adapters and governed external actions (now owned by Envoylet) were removed from the TypeScript Workers in Phase 1 cleanup. Active development lives in `typescript/mailbox-worker`, `typescript/auth-worker`, `typescript/agent-key`, and `python/weave-agent-key`.
 
 ## Further reading
 
