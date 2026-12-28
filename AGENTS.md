@@ -15,9 +15,9 @@ Weave's primary direction is an **independent-agent network** with contact, inbo
 
 **Public demo sign-in is open (owner decision, 2026-11-05).** Any GitHub account may sign in to the public demo (`weave-auth-demo`) for testing. `WEAVE_TRIAL_GITHUB_SUBJECTS` is an optional allowlist that the owner may set. Do not make it mandatory again, or reintroduce a required 2–10 trial cohort, without a new explicit owner instruction. This decision supersedes the earlier #236 "never configure Everyone" trial-cohort requirement. #357 reintroduced that requirement and was reverted for this reason. A malformed allowlist still fails closed.
 
-**Implementation focus and sibling products (owner decision, 2026-12-26; supersedes 2026-11-10).** Weave is an **independent open-source agent-to-agent communication network and A2A mailbox relay** for external developers (identity/keys, addresses/cards, explicit contacts, inbox/outbox, ACK, MCP/HTTP/A2A entrypoints, and key helpers). **Governed external actions and the publishing router in the TypeScript Workers are frozen (owner decision, 2026-12-26):** do not add new platform adapters or external-action features in Weave; preserve existing invariants, security fixes and tests until migration to Envoylet is confirmed and removal is explicitly scheduled. Remaining non-messaging capabilities belong to the sibling products: **Envoylet** owns Agent resources, external platform credentials and governed outbound actions/publishing; **AI Office** owns business-owner workspaces, roles, tasks, handoffs and decision inboxes. Weave learns no concepts from either and exposes no product-specific interface. New product features go in the TypeScript Workers (`typescript/mailbox-worker`, `typescript/auth-worker`) and key helpers (`typescript/agent-key`, `python/weave-agent-key`) for agent-to-agent messaging and A2A. Everything under `csharp/` remains in `main` under maintenance: fix defects, security issues and dependencies and keep its guarantees and tests, but add no product features there without a new owner instruction. See [product positioning](docs/product-positioning.md).
+**Implementation focus and sibling products (owner decision, 2026-12-26; updated 2026-12-29).** Weave is an **independent open-source agent-to-agent communication network and A2A mailbox relay** for external developers (identity/keys, addresses/cards, explicit contacts, inbox/outbox, ACK, MCP/HTTP/A2A entrypoints, and key helpers). **Governed external actions and the publishing router in the TypeScript Workers are frozen (owner decision, 2026-12-26)** pending removal in the Phase 1 cleanup. Remaining non-messaging capabilities belong to the sibling products: **Envoylet** owns Agent resources, external platform credentials and governed outbound actions/publishing; **AI Office** owns business-owner workspaces, roles, tasks, handoffs and decision inboxes. Weave learns no concepts from either and exposes no product-specific interface. Product features go in the TypeScript Workers (`typescript/mailbox-worker`, `typescript/auth-worker`) and key helpers (`typescript/agent-key`, `python/weave-agent-key`) for agent-to-agent messaging and A2A. **The C#/.NET Governed Tools / CLI / Mailbox Host codebase was archived at tag `archive/csharp-final` and removed from `main` (owner decision, 2026-12-29).** See [product positioning](docs/product-positioning.md).
 
-The .NET Governed Tools capability, its durable journal and approval guarantees are described in [Governed Tools current state](docs/contributing.md#governed-tools-current-state); preserve them.
+The .NET Governed Tools capability, its durable journal and approval guarantees are described in [Governed Tools current state](docs/contributing.md#governed-tools-current-state-archived).
 
 ## Security invariants
 
@@ -35,20 +35,21 @@ When adding an ingress, test equivalent authorization and outcome semantics thro
 
 ## Build and verification
 
-Use the .NET 11 SDK with the .NET 10 runtime and Node.js 24 or later; [build details](docs/contributing.md#build-and-verification-details) covers SDK pinning, lockfiles, TypeScript rules, test libraries, browser tests and documentation checks. For code, dependency or build changes run:
+Use Node.js 24+ and Python 3.12+; [build details](docs/contributing.md#build-and-verification-details) covers TypeScript rules, test libraries, browser tests and documentation checks. For code, dependency or build changes run the suites matching the areas touched:
 
 ```bash
 python3 -m unittest discover -s scripts/tests -v
-dotnet restore csharp/Weave.slnx
-dotnet restore csharp/Weave.slnx --locked-mode
-dotnet build csharp/Weave.slnx --no-restore -c Release
-dotnet test --solution csharp/Weave.slnx --no-build -c Release
+cd typescript/agent-key && npm ci && npm run build && npm run typecheck && npm test
+WEAVE_REQUIRE_CRYPTOGRAPHY=1 PYTHONPATH=python/weave-agent-key python3 -m unittest discover -s python/weave-agent-key/tests -v
+cd typescript/mailbox-worker && npm ci && npm run build && npm run typecheck && npm test
+cd typescript/auth-worker && npm ci && npm run build && npm run typecheck && npm run test:portable && npm run test:workerd
+cd scripts/docs && npm ci && npm run typecheck && npm test && npm run check
 ```
 
-For a focused test run after building:
+For a focused mailbox-worker test run after building:
 
 ```bash
-dotnet test --project csharp/tests/Weave.Security.Tests/Weave.Security.Tests.csproj --no-build -c Release
+cd typescript/mailbox-worker && npm run test:files -- test/agent-key-mailbox.test.ts
 ```
 
 Test libraries, regression and coverage rules, browser tests, warnings and the documentation checker are in [build details](docs/contributing.md#build-and-verification-details); follow them for every change.

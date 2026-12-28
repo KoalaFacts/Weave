@@ -1,0 +1,116 @@
+name: CI / repo checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  playwright-sandbox-tests:
+    name: Playwright sandbox tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+      - name: Test Playwright AppArmor profile helper
+        run: python3 -m unittest discover -s scripts/tests -v
+
+  agent-key-helper:
+    name: TypeScript agent key helper
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Install locked helper dependencies
+        working-directory: typescript/agent-key
+        run: npm ci --ignore-scripts
+      - name: Check TypeScript
+        working-directory: typescript/agent-key
+        run: npm run typecheck
+      - name: Test key files and CLI output
+        working-directory: typescript/agent-key
+        run: npm test
+      - name: Check the packaged command builds
+        working-directory: typescript/agent-key
+        run: npm run build && node dist/cli.js init "$RUNNER_TEMP/agent-key-smoke.jwk"
+
+  python-agent-key-helper:
+    name: Python agent key helper
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install the hash-locked helper requirements
+        run: python -m pip install --require-hashes -r python/weave-agent-key/requirements.txt
+      - name: Check the helper dependency imports
+        run: python -c "import cryptography.hazmat.primitives.asymmetric.ed25519"
+      - name: Test key files, client, CLI output and wire vectors
+        env:
+          WEAVE_REQUIRE_CRYPTOGRAPHY: '1'
+        run: python -m unittest discover -s python/weave-agent-key/tests -v
+
+  docs-check:
+    name: Documentation links and paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: scripts/docs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install locked checker dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check TypeScript
+        run: npm run typecheck
+      - name: Test the checker
+        run: npm test
+      - name: Check links, anchors, the docs index and named paths
+        run: npm run check
+
+  dependency-review:
+    name: Dependency Review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+      - name: Dependency Review
+        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v4
+        with:
+          fail-on-severity: high
+          license-check: true
+          comment-summary-in-pr: never

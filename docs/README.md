@@ -21,11 +21,9 @@
 
 ## Current source layout
 
-The C#/.NET code is flat by feature: product features are direct children of `csharp/src/` (for example `Agents`,
-`Authority`, `Contacts`, `Invocations`, `Mailboxes`, `Plugins`, `Resources`, `Workspaces`), hosts compose them in
-`csharp/hosts/`, and opt-in provider and runtime dependencies live in `csharp/extensions/`. The project table and the
-rules for adding code are in [contributor rules](contributing.md#ownership-and-composition). TypeScript packages, including the demo
-Workers, are under `typescript/`.
+The active codebase consists of the TypeScript Workers (`typescript/mailbox-worker/`, `typescript/auth-worker/`), the
+key helpers (`typescript/agent-key/`, `python/weave-agent-key/`), and the shared wire contract (`protocol/`). The
+earlier C#/.NET implementation was archived at git tag `archive/csharp-final` and removed from `main` on 2026-12-29.
 
 ## Historical subsystem guides
 
@@ -114,9 +112,9 @@ The action layer is the shared seam between the silo HTTP API and the frontends 
 | `ActionResult<T>` + `ActionFailure` | typed success-or-failure envelope; reasons enumerated for stable UX branching | `Weave.Actions/Context/` |
 | Per-feature action class | takes typed `HttpClient` via DI; owns its wire DTO + `JsonSerializerContext` | `Weave.Actions/<Verb>/` |
 | `AddSiloActions(...)` | composition extension; registers `HttpClient<TAction>` per verb | `Weave.Actions/SiloActionsServiceCollectionExtensions.cs` |
-| Frontend bindings | `ConsoleActionPrompter`/`ConsoleActionReporter` (CLI) | `csharp/extensions/Weave.Cli.Shell/` |
+| Frontend bindings | `ConsoleActionPrompter`/`ConsoleActionReporter` (archived Weave.Cli.Shell) | archived (`archive/csharp-final`) |
 
-The planned Phase 0 and Phase 1 verbs and the later ones (channels, skills, templates, marketplace, audit, workspace start/stop/watch) are actions under `csharp/extensions/Weave.Actions/`; the old `WorkspaceApiClient` path is gone.
+The planned Phase 0 and Phase 1 verbs and the later ones (channels, skills, templates, marketplace, audit, workspace start/stop/watch) lived under archived Weave.Actions (tag `archive/csharp-final`); the old `WorkspaceApiClient` path is gone.
 
 ## Key Patterns
 

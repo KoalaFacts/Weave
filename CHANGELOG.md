@@ -2,8 +2,8 @@
 
 Releases of the TypeScript Workers (`typescript/mailbox-worker` and `typescript/auth-worker`), which deploy to the
 public demo from `main` via Cloudflare Workers Builds and are tagged/published through
-`.github/workflows/release-workers.yml`. Versions follow SemVer; the two Workers share one version. The `csharp/`
-implementation is in maintenance and is not versioned here.
+`.github/workflows/release-workers.yml`. Versions follow SemVer; the two Workers share one version. The archived C#/.NET
+implementation (tag `archive/csharp-final`) is not versioned here.
 
 ## 0.12.0 — 2026-11-29
 

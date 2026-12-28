@@ -2,7 +2,9 @@
 
 These rules are as binding as [AGENTS.md](../AGENTS.md), which is the short entry point and links here. They were moved out of AGENTS.md unchanged on 2026-11-15 so the entry point stays readable; change a rule here only with evidence it is obsolete.
 
-## Governed Tools current state
+## Governed Tools current state (archived)
+
+> **Historical note (2026-12-29):** The C#/.NET Governed Tools runtime, CLI, and Mailbox Host were archived at git tag `archive/csharp-final` and removed from `main`. The notes below describe that archived state.
 
 The existing **Governed Tools** Agent Control Plane remains a separate capability for agents and integrations. A Weave-hosted reasoning loop is not a product requirement. Do not make marketplaces, broad provider catalogues, model routing, email/SMS infrastructure, or a universal workflow engine prerequisites for contact/message delivery or a concrete governed use case.
 
@@ -67,9 +69,7 @@ Persisted Orleans field IDs are append-only: never renumber or reuse them. Keep 
 
 The commands themselves are in [AGENTS.md](../AGENTS.md#build-and-verification).
 
-Run commands from the repository root with the .NET 11 SDK and the .NET 10 runtime, and check `dotnet --version`. `csharp/src/Weave.csproj`, the CLI and their focused tests target `net10.0;net11.0`; other projects target .NET 10. `global.json` uses the baseline `11.0.100` with `rollForward: latestMajor` and `allowPrerelease: false`, so the newest installed GA SDK (.NET 11) is selected; the baseline matches the Roslyn version referenced by the source generator (5.12.0, shipped in SDK 11.0.100; an older compiler fails the build with CS9057). Shared CI setup installs the `10.x` and `11.x` GA channels (`dotnet-next-quality` defaults to `ga`); `WeaveILLinkTasksVersion` and `WeaveILLinkTasksNextVersion` in `csharp/Directory.Packages.props` pin the ILLink pack per target so lockfiles do not move with the SDK; bump them, and regenerate lockfiles, when CI moves to a newer SDK (see `csharp/Directory.Build.targets`). CI does not install the baseline as an exact SDK. Keep locked restore and security auditing enabled; an SDK-driven dependency graph change requires deliberate lockfile regeneration and verification. Most projects target .NET 10. Package versions are centralized in `csharp/Directory.Packages.props`, except the explicitly opted-out generator project. Regenerate affected lockfiles after dependency changes; do not hand-edit their hashes.
-
-Node.js 24+ is the minimum for every Node package, tool, example and test fixture; CI selects Node 24. Command-process fixtures run their `.ts` worker directly with no npm install.
+Node.js 24+ is the minimum for every Node package, tool, example and test fixture; CI selects Node 24. Python helpers require Python 3.12+ (`python/weave-agent-key/requirements.txt` installed with `--require-hashes`). The C#/.NET codebase and NuGet build rules are archived at git tag `archive/csharp-final`.
 
 Write new Node tools and tests in TypeScript (`.ts`), using Node 24 native type stripping and a separate type-check gate. Never add or generate `.cjs`, `.mjs`, `.cts` or `.mts` files. Keep explicit import extensions and erasable TypeScript syntax. Preserve executed data-migration content bytes, checksums and identities. A source-file rename must retain the original checksum inputs and prove that completed records are recognized without rerunning conversion. Historical migration artifacts are excluded from annotation-only edits; ordinary tools are checked separately from runtime tests.
 

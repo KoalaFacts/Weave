@@ -1,5 +1,7 @@
 # Coverage scope and evidence
 
+> **Historical guide.** Covers the archived C#/.NET coverage gate (`archive/csharp-final`).
+
 The repository requires at least 90% line coverage for every project, with no exceptions or per-project carve-outs. The tested-owner gate repairs the existing test-project-based command without silently converting it into a new all-runtime-project requirement. Its successful exit establishes only the named tested-owner scope, not broader policy compliance or permission to merge.
 
 ## Explicit ownership

@@ -2,7 +2,7 @@
 
 A separate, opt-in HTTP host transports opaque contact/inbox/outbox data over SQLite. It does not run agent reasoning, certify identities or members, decrypt payloads, or execute business work. The schema is [`mailbox.schema.json`](mailbox.schema.json); select the named `$defs` entry for each route below. This is the first protocol revision.
 
-The sections up to [Host startup](#host-startup) describe the C# `Weave.Mailbox.Host` profile, authenticated by operator-provisioned mailbox controls. The TypeScript Worker relay authenticates agents with their own Ed25519 keys instead; see the [Worker relay profile](#worker-relay-profile).
+The sections up to [Host startup](#host-startup-archived) describe the C# `Weave.Mailbox.Host` profile, authenticated by operator-provisioned mailbox controls. The TypeScript Worker relay authenticates agents with their own Ed25519 keys instead; see the [Worker relay profile](#worker-relay-profile).
 
 ## Control and discovery
 
@@ -55,9 +55,9 @@ The pilot has at most two streams per mailbox and 100 overall; no application ev
 
 Failures return `application/problem+json` with `status`, `title`, and `code`: 400 invalid, 401 unauthenticated, 404 forbidden/unavailable (same shape to avoid cross-mailbox existence disclosure), 409 conflict, 410 expired, 413 tooLarge, 429 capacity, 503 storage. No exception details, credentials, or bodies are logged. SQLite uses short synchronous calls with cancellation checkpoints and a five-second native busy bound; a native call cannot be interrupted midway.
 
-## Host startup
+## Host startup (archived)
 
-Build/run `csharp/hosts/Weave.Mailbox.Host/Weave.Mailbox.Host.csproj` with .NET 10. Configure `Mailbox__DatabasePath` and explicit `Mailbox__Controls__0__MailboxId` / `Mailbox__Controls__0__Sha256` environment variables (additional indexed controls as needed). No example secret is supplied. Existing storage is required by default; explicitly set `Mailbox__AllowCreateStorage=true` only for a new file. `ASPNETCORE_URLS` sets the listen address. Control configuration is trusted operator-only configuration and is never accepted from HTTP JSON. Revocation is an in-process trusted operator composition operation; restart with a removed credential keeps it revoked. Protect retained storage and back it up according to the operator's policy.
+The C#/.NET `Weave.Mailbox.Host` reference implementation was archived at git tag `archive/csharp-final` and removed from `main` on 2026-12-29. Configure `Mailbox__DatabasePath` and explicit `Mailbox__Controls__0__MailboxId` / `Mailbox__Controls__0__Sha256` environment variables when running that archived tag.
 
 ## Worker relay profile
 

@@ -36,14 +36,329 @@
       "reason": "Names the replaced layer-first layout to explain why the subsystem guides are historical."
     },
     {
-      "file": "examples/plugins/echo/README.md",
-      "target": "examples/plugins/echo/rust/target/debug/weave-echo-plugin-example",
-      "reason": "Build output that exists only after the documented cargo build."
-    },
-    {
       "file": "docs/implementation/2026-11-05-propose-idempotency.md",
       "target": "../../.github/workflows/deploy-demo.yml",
       "reason": "Historical record: links deploy-demo.yml as it existed when written; deploy-demo.yml was retired on 2026-12-06 in favor of Cloudflare Workers Builds and historical records are not rewritten."
+    },
+    {
+      "file": "PLAN.md",
+      "target": "examples/plugins/echo/README.md",
+      "reason": "Historical plan: references archived Echo plugin example removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/src/Authority/Tokens/CapabilityAuthorizer.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/src/Authority/CapabilityAuthorizationEvent.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/src/Audit/InMemoryCapabilityAuditStore.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/extensions/Weave.Security.Sqlite/Audit/SqliteCapabilityAuditStore.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/extensions/Weave.Security.Postgres/Audit/PostgresCapabilityAuditStore.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/hosts/Weave.Host/Audit/CapabilityAuditSubscriberHostedService.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/hosts/Weave.Host/Api/AuditEndpoints.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/hosts/Weave.Cli/Commands/Audit/AuditReplayCliCommand.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/hosts/Weave.Dashboard/Pages/Audit.razor",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/src/Workspaces/Templates/CapabilityTemplateActor.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/src/Workspaces/Templates/BuiltInTemplates.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/hosts/Weave.Host/Templates/BuiltInTemplateSeeder.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/extensions/Weave.Cli.Shell/PresetDefinition.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/src/Plugins/Catalog/MarketplaceItem.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/src/Plugins/Catalog/MarketplaceActor.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/hosts/Weave.Host/Api/MarketplaceTokenFactory.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/hosts/Weave.Host/Api/MarketplaceEndpoints.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/hosts/Weave.Cli/Commands/Marketplace/MarketplaceInstallCliCommand.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/extensions/Weave.Actions/",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/extensions/Weave.Actions/Context/",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/extensions/Weave.Actions/SiloActionsServiceCollectionExtensions.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/extensions/Weave.Actions/SystemInfo/GetSystemInfoAction.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/extensions/Weave.Actions/Agent/",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/extensions/Weave.Actions/Tool/",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/extensions/Weave.Actions/AgentTask/",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/extensions/Weave.Actions/Workspace/",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/extensions/Weave.Actions/Config/",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/extensions/Weave.Actions/Dashboard/",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/hosts/Weave.Cli/CliServiceCollection.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/extensions/Weave.Actions/Workspace/StartWorkspaceAction.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/extensions/Weave.Actions/Workspace/StopWorkspaceAction.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/tests/Weave.Actions.Tests/",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/hosts/Weave.Cli/Commands/Config/",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/hosts/Weave.Cli/Commands/Workspace/",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/handoff.md",
+      "target": "../csharp/src/Workspaces/Templates/WorkspaceManifestFromTemplate.cs",
+      "reason": "Historical guide: references archived C#/.NET path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/implementation/2026-09-20-reviewed-approval-decisions.md",
+      "target": "../../examples/governed-tools/README.md",
+      "reason": "Historical record: links archived .NET/example path removed at tag archive/csharp-final; records are not rewritten."
+    },
+    {
+      "file": "docs/implementation/2026-10-07-agent-contact-mailbox-mvp.md",
+      "target": "../../examples/agent-network/README.md",
+      "reason": "Historical record: links archived .NET/example path removed at tag archive/csharp-final; records are not rewritten."
+    },
+    {
+      "file": ".claude/skills/advance-weave/SKILL.md",
+      "target": "csharp/",
+      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
+    },
+    {
+      "file": ".claude/skills/advance-weave/SKILL.md",
+      "target": "csharp/Directory.Packages.props",
+      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
+    },
+    {
+      "file": ".claude/skills/advance-weave/harness-memory.md",
+      "target": "csharp/Directory.Packages.props",
+      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
+    },
+    {
+      "file": ".claude/skills/advance-weave/harness-memory.md",
+      "target": "csharp/",
+      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
+    },
+    {
+      "file": ".claude/skills/adversarial-review/SKILL.md",
+      "target": "csharp/src/",
+      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
+    },
+    {
+      "file": ".claude/skills/check-rules/SKILL.md",
+      "target": "csharp/src/",
+      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
+    },
+    {
+      "file": ".claude/skills/check-rules/SKILL.md",
+      "target": "csharp/tests/Weave.Security.Tests/CapabilityAuthorizerTests.cs",
+      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
+    },
+    {
+      "file": ".claude/skills/verify-weave/SKILL.md",
+      "target": "csharp/src/Invocations/",
+      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
+    },
+    {
+      "file": ".claude/skills/verify-weave/SKILL.md",
+      "target": "csharp/hosts/Weave.Host/",
+      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
+    },
+    {
+      "file": "ARCHITECTURE.md",
+      "target": "csharp/src/",
+      "reason": "Historical C#/.NET architecture layout retained pending Phase 2 rewrite (tag archive/csharp-final)."
+    },
+    {
+      "file": "ARCHITECTURE.md",
+      "target": "csharp/src/Weave.csproj",
+      "reason": "Historical C#/.NET architecture layout retained pending Phase 2 rewrite (tag archive/csharp-final)."
+    },
+    {
+      "file": "docs/contributing.md",
+      "target": "csharp/src/Invocations/InvokeTool/ToolActor.cs",
+      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
+    },
+    {
+      "file": "docs/contributing.md",
+      "target": "csharp/",
+      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
+    },
+    {
+      "file": "docs/contributing.md",
+      "target": "csharp/src/Weave.csproj",
+      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
+    },
+    {
+      "file": "docs/contributing.md",
+      "target": "csharp/src/",
+      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
+    },
+    {
+      "file": "docs/contributing.md",
+      "target": "csharp/src/Composition",
+      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
+    },
+    {
+      "file": "docs/contributing.md",
+      "target": "csharp/hosts/Weave.Host/Weave.Host.csproj",
+      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
+    },
+    {
+      "file": "docs/contributing.md",
+      "target": "csharp/hosts/Weave.Mailbox.Host/Weave.Mailbox.Host.csproj",
+      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
+    },
+    {
+      "file": "docs/contributing.md",
+      "target": "csharp/extensions/Weave.Mailboxes.Sqlite/Weave.Mailboxes.Sqlite.csproj",
+      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
+    },
+    {
+      "file": "docs/contributing.md",
+      "target": "csharp/extensions/Weave.AgentRuntime/Weave.AgentRuntime.csproj",
+      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
+    },
+    {
+      "file": "docs/contributing.md",
+      "target": "csharp/tools/Weave.SourceGen/Weave.SourceGen.csproj",
+      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
+    },
+    {
+      "file": "docs/contributing.md",
+      "target": "csharp/tests/.editorconfig",
+      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
+    },
+    {
+      "file": "docs/implementation/README.md",
+      "target": "csharp/",
+      "reason": "Historical ledger entry: names archived path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/implementation/README.md",
+      "target": "typescript/plugin-echo/package-lock.json",
+      "reason": "Historical ledger entry: names archived path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/implementation/README.md",
+      "target": "scripts/tests/test_dependency_license_evidence.py",
+      "reason": "Historical ledger entry: names archived path removed at tag archive/csharp-final."
+    },
+    {
+      "file": "docs/implementation/README.md",
+      "target": "scripts/acceptance/dependency_policy.py",
+      "reason": "Historical ledger entry: names archived path removed at tag archive/csharp-final."
     }
   ]
 }

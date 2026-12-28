@@ -51,7 +51,7 @@ Weave 的 mailbox 协议是 Agent 之间的消息中继，**不是 Gmail 或 SMT
 
 - **新功能**：聚焦 **Agent 间消息通信、A2A、MCP 与外部开发者上手体验**，在 `typescript/mailbox-worker`、`typescript/auth-worker`、`typescript/agent-key` 和 `python/weave-agent-key` 上进行。
 - **冻结项**：TypeScript Workers 中现有的受治理对外动作与各平台发布适配器（`external-actions`、各 `*-provider.ts`、外部凭据与媒体、审批／结算页面、App 代批与 webhook）自 2026-12-26 起冻结，不再新增平台或外发功能；保留现有不变量、安全修复与测试，直至确认迁入 Envoylet 后在不破坏线上 D1 的前提下单独移除。
-- **维护项**：`csharp/` 下的 Governed Tools 运行时、CLI 和 mailbox host 继续保留在 `main` 并处于维护状态：修复缺陷、安全问题和依赖更新，保持现有保证与测试，不再增加产品功能。[PLAN.md](../PLAN.md) 是该运行时截至 2026-09 的工作记录，不再是当前工作顺序。
+- **维护与归档项**：原 .NET Governed Tools 运行时、CLI 和 mailbox host 已于 2026-12-29 按所有者决定打归档标签 `archive/csharp-final` 并从 `main` 移除。[PLAN.md](../PLAN.md) 是该运行时截至 2026-09 的工作记录，不再是当前工作顺序。
 
 ## 当前验证状态
 
