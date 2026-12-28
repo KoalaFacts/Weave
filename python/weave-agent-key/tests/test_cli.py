@@ -226,6 +226,23 @@ class Relay(BaseHTTPRequestHandler):
             if parts.path == '/v1/inbox':
                 return self.reply(200, {'items': [{'senderAccountId': PEER_ID, 'envelope': {'payload': {'messageId': MESSAGE_ID}}}],
                                         'nextCursor': None, 'notices': []})
+            if parts.path == '/v1/inbox/events':
+                body = (
+                    ': pending\n\n'
+                    + f'id: {MESSAGE_ID}\nevent: message\ndata: '
+                    + json.dumps({'senderAccountId': PEER_ID, 'envelope': {'payload': {'messageId': MESSAGE_ID}}})
+                    + '\n\n'
+                    + f'id: {MISSING_MESSAGE_ID}\nevent: message\ndata: '
+                    + json.dumps({'senderAccountId': PEER_ID, 'envelope': {'payload': {'messageId': MISSING_MESSAGE_ID}}})
+                    + '\n\n'
+                ).encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/event-stream')
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if parts.path == f'/v1/outbox/{MESSAGE_ID}':
                 return self.reply(200, {'messageId': MESSAGE_ID, 'senderAccountId': ACCOUNT_ID, 'recipientAccountId': PEER_ID,
                                         'state': 'acknowledged', 'terminalAt': '2026-11-01T00:05:00Z'})
@@ -792,6 +809,45 @@ class CliTests(unittest.TestCase):
                 bad_results.append((code, stdout, stderr))
 
         for _, stdout, stderr in (exact, missing_exact, contacts, contact, missing_contact, *bad_results):
+            combined = stdout + stderr
+            self.assertNotIn(d, combined)
+            self.assertNotIn(ISSUED_TOKEN, combined)
+            self.assertNotIn('xyz', combined)
+
+    def test_cli_watch_inbox_streams_max_events_and_rejects_bad_usage_before_key_read(self):
+        self.assertEqual(run('init', self.keyfile)[0], 0)
+        d = json.loads(Path(self.keyfile).read_text('utf-8'))['d']
+
+        all_events = run('watch-inbox', self.origin, self.keyfile, ACCOUNT_ID)
+        self.assertEqual(all_events[0], 0, all_events[2])
+        all_items = json.loads(all_events[1])['items']
+        self.assertEqual(len(all_items), 2)
+        self.assertEqual((all_items[0]['id'], all_items[0]['event'], all_items[0]['item']['senderAccountId']),
+                         (MESSAGE_ID, 'message', PEER_ID))
+
+        one_event = run('watch-inbox', self.origin, self.keyfile, ACCOUNT_ID, '--max-events', '1')
+        self.assertEqual(one_event[0], 0, one_event[2])
+        one_items = json.loads(one_event[1])['items']
+        self.assertEqual([item['id'] for item in one_items], [MESSAGE_ID])
+
+        missing_key = str(Path(self._dir.name) / 'does-not-exist.jwk')
+        bad_calls = [
+            ('watch-inbox', 'https://relay.invalid', missing_key, ACCOUNT_ID, '--max-events', '0'),
+            ('watch-inbox', 'https://relay.invalid', missing_key, ACCOUNT_ID, '--max-events', '65'),
+            ('watch-inbox', 'https://relay.invalid', missing_key, ACCOUNT_ID, '--max-events', '01'),
+            ('watch-inbox', 'https://relay.invalid', missing_key, ACCOUNT_ID, '--max-events', 'abc'),
+            ('inbox', 'https://relay.invalid', missing_key, ACCOUNT_ID, '--max-events', '1'),
+            ('watch-inbox', 'https://relay.invalid', missing_key),
+        ]
+        bad_results = []
+        for args in bad_calls:
+            with self.subTest(args):
+                code, stdout, stderr = run(*args)
+                self.assertEqual((code, stdout), (2, ''), stderr)
+                self.assertIn('Usage:', stderr)
+                bad_results.append((code, stdout, stderr))
+
+        for _, stdout, stderr in (all_events, one_event, *bad_results):
             combined = stdout + stderr
             self.assertNotIn(d, combined)
             self.assertNotIn(ISSUED_TOKEN, combined)

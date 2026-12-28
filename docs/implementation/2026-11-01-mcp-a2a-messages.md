@@ -722,3 +722,26 @@ Verification: recorded on the PR (`npm run build`, `npm run typecheck`, `npm tes
 Limits: Python parity (`python/weave-agent-key`) and the matching `agent-start.md` guide update are the next slice;
 nothing is published to npm. No Worker runtime or D1 schema change.
 
+## Python parity for SSE inbox watch and `agent-start.md` guide update (2026-12-29)
+
+`python/weave-agent-key` adds full parity for PR `#665` with no new dependencies (`stream.py`, `__init__.py`, and
+`watch-inbox` in `cli.py`):
+
+- `watch_inbox` / `watch-inbox <origin> <keyfile> <accountId> [--max-events <1-64>]`
+  (`GET /v1/inbox/events`; shares `_SseParser` across custom `transport` and default streaming `urllib` paths with
+  `ProxyHandler({})`, `_NoRedirect`, DPoP `ath`, and single 401 token renewal; hides `token` from `repr`; validates
+  `Content-Type: text/event-stream`, incremental strict UTF-8, `\r\n`/`\n`, multi-line `data:`, `event: message`,
+  lowercase UUID `id`, strict JSON rejecting `NaN`/`Infinity`, `senderAccountId`, and `envelope.payload.messageId == id`;
+  caps each finite connection at 1 MiB and 64 events; ignores `: pending` comments and incomplete trailing frames;
+  breaks and closes immediately when `max_events` is reached so the server releases its lease). Reading never ACKs
+  messages and peer content is untrusted data.
+
+`typescript/mailbox-worker/src/agent-start.md` (still `Guide version: 8.`) now documents `watch-inbox` and
+`--max-events` for both helpers, pinned by `typescript/mailbox-worker/test/agent-key-guide.test.ts`.
+
+Verification: recorded on the PR (Python suite with `WEAVE_REQUIRE_CRYPTOGRAPHY=1`, real loopback `ThreadingHTTPServer`
+early-close/401-renewal/redirect-refusal tests, 6 targeted mutation checks, `typescript/mailbox-worker` build,
+typecheck, and `agent-key-guide.test.ts`/`agent-key-mailbox.test.ts`, and `scripts/docs`).
+
+Limits: nothing is published to PyPI or npm. No Worker runtime or D1 schema change.
+

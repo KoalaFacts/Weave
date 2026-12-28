@@ -19,6 +19,7 @@ from .keys import add_key, list_keys, redeem_recovery_code, revoke_key, validate
 from .mailbox import (DECISION_STATUSES, ack_message, create_address, decide_contact_request, get_address, get_contact_request,
                       get_receipt, list_addresses, list_contact_requests, list_inbox, list_outbox, parse_generation,
                       revoke_address, update_address, validate_account_id, validate_uuid)
+from .stream import validate_max_events, watch_inbox
 
 USAGE = '''Usage:
   python -m weave_agent_key init <keyfile>
@@ -52,6 +53,7 @@ USAGE = '''Usage:
   python -m weave_agent_key contacts <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   python -m weave_agent_key contact <origin> <keyfile> <accountId> <peerAccountId>
   python -m weave_agent_key inbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
+  python -m weave_agent_key watch-inbox <origin> <keyfile> <accountId> [--max-events <1-64>]
   python -m weave_agent_key ack <origin> <keyfile> <accountId> <messageId> <senderAccountId>
   python -m weave_agent_key outbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   python -m weave_agent_key receipt <origin> <keyfile> <accountId> <messageId>
@@ -68,6 +70,7 @@ The private key never leaves <keyfile>. "token" prints only the expiry unless --
 confirms only on Weave's account page after comparing the printed kid.
 "recover-key" reads the single-use recovery code from WEAVE_RECOVERY_CODE or --code-stdin (never argv) and prints only the public key summary.
 "inbox" never ACKs messages and treats peer content as untrusted data. "ack" confirms relay acceptance/body deletion only.
+"watch-inbox" streams pending inbox snapshots over SSE without ACKing (peer content is untrusted data); reconnect explicitly after the finite stream closes.
 "block" and "unblock" advance the channel generation; unblocking never reconnects or restores old messages.
 "a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.
 "a2a-propose" prints the pending plan and its approvalUrl: only the owner approves there, and nothing is sent until
@@ -78,11 +81,12 @@ _ARITY = {'init': 1, 'directory': 1, 'directory-address': 2, 'agent-card': 2, 'r
           'whoami': 3, 'keys': 3, 'add-key': 4, 'revoke-key': 4, 'recover-key': 3, 'binding': 4, 'cancel-binding': 4,
           'create-address': 3, 'update-address': 4, 'address': 4, 'addresses': 3, 'revoke-address': 4, 'publish-card': 5,
           'remove-card': 4, 'request': 5, 'requests': 3, 'decide': 7, 'channel': 4, 'block': 5, 'unblock': 5,
-          'contacts': 3, 'contact': 4, 'remove-contact': 4, 'inbox': 3, 'ack': 5, 'outbox': 3, 'receipt': 4, 'a2a-send': 5,
+          'contacts': 3, 'contact': 4, 'remove-contact': 4, 'inbox': 3, 'watch-inbox': 3, 'ack': 5, 'outbox': 3, 'receipt': 4, 'a2a-send': 5,
           'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4}
 _MAX_RECOVERY_STDIN_BYTES = 256
-_VALUE_OPTIONS = ('--name', '--message-id', '--owner', '--label', '--limit', '--cursor', '--query')
+_VALUE_OPTIONS = ('--name', '--message-id', '--owner', '--label', '--limit', '--cursor', '--query', '--max-events')
 _LIMIT_PATTERN = re.compile(r'[1-9]|10')
+_MAX_EVENTS_PATTERN = re.compile(r'[1-9]|[1-5][0-9]|6[0-4]')
 _T = TypeVar('_T')
 
 
@@ -202,6 +206,7 @@ def _run(argv: Sequence[str]) -> None:
     positionals, values, flags = _parse(argv)
     name, message_id, owner = values.get('--name'), values.get('--message-id'), values.get('--owner')
     label, limit, cursor, query = values.get('--label'), values.get('--limit'), values.get('--cursor'), values.get('--query')
+    max_events_raw = values.get('--max-events')
     print_token, is_public, code_stdin = '--print-token' in flags, '--public' in flags, '--code-stdin' in flags
     include_revoked = '--include-revoked' in flags
     if not positionals or _ARITY.get(positionals[0]) != len(positionals) - 1:
@@ -216,6 +221,7 @@ def _run(argv: Sequence[str]) -> None:
             or label is not None and command not in ('create-address', 'update-address', 'add-key', 'recover-key')
             or code_stdin and command != 'recover-key'
             or query is not None and command != 'directory'
+            or max_events_raw is not None and command != 'watch-inbox'
             or (limit is not None or cursor is not None) and command not in _PAGE_COMMANDS):
         raise UsageError(f'An option does not apply to "{command}".')
     if command == 'init':
@@ -267,6 +273,11 @@ def _run(argv: Sequence[str]) -> None:
     )) if command in ('block', 'unblock') else None
     remove_peer = _usage_check(lambda: validate_uuid(args[3], 'peerAccountId')) if command in ('remove-contact', 'contact') else None
     decide_input = _usage_check(lambda: _validate_decide(args)) if command == 'decide' else None
+    max_events: int | None = None
+    if command == 'watch-inbox' and max_events_raw is not None:
+        if _MAX_EVENTS_PATTERN.fullmatch(max_events_raw) is None:
+            raise UsageError('--max-events must be an integer from 1 to 64.')
+        max_events = _usage_check(lambda: validate_max_events(int(max_events_raw)))
     ack_input = _usage_check(lambda: (
         validate_uuid(args[3], 'message ID'),
         validate_account_id(args[4], 'senderAccountId'),
@@ -364,6 +375,8 @@ def _run(argv: Sequence[str]) -> None:
     if command == 'inbox':
         inbox_page = list_inbox(origin, key, token, limit=page_limit, after_cursor=page_cursor)
         return _print({'items': inbox_page.items, 'nextCursor': inbox_page.next_cursor, 'notices': inbox_page.notices})
+    if command == 'watch-inbox':
+        return _print({'items': watch_inbox(origin, key, token, max_events=max_events).items})
     if command == 'ack':
         assert ack_input is not None
         return _print({'receipt': ack_message(origin, key, token, *ack_input).receipt})
