@@ -1,8 +1,0 @@
-{
-  "name": "echo-sample",
-  "type": "mcp",
-  "mcp": {
-    "server": "node",
-    "args": ["typescript/plugin-echo/dist/cli.js"]
-  }
-}

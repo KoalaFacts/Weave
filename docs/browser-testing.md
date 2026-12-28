@@ -1,6 +1,6 @@
 # Browser tests
 
-Dashboard and Worker browser tests use official Playwright SDKs with the managed `chromium` channel. Dashboard pins `Microsoft.Playwright` in `csharp/Directory.Packages.props`; Worker pins `playwright` in its npm manifest and lockfile. The .NET 1.63.0 SDK selects Chromium revision 1243 (Chrome for Testing 153.0.8010.12); the Node 1.62.1 SDK selects revision 1234 (151.0.7922.34). Each suite installs its own SDK's browser. Browser revisions must be checked when either SDK changes; do not substitute a system Chrome executable.
+> **Historical guide** for the archived .NET Dashboard section (removed at tag `archive/csharp-final`). Worker browser tests use the pinned official Playwright Node SDK (`playwright`) with the managed `chromium` channel. Browser revisions must be checked when the SDK changes; do not substitute a system Chrome executable.
 
 ## Dashboard
 

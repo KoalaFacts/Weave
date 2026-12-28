@@ -2,6 +2,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import subprocess
@@ -9,7 +10,26 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from test_release_security import run_blocks
+
+def run_blocks(path):
+    """Read literal YAML run blocks without adding a CI dependency."""
+    lines = path.read_text(encoding='utf-8').splitlines()
+    blocks = []
+    for index, line in enumerate(lines):
+        match = re.match(r'^(\s*)run: (.*)$', line)
+        if not match:
+            continue
+        if match[2] not in ('|', '|-', '>', '>-'):
+            blocks.append(match[2])
+            continue
+        indent = len(match[1])
+        body = []
+        for following in lines[index + 1:]:
+            if following.strip() and len(following) - len(following.lstrip()) <= indent:
+                break
+            body.append(following[indent + 2:])
+        blocks.append('\n'.join(body))
+    return blocks
 
 
 ROOT = Path(__file__).resolve().parents[2]

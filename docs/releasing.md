@@ -1,5 +1,7 @@
 # Releasing Weave
 
+> **Historical guide.** Covers the archived .NET preview CLI (`archive/csharp-final`). Current TypeScript Worker releases use `.github/workflows/release-workers.yml`.
+
 The first public preview, [`0.1.0-preview.1`](https://github.com/KoalaFacts/Weave/releases/tag/v0.1.0-preview.1),
 is published on GitHub Releases and
 [NuGet](https://www.nuget.org/packages/KoalaFacts.Weave.Cli/0.1.0-preview.1).

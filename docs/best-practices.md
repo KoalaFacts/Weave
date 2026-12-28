@@ -1,5 +1,7 @@
 # Weave Best Practices
 
+> **Historical guide.** Many code examples below reference the archived C#/.NET implementation (`archive/csharp-final`). General engineering and testing principles still apply.
+
 The law of the repo. Every rule here is enforceable in review. Rules exist to prevent concrete failures we have already paid for — do not relax one without a PR that removes it.
 
 ## Code conventions
