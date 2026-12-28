@@ -17,6 +17,7 @@ from .mailbox import (AddressPageResult, AddressResult, ContactDecisionResult, C
                       InboxPageResult, OutboxPageResult, ReceiptResult, RevokeAddressResult, ack_message, create_address,
                       decide_contact_request, get_address, get_contact_request, get_receipt, list_addresses,
                       list_contact_requests, list_inbox, list_outbox, revoke_address, update_address)
+from .stream import InboxEventsResult, MAX_SSE_BYTES, MAX_SSE_EVENTS, watch_inbox
 
 __all__ = ['A2aActionResult', 'A2aRpcError', 'A2aSendResult', 'GOVERNED_ACTIONS_EXTENSION', 'execute_a2a_action', 'get_a2a_action',
            'propose_a2a_action', 'send_a2a_message', 'BINDING_STATUSES', 'BindingRequest', 'BindingRequestDetail',
@@ -32,4 +33,4 @@ __all__ = ['A2aActionResult', 'A2aRpcError', 'A2aSendResult', 'GOVERNED_ACTIONS_
            'ContactDecisionResult', 'ContactRequestPageResult', 'ContactRequestResult', 'InboxPageResult', 'OutboxPageResult',
            'ReceiptResult', 'RevokeAddressResult', 'ack_message', 'create_address', 'decide_contact_request', 'get_address',
            'get_contact_request', 'get_receipt', 'list_addresses', 'list_contact_requests', 'list_inbox', 'list_outbox',
-           'revoke_address', 'update_address']
+           'revoke_address', 'update_address', 'InboxEventsResult', 'MAX_SSE_BYTES', 'MAX_SSE_EVENTS', 'watch_inbox']

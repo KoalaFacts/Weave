@@ -44,7 +44,7 @@ test('guide helper sentence is usable without a checkout', () => {
         'directory', 'directory-address', 'without a key or token', 'binding', 'cancel-binding', 'create-address', 'update-address',
         'address <origin>', 'addresses', '--include-revoked', 'revoke-address', 'publish-card', 'remove-card', 'agent-card',
         'request <origin>', 'requests', 'decide', 'channel', 'block', 'unblock', 'contacts', 'contact <origin>',
-        'remove-contact', 'inbox', 'reading never ACKs', 'ack', 'outbox', 'receipt'])
+        'remove-contact', 'inbox', 'reading never ACKs', 'watch-inbox', '--max-events', 'ack', 'outbox', 'receipt'])
         assert.ok(helpers.includes(term), term);
     assert.ok(!helpers.includes('the TypeScript helper also has'), 'both helpers have the A2A commands since R7-4');
 });
