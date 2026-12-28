@@ -1,6 +1,6 @@
-"""A2A v1.0 `SendMessage` (JSON-RPC binding) to a public address and governed actions over A2A (roadmap #586 R7-3).
+"""A2A v1.0 `SendMessage` (JSON-RPC binding) to a public address.
 
-The same operations as the TypeScript helper's `sendA2aMessage`, `proposeA2aAction`, `getA2aAction` and `executeA2aAction`."""
+Mirrors the TypeScript helper's `sendA2aMessage`."""
 from __future__ import annotations
 
 import re
@@ -11,12 +11,10 @@ from typing import Any
 from .client import AccessToken, HelperOptions, WeaveHttpError, _error_code, fetch_with_key
 from .key import AgentKey
 
-__all__ = ['A2aActionResult', 'A2aRpcError', 'A2aSendResult', 'GOVERNED_ACTIONS_EXTENSION', 'execute_a2a_action', 'get_a2a_action',
-           'propose_a2a_action', 'send_a2a_message']
+__all__ = ['A2aRpcError', 'A2aSendResult', 'send_a2a_message']
 
-GOVERNED_ACTIONS_EXTENSION = 'https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#governed-actions'
 _STATUSES = {'queued', 'acknowledged', 'delivery-stopped', 'contact-requested'}
-# Weave's address and action IDs are lowercase UUIDs; an address ID is a path segment, so anything else could change the path.
+# Weave's address IDs are lowercase UUIDs; an address ID is a path segment, so anything else could change the path.
 _UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
 _MESSAGE_ID = re.compile(r'[A-Za-z0-9._:-]{1,128}')
 _SAFE_CODE = re.compile(r'[A-Za-z0-9._ -]{1,64}')
@@ -45,14 +43,6 @@ class A2aSendResult:
     message_id: str
     receipt: dict[str, Any]
     token: AccessToken = field(repr=False)
-
-
-@dataclass(frozen=True)
-class A2aActionResult:
-    """Weave's action view (as `GET /v1/external-actions/{id}` returns it), the token to keep using and, for a proposal, its retry key."""
-    action: dict[str, Any]
-    token: AccessToken = field(repr=False)
-    message_id: str | None = None
 
 
 def _safe(value: Any) -> str | None:
@@ -121,57 +111,4 @@ def send_a2a_message(origin: str, key: AgentKey, token: AccessToken, address_id:
     if weave is None or weave.get('status') not in _STATUSES or not isinstance(weave.get('receipt'), dict):
         raise WeaveHttpError('A2A SendMessage', 200, 'unexpected-response')
     return A2aSendResult(weave['status'], sent_id, weave['receipt'], current)
-
-
-def _action(operation: str, origin: str, key: AgentKey, token: AccessToken, message_id: str, weave: dict[str, Any],
-            context_id: str | None, options: HelperOptions | None) -> A2aActionResult:
-    message: dict[str, Any] = {'messageId': message_id, 'role': 'ROLE_USER', 'extensions': [GOVERNED_ACTIONS_EXTENSION],
-                               'parts': [{'data': {'weave': weave}}]}
-    if context_id is not None:
-        message['contextId'] = context_id
-    result, current = _rpc(operation, origin, key, token, '/a2a/actions', message, options)
-    answered = _weave(result)
-    action = answered.get('action') if answered is not None else None
-    if (not isinstance(action, dict) or not isinstance(action.get('actionId'), str) or not _UUID.fullmatch(action['actionId'])
-            or not isinstance(action.get('status'), str) or not (action.get('approvalUrl') is None or isinstance(action.get('approvalUrl'), str))
-            or 'approvalUrl' not in action):
-        raise WeaveHttpError(operation, 200, 'unexpected-response')
-    if 'actionId' in weave and action['actionId'] != weave['actionId']:
-        raise WeaveHttpError(operation, 200, 'unexpected-response')
-    return A2aActionResult(action, current)
-
-
-def _action_id(value: str) -> str:
-    if not isinstance(value, str) or not _UUID.fullmatch(value):
-        raise ValueError('The action ID must be a lowercase UUID.')
-    return value
-
-
-def propose_a2a_action(origin: str, key: AgentKey, token: AccessToken, credential_ref: str, operation: str, content: str,
-                       message_id: str | None = None, context_id: str | None = None, options: HelperOptions | None = None) -> A2aActionResult:
-    """Proposes an external action over A2A (`external-action.propose` at `/a2a/actions`), exactly `POST /v1/external-actions` with
-    `message_id` as its Idempotency-Key. The answer is a pending plan with its `approvalUrl`; nothing is sent to the provider."""
-    sent_id = _retry_key(message_id)
-    if not isinstance(credential_ref, str) or credential_ref == '' or not isinstance(operation, str) or operation == '':
-        raise ValueError('The proposal needs a credentialRef and an operation.')
-    if not isinstance(content, str) or content.strip() == '':
-        raise ValueError('The proposal content must be non-blank text.')
-    result = _action('A2A external-action.propose', origin, key, token, sent_id,
-                     {'type': 'external-action.propose', 'credentialRef': credential_ref, 'operation': operation, 'content': content},
-                     context_id, options)
-    return A2aActionResult(result.action, result.token, sent_id)
-
-
-def get_a2a_action(origin: str, key: AgentKey, token: AccessToken, action_id: str, options: HelperOptions | None = None) -> A2aActionResult:
-    """Reads one of the agent's own actions over A2A (`external-action.get`), exactly `GET /v1/external-actions/{id}`."""
-    return _action('A2A external-action.get', origin, key, token, str(uuid.uuid4()),
-                   {'type': 'external-action.get', 'actionId': _action_id(action_id)}, None, options)
-
-
-def execute_a2a_action(origin: str, key: AgentKey, token: AccessToken, action_id: str, options: HelperOptions | None = None) -> A2aActionResult:
-    """Executes an action over A2A (`external-action.execute`), exactly `POST /v1/external-actions/{id}/execute`: only an approved,
-    unexpired plan is sent, once; a pending plan comes back pending with nothing sent, and a repeat returns the recorded outcome
-    (an `unknown` one is never sent again), so repeating this call is safe."""
-    return _action('A2A external-action.execute', origin, key, token, str(uuid.uuid4()),
-                   {'type': 'external-action.execute', 'actionId': _action_id(action_id)}, None, options)
 

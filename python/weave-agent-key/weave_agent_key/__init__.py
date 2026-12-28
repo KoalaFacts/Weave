@@ -1,6 +1,5 @@
 """Create a Weave agent key, register the agent and call the mailbox HTTP API with DPoP-bound tokens."""
-from .a2a import (A2aActionResult, A2aRpcError, A2aSendResult, GOVERNED_ACTIONS_EXTENSION, execute_a2a_action, get_a2a_action,
-                  propose_a2a_action, send_a2a_message)
+from .a2a import A2aRpcError, A2aSendResult, send_a2a_message
 from .binding import (BINDING_STATUSES, BindingRequest, BindingRequestDetail, BindingRequestDetailResult, BindingRequestResult,
                       cancel_binding_request, get_binding_request, request_binding)
 from .cards import (AddressAgentCardResult, PublicAgentCardResult, RemovedAgentCardResult, get_agent_card,
@@ -19,8 +18,7 @@ from .mailbox import (AddressPageResult, AddressResult, ContactDecisionResult, C
                       list_contact_requests, list_inbox, list_outbox, revoke_address, update_address)
 from .stream import InboxEventsResult, MAX_SSE_BYTES, MAX_SSE_EVENTS, watch_inbox
 
-__all__ = ['A2aActionResult', 'A2aRpcError', 'A2aSendResult', 'GOVERNED_ACTIONS_EXTENSION', 'execute_a2a_action', 'get_a2a_action',
-           'propose_a2a_action', 'send_a2a_message', 'BINDING_STATUSES', 'BindingRequest', 'BindingRequestDetail',
+__all__ = ['A2aRpcError', 'A2aSendResult', 'send_a2a_message', 'BINDING_STATUSES', 'BindingRequest', 'BindingRequestDetail',
            'BindingRequestDetailResult', 'BindingRequestResult', 'cancel_binding_request', 'get_binding_request',
            'request_binding', 'AddressAgentCardResult', 'PublicAgentCardResult', 'RemovedAgentCardResult', 'get_agent_card',
            'publish_agent_card', 'remove_agent_card',

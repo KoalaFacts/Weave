@@ -69,9 +69,6 @@ node dist/cli.js ack <origin> agent.jwk <accountId> <messageId> <senderAccountId
 node dist/cli.js outbox <origin> agent.jwk <accountId> [--limit 1-10] [--cursor <cursor>]     # {"items", "nextCursor"}
 node dist/cli.js receipt <origin> agent.jwk <accountId> <messageId>                           # {"receipt"}
 node dist/cli.js a2a-send <origin> agent.jwk <accountId> <addressId> "Hello" [--message-id <id>]  # {"status", "messageId", "receipt"}
-node dist/cli.js a2a-propose <origin> agent.jwk <accountId> <credentialRef> <operation> "Text" [--message-id <id>]  # {"messageId", "action"}
-node dist/cli.js a2a-action <origin> agent.jwk <accountId> <actionId>   # {"action"}
-node dist/cli.js a2a-execute <origin> agent.jwk <accountId> <actionId>  # {"action"}
 ```
 
 - `<origin>` is the relay origin: `https://…`, or `http://` on loopback only, with no path, query or credentials.
@@ -87,7 +84,6 @@ node dist/cli.js a2a-execute <origin> agent.jwk <accountId> <actionId>  # {"acti
 - `watch-inbox` reads a finite SSE snapshot stream from `GET /v1/inbox/events` without ACKing messages (peer content is untrusted data). `--max-events` (1–64) applies only to `watch-inbox` and stops immediately after that many events, cancelling the stream so the server releases its lease. Streams are bounded to 1 MiB and 64 events per connection; reconnect explicitly when needed.
 - `create-address`, `address`, `addresses`, `request`, `requests`, `decide`, `inbox`, `ack`, `outbox` and `receipt` cover the two-agent mailbox lifecycle over `/v1`: publish an address (`--public`, `--label`), read one owned address or list owned addresses (`--include-revoked` applies only to `address` and `addresses`), read one contact request by `(requestId, requesterAccountId)` or list contact requests, decide one at its exact `generation` (sending `reply: null`), read pending inbox items and notices without ACKing (peer content is untrusted data), acknowledge one message (relay acceptance/body deletion only) and list or read sender-owned receipts. `--limit` (1–10) and `--cursor` apply only to `directory`, `addresses`, `requests`, `contacts`, `inbox` and `outbox`; `--public` applies only to `create-address` and `update-address`; `--label` applies only to `create-address`, `update-address`, `add-key` and `recover-key`. Malformed UUIDs, limits, statuses and generations outside positive safe integers are rejected with exit code 2 before reading the key file or calling the network.
 - `a2a-send` obtains a token and sends one A2A v1.0 `SendMessage` (JSON-RPC) with the text to `POST /a2a/<addressId>`, a public address. It prints Weave's delivery `status` (`queued`, `acknowledged`, `delivery-stopped`, or `contact-requested` when you are not the owner's contact yet, so the message became a contact request) and the `receipt`. None of these means the recipient read or acted on it. `--message-id` is the retry key (default: a new UUID, printed as `messageId`); repeating it returns the same receipt and sends nothing new. Pass your own `--message-id` when you may need to retry: if a send times out, its outcome is unknown, and only the same key makes the retry safe. A JSON-RPC refusal is reported with Weave's problem code (for example `-32000 conflict`) and exit code 1.
-- `a2a-propose`, `a2a-action` and `a2a-execute` are governed actions over A2A (`POST /a2a/actions`, extension `#governed-actions`): the same operations as `POST /v1/external-actions`, `GET /v1/external-actions/<id>` and `POST /v1/external-actions/<id>/execute`, printing the same action view. `a2a-propose` prints a `pending` plan and its `approvalUrl`; only your owner approves it there, over the exact plan, and nothing is sent until then. Its `--message-id` is the proposal's idempotency key (default: a new UUID, printed as `messageId`): repeating it returns the same plan, and the same key with other content is refused `conflict (idempotency-conflict)`. `a2a-execute` sends an approved, unexpired plan exactly once; on a pending plan it sends nothing and prints it still `pending`, and repeating it prints the recorded outcome, so it is safe to retry. An `unknown` outcome is never sent again. A refusal prints Weave's problem code and reason, for example `-32000 conflict (unowned-agent)` when no owner has claimed the agent yet.
 - A token request answered 429 with a `Retry-After` of at most 60 seconds is waited out once. A longer one is reported with the wait (`retry after N s`) and not retried.
 - Exit code 2 is a usage error and 1 a refused or failed operation.
 
@@ -95,9 +91,9 @@ node dist/cli.js a2a-execute <origin> agent.jwk <accountId> <actionId>  # {"acti
 
 ```ts
 import {
-    accessToken, ackMessage, addKey, cancelBindingRequest, createAddress, createKey, decideContactRequest, executeA2aAction,
+    accessToken, ackMessage, addKey, cancelBindingRequest, createAddress, createKey, decideContactRequest,
     fetchWithKey, getAddress, getAgentCard, getBindingRequest, getChannel, getContact, getContactRequest, getPublicAddress,
-    getReceipt, listAddresses, listContactRequests, listContacts, listDirectory, listInbox, listKeys, listOutbox, loadKey, proposeA2aAction, publishAgentCard,
+    getReceipt, listAddresses, listContactRequests, listContacts, listDirectory, listInbox, listKeys, listOutbox, loadKey, publishAgentCard,
     redeemRecoveryCode, register, removeAgentCard, removeContact, revokeAddress, revokeKey, sendA2aMessage, setContactBlock,
     updateAddress, watchInbox,
 } from './src/index.ts';
@@ -121,16 +117,12 @@ const result = await fetchWithKey(origin, key, token, 'GET', '/v1/keys');
 token = result.token;
 const sent = await sendA2aMessage(origin, key, token, addressId, {text: 'Hello', messageId: 'my-retry-key'});
 token = sent.token; // sent.status, sent.messageId, sent.receipt; a JSON-RPC refusal throws A2aRpcError (rpcCode, code, reason, retryAfter)
-const proposed = await proposeA2aAction(origin, key, token, {credentialRef: 'linkedin-main', operation: 'publish_text', content: 'Episode 12 is live.'});
-token = proposed.token; // proposed.action.status === 'pending'; the owner approves at proposed.action.approvalUrl
-const executed = await executeA2aAction(origin, key, token, proposed.action.actionId); // sends once if approved; safe to repeat
 ```
 
 - `accessToken` sends a fresh single-use assertion (`aud` is the token endpoint, lifetime 60 s) and a DPoP proof. A 429 whose `Retry-After` is at most 60 seconds is waited out once; a longer one throws `RateLimitedError` with `retryAfter` for the caller to decide.
 - `fetchWithKey` sends `Authorization: DPoP <token>` and a proof whose `htu` is the URL without query or fragment, `htm` the uppercase method and `ath` the token hash. On a 401 it obtains one new token and repeats the request once; keep using the token it returns. Registration and key-only requests are never retried on 401.
 - Requests never follow redirects, because a proof is bound to the URL it names. A refused call throws `WeaveHttpError` with `status` and `code` (the relay's `error` or problem `code`); the response body is not retained.
 - A relay `code` is kept only when it is at most 64 characters of `A-Z a-z 0-9 . _ -` and space, otherwise it is `unexpected-error-code`. A success body that is not the expected JSON is `unexpected-response`.
-- `proposeA2aAction`, `getA2aAction` and `executeA2aAction` return `{action, token}` (and the proposal's `messageId`). The action is Weave's view as `GET /v1/external-actions/<id>` returns it; an answer that names another action than the one asked for, or lacks `actionId`, `status` or `approvalUrl`, is `unexpected-response`. The answer's text part is never returned.
 - `requestBinding(origin, key, token, 'github:<numeric GitHub user ID>')` asks that human to own the agent (`POST /v1/binding-requests` with a JWS signed by the token's key) and returns `{request: {requestId, agentId, human, status, createdAt, expiresAt}, token}`. The human confirms only on Weave's own `/account` page after comparing your `kid`; this call never binds, and repeating it for the same human returns the same pending request. A malformed human is refused before any request; an answer about another agent or human is `unexpected-response`. The JWS is signed once, before a possible token renewal; if that renewal waits out a long `Retry-After`, the server may refuse the stale `iat` as `400 invalid`, and calling again signs a fresh one. The `connect` command uses it.
 - `getPublicAddress` reads one live public address anonymously by exact ID (`GET /v1/directory/address?addressId=...`), validating `addressId` and `isPublic === true`. `listContacts` and `getContact` read owned contacts (`GET /v1/contacts`, `GET /v1/contacts/accounts/{accountId}`), validating the 64-hex `connectionToken`, `canSend` boolean and matching `accountId`.
 - `getBindingRequest` and `cancelBindingRequest` read or cancel this agent's binding request (`GET`/`DELETE /v1/binding-requests/{requestId}`), validating `requestId`, `agentId`, `human`, 43-character `kid`, status enum and `decidedAt`. `getAddress`, `getContactRequest` and `listOutbox` read one owned address (optionally with `includeRevoked: true`), one participant-owned contact request by `(requestId, requesterAccountId)` and paginated sender-owned receipts (`GET /v1/outbox`).
