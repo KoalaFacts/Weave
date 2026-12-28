@@ -142,16 +142,6 @@ class Relay(BaseHTTPRequestHandler):
                 return self.reply(200, {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32000, 'message': 'xyzSECRETbodytext', 'data': {'code': 'conflict'}}})
             return self.reply(200, {'jsonrpc': '2.0', 'id': 1, 'result': {'message': {'role': 'ROLE_AGENT', 'parts': [
                 {'text': 'xyzSECRETbodytext'}, {'data': {'weave': {'status': 'queued', 'receipt': {'messageId': message['messageId'], 'state': 'pending'}}}}]}}})
-        if self.path == '/a2a/actions' and self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
-            message = json.loads(body)['params']['message']
-            weave = message['parts'][0]['data']['weave']
-            if weave.get('content') == 'refuse me':
-                return self.reply(200, {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32000, 'message': 'xyzSECRETbodytext',
-                                                                            'data': {'status': 409, 'code': 'conflict', 'reason': 'unowned-agent'}}})
-            status = {'external-action.propose': 'pending', 'external-action.execute': 'completed'}.get(weave['type'], 'approved')
-            action = {'actionId': weave.get('actionId', ADDRESS_ID), 'status': status, 'approvalUrl': None, 'echo': weave['type'] + ':' + message['messageId']}
-            return self.reply(200, {'jsonrpc': '2.0', 'id': 1, 'result': {'message': {'role': 'ROLE_AGENT', 'parts': [
-                {'text': 'xyzSECRETbodytext'}, {'data': {'weave': {'action': action}}}]}}})
         self.reply(401, {'status': 401, 'code': 'unauthenticated'})
 
     def do_GET(self):
@@ -416,33 +406,18 @@ class CliTests(unittest.TestCase):
                 self.assertEqual((code, stdout), (2, ''))
                 self.assertIn('Usage:', stderr)
 
-    def test_cli_a2a_actions_propose_get_execute_print_action_refusal_exits_one(self):
-        self.assertEqual(run('init', self.keyfile)[0], 0)
-        code, stdout, stderr = run('a2a-propose', self.origin, self.keyfile, ACCOUNT_ID, 'linkedin-main', 'publish_text', 'Episode 12', '--message-id=p-1')
-        self.assertEqual(code, 0, stderr)
-        self.assertEqual(json.loads(stdout), {'messageId': 'p-1', 'action': {'actionId': ADDRESS_ID, 'status': 'pending', 'approvalUrl': None,
-                                                                            'echo': 'external-action.propose:p-1'}})
-        code, stdout, stderr = run('a2a-action', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID)
-        self.assertEqual(code, 0, stderr)
-        self.assertEqual(json.loads(stdout)['action']['status'], 'approved')
-        code, stdout, stderr = run('a2a-execute', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID)
-        self.assertEqual(code, 0, stderr)
-        self.assertEqual(json.loads(stdout)['action']['status'], 'completed')
-        code, stdout, stderr = run('a2a-propose', self.origin, self.keyfile, ACCOUNT_ID, 'linkedin-main', 'publish_text', 'refuse me')
-        self.assertEqual((code, stdout), (1, ''))
-        self.assertEqual(stderr, 'weave-agent-key: A2A external-action.propose answered JSON-RPC error -32000 conflict (unowned-agent)\n')
-        for args in (('a2a-execute', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID, '--message-id', 'x'),
-                     ('a2a-action', self.origin, self.keyfile, ACCOUNT_ID)):
+    def test_cli_a2a_message_id_refused_outside_a2a_send(self):
+        missing_key = str(Path(self._dir.name) / 'does-not-exist.jwk')
+        for args in (('inbox', 'https://relay.invalid', missing_key, ACCOUNT_ID, '--message-id', 'x'),
+                     ('a2a-propose', 'https://relay.invalid', missing_key, ACCOUNT_ID, 'ref', 'op', 'text')):
             with self.subTest(args):
                 self.assertEqual(run(*args)[0], 2)
 
     def test_cli_a2a_outputs_never_echo_relay_text_or_token(self):
         self.assertEqual(run('init', self.keyfile)[0], 0)
         runs = [run('a2a-send', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID, 'hello'),
-                run('a2a-send', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID, 'refuse me'),
-                run('a2a-propose', self.origin, self.keyfile, ACCOUNT_ID, 'linkedin-main', 'publish_text', 'refuse me'),
-                run('a2a-execute', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID)]
-        self.assertEqual([code for code, _, _ in runs], [0, 1, 1, 0], runs)
+                run('a2a-send', self.origin, self.keyfile, ACCOUNT_ID, ADDRESS_ID, 'refuse me')]
+        self.assertEqual([code for code, _, _ in runs], [0, 1], runs)
         for _, stdout, stderr in runs:
             self.assertNotIn('xyzSECRETbodytext', stdout + stderr)
             self.assertNotIn(ISSUED_TOKEN, stdout + stderr)

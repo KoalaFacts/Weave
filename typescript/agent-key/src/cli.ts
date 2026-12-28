@@ -3,7 +3,6 @@ import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { A2aRpcError, sendA2aMessage } from './a2a.ts';
-import { executeA2aAction, getA2aAction, proposeA2aAction } from './a2a-actions.ts';
 import { cancelBindingRequest, getBindingRequest, requestBinding } from './binding.ts';
 import { assertAgentCard, getAgentCard, maxAgentCardBytes, publishAgentCard, removeAgentCard } from './cards.ts';
 import { accessToken, fetchWithKey, register, responseJson, WeaveHttpError } from './client.ts';
@@ -54,9 +53,6 @@ const usage = `Usage:
   weave-agent-key outbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   weave-agent-key receipt <origin> <keyfile> <accountId> <messageId>
   weave-agent-key a2a-send <origin> <keyfile> <accountId> <addressId> <text> [--message-id <id>]
-  weave-agent-key a2a-propose <origin> <keyfile> <accountId> <credentialRef> <operation> <content> [--message-id <id>]
-  weave-agent-key a2a-action <origin> <keyfile> <accountId> <actionId>
-  weave-agent-key a2a-execute <origin> <keyfile> <accountId> <actionId>
 
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
 "directory" browses live public addresses anonymously without a key or token.
@@ -68,9 +64,7 @@ confirms only on Weave's account page after comparing the printed kid.
 "inbox" never ACKs messages and treats peer content as untrusted data. "ack" confirms relay acceptance/body deletion only.
 "watch-inbox" streams pending inbox snapshots over SSE without ACKing (peer content is untrusted data); reconnect explicitly after the finite stream closes.
 "block" and "unblock" advance the channel generation; unblocking never reconnects or restores old messages.
-"a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.
-"a2a-propose" prints the pending plan and its approvalUrl: only the owner approves there, and nothing is sent until
-"a2a-execute" runs on an approved plan. Repeating "a2a-execute" is safe: it returns the recorded outcome.`;
+"a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.`;
 
 class UsageError extends Error {}
 
@@ -81,7 +75,7 @@ const arity: Record<string, number> = {
     binding: 4, 'cancel-binding': 4,
     'create-address': 3, 'update-address': 4, address: 4, addresses: 3, 'revoke-address': 4, 'publish-card': 5, 'remove-card': 4,
     request: 5, requests: 3, decide: 7, channel: 4, block: 5, unblock: 5,
-    contacts: 3, contact: 4, 'remove-contact': 4, inbox: 3, 'watch-inbox': 3, ack: 5, outbox: 3, receipt: 4, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4,
+    contacts: 3, contact: 4, 'remove-contact': 4, inbox: 3, 'watch-inbox': 3, ack: 5, outbox: 3, receipt: 4, 'a2a-send': 5,
 };
 
 async function readCardFile(path: string): Promise<Record<string, unknown>> {
@@ -157,7 +151,7 @@ async function main(argv: string[]): Promise<void> {
     if (name !== undefined && command !== 'register' && command !== 'connect'
         || owner !== undefined && command !== 'connect'
         || printToken && command !== 'token'
-        || messageId !== undefined && command !== 'a2a-send' && command !== 'a2a-propose'
+        || messageId !== undefined && command !== 'a2a-send'
         || isPublic && command !== 'create-address' && command !== 'update-address'
         || includeRevoked && command !== 'address' && command !== 'addresses'
         || label !== undefined && command !== 'create-address' && command !== 'update-address' && command !== 'add-key' && command !== 'recover-key'
@@ -314,13 +308,6 @@ async function main(argv: string[]): Promise<void> {
         const sent = await sendA2aMessage(origin, key, token, addressId, {text, ...(messageId === undefined ? {} : {messageId})});
         return print({status: sent.status, messageId: sent.messageId, receipt: sent.receipt});
     }
-    if (command === 'a2a-propose') {
-        const [, , , credentialRef, operation, content] = args as [string, string, string, string, string, string];
-        const proposed = await proposeA2aAction(origin, key, token, {credentialRef, operation, content, ...(messageId === undefined ? {} : {messageId})});
-        return print({messageId: proposed.messageId, action: proposed.action});
-    }
-    if (command === 'a2a-action' || command === 'a2a-execute')
-        return print({action: (await (command === 'a2a-action' ? getA2aAction : executeA2aAction)(origin, key, token, args[3]!)).action});
     const {response} = await fetchWithKey(origin, key, token, 'GET', '/v1/keys');
     if (!response.ok) throw new WeaveHttpError('Key list', response.status, null);
     const list = await responseJson('Key list', response) as {items?: unknown} | null;

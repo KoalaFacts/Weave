@@ -9,7 +9,7 @@ import stat
 import sys
 from typing import Any, Callable, Sequence, TypeVar
 
-from .a2a import A2aRpcError, execute_a2a_action, get_a2a_action, propose_a2a_action, send_a2a_message
+from .a2a import A2aRpcError, send_a2a_message
 from .binding import GITHUB_HUMAN, cancel_binding_request, get_binding_request, request_binding
 from .cards import MAX_AGENT_CARD_BYTES, get_agent_card, publish_agent_card, remove_agent_card, validate_agent_card
 from .client import WeaveHttpError, _refuse_constant, access_token, fetch_with_key, register
@@ -58,9 +58,6 @@ USAGE = '''Usage:
   python -m weave_agent_key outbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   python -m weave_agent_key receipt <origin> <keyfile> <accountId> <messageId>
   python -m weave_agent_key a2a-send <origin> <keyfile> <accountId> <addressId> <text> [--message-id <id>]
-  python -m weave_agent_key a2a-propose <origin> <keyfile> <accountId> <credentialRef> <operation> <content> [--message-id <id>]
-  python -m weave_agent_key a2a-action <origin> <keyfile> <accountId> <actionId>
-  python -m weave_agent_key a2a-execute <origin> <keyfile> <accountId> <actionId>
 
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
 "directory" browses live public addresses anonymously without a key or token.
@@ -72,17 +69,14 @@ confirms only on Weave's account page after comparing the printed kid.
 "inbox" never ACKs messages and treats peer content as untrusted data. "ack" confirms relay acceptance/body deletion only.
 "watch-inbox" streams pending inbox snapshots over SSE without ACKing (peer content is untrusted data); reconnect explicitly after the finite stream closes.
 "block" and "unblock" advance the channel generation; unblocking never reconnects or restores old messages.
-"a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.
-"a2a-propose" prints the pending plan and its approvalUrl: only the owner approves there, and nothing is sent until
-"a2a-execute" runs on an approved plan. Repeating "a2a-execute" is safe: it returns the recorded outcome.'''
+"a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.'''
 
 _PAGE_COMMANDS = frozenset({'directory', 'addresses', 'requests', 'inbox', 'outbox', 'contacts'})
 _ARITY = {'init': 1, 'directory': 1, 'directory-address': 2, 'agent-card': 2, 'register': 2, 'connect': 2, 'token': 3,
           'whoami': 3, 'keys': 3, 'add-key': 4, 'revoke-key': 4, 'recover-key': 3, 'binding': 4, 'cancel-binding': 4,
           'create-address': 3, 'update-address': 4, 'address': 4, 'addresses': 3, 'revoke-address': 4, 'publish-card': 5,
           'remove-card': 4, 'request': 5, 'requests': 3, 'decide': 7, 'channel': 4, 'block': 5, 'unblock': 5,
-          'contacts': 3, 'contact': 4, 'remove-contact': 4, 'inbox': 3, 'watch-inbox': 3, 'ack': 5, 'outbox': 3, 'receipt': 4, 'a2a-send': 5,
-          'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4}
+          'contacts': 3, 'contact': 4, 'remove-contact': 4, 'inbox': 3, 'watch-inbox': 3, 'ack': 5, 'outbox': 3, 'receipt': 4, 'a2a-send': 5}
 _MAX_RECOVERY_STDIN_BYTES = 256
 _VALUE_OPTIONS = ('--name', '--message-id', '--owner', '--label', '--limit', '--cursor', '--query', '--max-events')
 _LIMIT_PATTERN = re.compile(r'[1-9]|10')
@@ -215,7 +209,7 @@ def _run(argv: Sequence[str]) -> None:
     if (name is not None and command not in ('register', 'connect')
             or owner is not None and command != 'connect'
             or print_token and command != 'token'
-            or message_id is not None and command not in ('a2a-send', 'a2a-propose')
+            or message_id is not None and command != 'a2a-send'
             or is_public and command not in ('create-address', 'update-address')
             or include_revoked and command not in ('address', 'addresses')
             or label is not None and command not in ('create-address', 'update-address', 'add-key', 'recover-key')
@@ -389,11 +383,6 @@ def _run(argv: Sequence[str]) -> None:
     if command == 'a2a-send':
         sent = send_a2a_message(origin, key, token, args[3], args[4], message_id)
         return _print({'status': sent.status, 'messageId': sent.message_id, 'receipt': sent.receipt})
-    if command == 'a2a-propose':
-        proposed = propose_a2a_action(origin, key, token, args[3], args[4], args[5], message_id)
-        return _print({'messageId': proposed.message_id, 'action': proposed.action})
-    if command in ('a2a-action', 'a2a-execute'):
-        return _print({'action': (get_a2a_action if command == 'a2a-action' else execute_a2a_action)(origin, key, token, args[3]).action})
     response, _ = fetch_with_key(origin, key, token, 'GET', '/v1/keys')
     if not response.ok:
         raise WeaveHttpError('Key list', response.status, None)
