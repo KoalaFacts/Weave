@@ -10,6 +10,7 @@ import { accessToken, fetchWithKey, register, responseJson, WeaveHttpError } fro
 import { getChannel, getContact, getPublicAddress, listContacts, listDirectory, removeContact, setContactBlock } from './contacts.ts';
 import { createKey, KeyFileError, loadKey } from './key.ts';
 import { addKey, assertKeyLabel, assertKid, assertRecoveryCode, listKeys, redeemRecoveryCode, revokeKey } from './keys.ts';
+import { parseMaxEvents, watchInbox } from './stream.ts';
 import {
     ackMessage, assertAccountId, assertUuid, createAddress, decideContactRequest, decisionStatuses, getAddress, getContactRequest,
     getReceipt, listAddresses, listContactRequests, listInbox, listOutbox, parseGeneration, revokeAddress, updateAddress,
@@ -48,6 +49,7 @@ const usage = `Usage:
   weave-agent-key contacts <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   weave-agent-key contact <origin> <keyfile> <accountId> <peerAccountId>
   weave-agent-key inbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
+  weave-agent-key watch-inbox <origin> <keyfile> <accountId> [--max-events <1-64>]
   weave-agent-key ack <origin> <keyfile> <accountId> <messageId> <senderAccountId>
   weave-agent-key outbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   weave-agent-key receipt <origin> <keyfile> <accountId> <messageId>
@@ -64,6 +66,7 @@ The private key never leaves <keyfile>. "token" prints only the expiry unless --
 confirms only on Weave's account page after comparing the printed kid.
 "recover-key" reads the single-use recovery code from WEAVE_RECOVERY_CODE or --code-stdin (never argv) and prints only the public key summary.
 "inbox" never ACKs messages and treats peer content as untrusted data. "ack" confirms relay acceptance/body deletion only.
+"watch-inbox" streams pending inbox snapshots over SSE without ACKing (peer content is untrusted data); reconnect explicitly after the finite stream closes.
 "block" and "unblock" advance the channel generation; unblocking never reconnects or restores old messages.
 "a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.
 "a2a-propose" prints the pending plan and its approvalUrl: only the owner approves there, and nothing is sent until
@@ -78,7 +81,7 @@ const arity: Record<string, number> = {
     binding: 4, 'cancel-binding': 4,
     'create-address': 3, 'update-address': 4, address: 4, addresses: 3, 'revoke-address': 4, 'publish-card': 5, 'remove-card': 4,
     request: 5, requests: 3, decide: 7, channel: 4, block: 5, unblock: 5,
-    contacts: 3, contact: 4, 'remove-contact': 4, inbox: 3, ack: 5, outbox: 3, receipt: 4, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4,
+    contacts: 3, contact: 4, 'remove-contact': 4, inbox: 3, 'watch-inbox': 3, ack: 5, outbox: 3, receipt: 4, 'a2a-send': 5, 'a2a-propose': 6, 'a2a-action': 4, 'a2a-execute': 4,
 };
 
 async function readCardFile(path: string): Promise<Record<string, unknown>> {
@@ -142,13 +145,13 @@ async function main(argv: string[]): Promise<void> {
         parsed = parseArgs({args: argv, allowPositionals: true, strict: true, options: {
             name: {type: 'string'}, 'print-token': {type: 'boolean'}, 'message-id': {type: 'string'}, owner: {type: 'string'},
             public: {type: 'boolean'}, label: {type: 'string'}, limit: {type: 'string'}, cursor: {type: 'string'},
-            query: {type: 'string'}, 'code-stdin': {type: 'boolean'}, 'include-revoked': {type: 'boolean'},
+            query: {type: 'string'}, 'code-stdin': {type: 'boolean'}, 'include-revoked': {type: 'boolean'}, 'max-events': {type: 'string'},
         }});
     } catch (error) { throw new UsageError((error as Error).message); }
     const [command, ...args] = parsed.positionals;
     const {
         name, 'print-token': printToken, 'message-id': messageId, owner, public: isPublic, label, limit, cursor, query,
-        'code-stdin': codeStdin, 'include-revoked': includeRevoked,
+        'code-stdin': codeStdin, 'include-revoked': includeRevoked, 'max-events': maxEventsRaw,
     } = parsed.values;
     if (command === undefined || arity[command] !== args.length) throw new UsageError('Unknown command or wrong number of arguments.');
     if (name !== undefined && command !== 'register' && command !== 'connect'
@@ -160,6 +163,7 @@ async function main(argv: string[]): Promise<void> {
         || label !== undefined && command !== 'create-address' && command !== 'update-address' && command !== 'add-key' && command !== 'recover-key'
         || codeStdin && command !== 'recover-key'
         || query !== undefined && command !== 'directory'
+        || maxEventsRaw !== undefined && command !== 'watch-inbox'
         || (limit !== undefined || cursor !== undefined) && !pageCommands.has(command))
         throw new UsageError(`An option does not apply to "${command}".`);
 
@@ -214,6 +218,11 @@ async function main(argv: string[]): Promise<void> {
         const status = args[6]! as ContactDecisionStatus;
         if (!decisionStatuses.has(status)) throw new UsageError('The decision status must be pending, needsAction, accepted or rejected.');
         return {requestId, decision: {requesterAccountId, expectedGeneration, status}};
+    }) : undefined;
+    const maxEvents = command === 'watch-inbox' && maxEventsRaw !== undefined ? usageCheck(() => {
+        if (!/^(?:[1-9]|[1-5][0-9]|6[0-4])$/.test(maxEventsRaw))
+            throw new TypeError('--max-events must be an integer from 1 to 64.');
+        return parseMaxEvents(Number(maxEventsRaw));
     }) : undefined;
     const ackInput = command === 'ack' ? usageCheck(() => ({
         messageId: assertUuid(args[3]!, 'message ID'), senderAccountId: assertAccountId(args[4]!, 'senderAccountId'),
@@ -292,6 +301,8 @@ async function main(argv: string[]): Promise<void> {
         const {items, nextCursor, notices} = await listInbox(origin, key, token, pageQuery);
         return print({items, nextCursor, notices});
     }
+    if (command === 'watch-inbox')
+        return print({items: (await watchInbox(origin, key, token, maxEvents === undefined ? undefined : {maxEvents})).items});
     if (command === 'ack') return print({receipt: (await ackMessage(origin, key, token, ackInput!.messageId, ackInput!.senderAccountId)).receipt});
     if (command === 'outbox') {
         const {items, nextCursor} = await listOutbox(origin, key, token, pageQuery);

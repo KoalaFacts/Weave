@@ -181,6 +181,13 @@ async function fakeRelay(): Promise<{server: Server; origin: string}> {
             }
             if (url.pathname === '/v1/inbox' && request.method === 'GET')
                 return reply(200, {items: [{senderAccountId: peerId, envelope: {payload: {messageId}}}], nextCursor: null, notices: []});
+            if (url.pathname === '/v1/inbox/events' && request.method === 'GET') {
+                response.writeHead(200, {'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store'});
+                response.write(': pending\n\n');
+                response.write(`id: ${messageId}\nevent: message\ndata: ${JSON.stringify({senderAccountId: peerId, envelope: {payload: {messageId}}})}\n\n`);
+                response.write(`id: ${missingMessageId}\nevent: message\ndata: ${JSON.stringify({senderAccountId: peerId, envelope: {payload: {messageId: missingMessageId}}})}\n\n`);
+                return response.end();
+            }
             if (url.pathname === `/v1/inbox/${messageId}/ack` && request.method === 'POST') {
                 const input = JSON.parse(body) as {senderAccountId: string};
                 return reply(200, {messageId, senderAccountId: input.senderAccountId, recipientAccountId: accountId,
@@ -783,6 +790,55 @@ test('cli_DirectoryAddressAndOwnedContactsCommands_RoundTripOptionScopingAndNoSe
             badResults.push(r);
         }
         for (const r of [exact, missingExact, contacts, contact, missingContact, ...badResults]) {
+            const combined = r.stdout + r.stderr;
+            assert.ok(!combined.includes(d), 'private key leaked');
+            assert.ok(!combined.includes(issuedToken), 'token leaked');
+            assert.ok(!combined.includes('xyz'), 'secret/body leaked');
+        }
+    } finally {
+        relay.server.close();
+        await rm(dir, {recursive: true, force: true});
+    }
+});
+
+test('cli_WatchInboxCommand_StreamsMaxEventsAndRejectsBadUsageBeforeKeyRead', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'weave-agent-key-cli-'));
+    const relay = await fakeRelay();
+    try {
+        const keyfile = join(dir, 'agent.jwk');
+        assert.equal((await run('init', keyfile)).code, 0);
+        const {d} = JSON.parse(await readFile(keyfile, 'utf8')) as {d: string};
+
+        const all = await run('watch-inbox', relay.origin, keyfile, accountId);
+        assert.equal(all.code, 0, all.stderr);
+        const allItems = JSON.parse(all.stdout).items as {id: string; event: string; item: {senderAccountId: string}}[];
+        assert.equal(allItems.length, 2);
+        assert.equal(allItems[0]!.id, messageId);
+        assert.equal(allItems[0]!.event, 'message');
+        assert.equal(allItems[0]!.item.senderAccountId, peerId);
+
+        const one = await run('watch-inbox', relay.origin, keyfile, accountId, '--max-events', '1');
+        assert.equal(one.code, 0, one.stderr);
+        const oneItems = JSON.parse(one.stdout).items as {id: string}[];
+        assert.equal(oneItems.length, 1);
+        assert.equal(oneItems[0]!.id, messageId);
+
+        const missingKey = join(dir, 'does-not-exist.jwk');
+        const badCalls = [
+            ['watch-inbox', 'https://relay.invalid', missingKey, accountId, '--max-events', '0'],
+            ['watch-inbox', 'https://relay.invalid', missingKey, accountId, '--max-events', '65'],
+            ['watch-inbox', 'https://relay.invalid', missingKey, accountId, '--max-events', '01'],
+            ['watch-inbox', 'https://relay.invalid', missingKey, accountId, '--max-events', 'abc'],
+            ['inbox', 'https://relay.invalid', missingKey, accountId, '--max-events', '1'],
+            ['watch-inbox', 'https://relay.invalid', missingKey],
+        ];
+        const badResults: Run[] = [];
+        for (const args of badCalls) {
+            const r = await run(...args);
+            assert.equal(r.code, 2, `expected exit 2 for ${args.join(' ')}, got ${r.code}: ${r.stderr}`);
+            badResults.push(r);
+        }
+        for (const r of [all, one, ...badResults]) {
             const combined = r.stdout + r.stderr;
             assert.ok(!combined.includes(d), 'private key leaked');
             assert.ok(!combined.includes(issuedToken), 'token leaked');
