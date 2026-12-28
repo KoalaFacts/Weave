@@ -19,7 +19,7 @@ const authStub = `import {WorkerEntrypoint} from 'cloudflare:workers';
 export default class extends WorkerEntrypoint { async validateToken(){ return null; } async fetch(){ return new Response(null,{status:404}); } }`;
 export async function start({ persist, migrate = true, bindings = {}, scriptPath = 'dist/index.js', legacy = false, outboundService, authServer = false }: StartOptions = {}) {
     const mailbox = { name: 'mailbox', modules: true, scriptPath, compatibilityDate: '2026-07-01', compatibilityFlags:['nodejs_compat'],
-        d1Databases: ['db'], r2Buckets: ['EXTERNAL_MEDIA'], bindings: { ...bindings }, ...(outboundService ? {outboundService} : {}),
+        d1Databases: ['db'], bindings: { ...bindings }, ...(outboundService ? {outboundService} : {}),
         ...(authServer ? { serviceBindings: { AUTH_SERVER: 'weave-auth-stub' } } : {}) };
     const mf = new Miniflare(convertV4MiniflareOptions({ ...(persist ? { resourcePersistencePath: persist } : {}),
         workers: [mailbox, ...(authServer ? [{ name: 'weave-auth-stub', modules: true, script: authStub, compatibilityDate: '2026-07-01' }] : [])] } as any));

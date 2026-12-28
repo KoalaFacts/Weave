@@ -9,7 +9,18 @@
  */
 import type { Env, Wake } from './database.ts';
 import { publicFilter } from './addresses.ts';
-import { webhookUrl } from './app-webhooks.ts';
+
+/** The normalized callback, or null: absolute https to a DNS name, no user info, no fragment, at most 2048 characters.
+ * IP literals and localhost are refused at registration; the sender still has to check where a name resolves. */
+function webhookUrl(value: unknown): string | null {
+    if (typeof value !== 'string' || value.length > 2048) return null;
+    let url: URL;
+    try { url = new URL(value); } catch { return null; }
+    if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || url.hash !== '' || value.includes('#')) return null;
+    const host = url.hostname.replace(/\.$/, '');
+    if (host.startsWith('[') || /^[0-9.]+$/.test(host) || host === 'localhost' || host.endsWith('.localhost')) return null;
+    return url.href.length <= 2048 ? url.href : null;
+}
 
 /** The A2A extension a card lists in `capabilities.extensions` to opt in; a card without it is never contacted. */
 export const inboxWakeExtension = 'https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#inbox-wake-push';

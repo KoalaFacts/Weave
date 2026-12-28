@@ -1,5 +1,4 @@
 import { a2aSendMessage } from './a2a-endpoint.ts';
-import { a2aGovernedAction } from './a2a-actions.ts';
 import { pushWakes } from './a2a-push.ts';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { createOwnedAgent, humanHasAgent, listHumanAgents, signInHuman, type CreateAgentResult, type SignInResult, type HumanSignIn, type AgentPage } from './humans.ts';
@@ -22,11 +21,6 @@ import { authenticateAgent, issueAgentToken } from './agent-tokens.ts';
 import { addAgentKey, listAgentKeys, revokeAgentKey } from './agent-keys.ts';
 import { cancelBindingRequest, createBindingRequest, getBindingRequest } from './binding-requests.ts';
 import { recoverAgentKey } from './recovery-codes.ts';
-import { beforeParameter, executeExternalAction, findExternalActionByKey, getExternalAction, keyCaller, keyParameter, listPastExternalActions, listWaitingExternalActions, ownerActionMedia, ownerPendingAction, proposalKey, proposeExternalAction, waitingParameter, type OwnerActionPageView, type OwnerExternalAction } from './external-actions.ts';
-import { sweepPublications } from './external-publications.ts';
-import { getMedia, importMedia, receiveSignedUpload, sweepMedia, serveSignedMedia, uploadMedia } from './external-media.ts';
-import { sweepWebhooks } from './webhook-sender.ts';
-import { connectAccount, connectExternalCredential, listAgentCredentials, type ConnectAccountInput, type ConnectAccountResult, type ConnectCredentialInput, type ConnectCredentialResult } from './external-credentials.ts';
 import { ownerAction, ownerOverview, type OwnerAction, type OwnerActionResult, type OwnerOverview } from './owner-actions.ts';
 import { recordGrant, recordOwnerGrant, revokeGrant, type RecordGrantInput, type RecordGrantResult, type RecordOwnerGrantInput, type RecordOwnerGrantResult, type RevokeGrantInput, type RevokeGrantResult } from './client-grants.ts';
 import { putCard } from './cards';
@@ -46,14 +40,10 @@ export class HumanDirectory extends WorkerEntrypoint<Env> {
     listAgents(humanId: string, after: string | null = null): Promise<AgentPage> { return listHumanAgents(scopedEnv(this.env), humanId, after); }
     createAgent(input: { humanId: string; displayName: string; sourceIp: string }): Promise<CreateAgentResult> { return createOwnedAgent(scopedEnv(this.env), input); }
     hasAgent(humanId: string, accountId: string): Promise<boolean> { return humanHasAgent(scopedEnv(this.env), humanId, accountId); }
-    ownerOverview(humanId: string, after: string | null = null, recentBefore: string | null = null): Promise<OwnerOverview> {
-        return ownerOverview(scopedEnv(this.env), humanId, after, undefined, undefined, recentBefore);
+    ownerOverview(humanId: string, after: string | null = null): Promise<OwnerOverview> {
+        return ownerOverview(scopedEnv(this.env), humanId, after);
     }
     ownerAction(input: OwnerAction): Promise<OwnerActionResult> { return ownerAction(scopedEnv(this.env), input); }
-    connectCredential(input: ConnectCredentialInput): Promise<ConnectCredentialResult> { return connectExternalCredential(scopedEnv(this.env), input); }
-    connectAccount(input: ConnectAccountInput): Promise<ConnectAccountResult> { return connectAccount(scopedEnv(this.env), input); }
-    ownerPendingAction(humanId: string, actionId: string): Promise<OwnerActionPageView> { return ownerPendingAction(scopedEnv(this.env), humanId, actionId); }
-    ownerActionMedia(humanId: string, actionId: string, mediaId: string): Promise<{contentType: string; body: ReadableStream} | null> { return ownerActionMedia(scopedEnv(this.env), humanId, actionId, mediaId); }
     recordGrant(input: RecordGrantInput): Promise<RecordGrantResult> { return recordGrant(scopedEnv(this.env), input); }
     revokeGrant(input: RevokeGrantInput): Promise<RevokeGrantResult> { return revokeGrant(scopedEnv(this.env), input); }
     recordOwnerGrant(input: RecordOwnerGrantInput): Promise<RecordOwnerGrantResult> { return recordOwnerGrant(scopedEnv(this.env), input); }
@@ -63,12 +53,6 @@ export default {
     async scheduled(_event: unknown, env: Env): Promise<void> {
         if(env.MAINTENANCE_MODE==='true'||env.RECOVERY_READ_ONLY==='true')return;
         await sweep({...env,db:budgetDatabase(env.db)},true);
-        // Reads only: asks providers how tracked posts turned out.
-        await sweepPublications({...env,db:budgetDatabase(env.db)});
-        await sweepMedia({...env,db:budgetDatabase(env.db)});
-        // Sends queued app webhook deliveries; never changes an external action.
-        // Budgets each of its two phases itself.
-        await sweepWebhooks(env);
     },
     async fetch(request: Request, env: Env, context: Context): Promise<Response> {
         // New inbox messages committed while answering are announced to their recipients' A2A endpoints afterwards (R3-1).
@@ -129,17 +113,10 @@ async function handle(request: Request, env: Env, context: Context): Promise<Res
                 const card = await atomic(env.db,tx => directoryAgentCard(tx,cardRoute[1]));
                 return new Response(stringify(card),{headers:{'Content-Type':'application/json','Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'}});
             }
-            // Signed, short-lived media for a provider fetching an approved action's file; no agent credential is involved.
-            // A signed PUT is an upload URL minted for an OAuth-connected agent; the signature carries its authority.
-            const signedMedia = method === 'GET' || method === 'PUT' ? /^\/v1\/external-media\/([0-9a-f-]{36})\/content$/.exec(url.pathname) : null;
-            if (signedMedia) return method === 'GET' ? await serveSignedMedia(env,signedMedia[1],url,Date.now())
-                : json(await receiveSignedUpload(env,signedMedia[1],url,request,Date.now()));
             const account = await authenticateAgent(env,request);
             if (method === 'GET' && ['/v1/directory','/v1/directory/address'].includes(url.pathname)) return json(await atomic(env.db,tx => directory(tx,url)));
             if (method === 'GET' && ['/v1/contacts/cards','/v1/contacts/card'].includes(url.pathname)) return json(await atomic(env.db,tx => read(tx,url,account?.accountId ?? null)));
             if (!account) fail(401,'unauthenticated');
-            // A2A v1.0 extension for governed actions: propose an external action, or read or execute one of the caller's own.
-            if (url.pathname === '/a2a/actions') { if (method !== 'POST') fail(404,'unavailable'); return await a2aGovernedAction(env,request,account); }
             // A2A v1.0 SendMessage (JSON-RPC) to a public address, from an accepted contact of its owner.
             const a2aRoute = /^\/a2a\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(url.pathname);
             if (a2aRoute) { if (method !== 'POST') fail(404,'unavailable'); return await a2aSendMessage(env,request,a2aRoute[1],account.accountId); }
@@ -157,31 +134,6 @@ async function handle(request: Request, env: Env, context: Context): Promise<Res
                 const requestId = /^\/v1\/binding-requests\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(url.pathname)?.[1];
                 if (method === 'GET' && requestId !== undefined) return json(await getBindingRequest(env,account,requestId));
                 if (method === 'DELETE' && requestId !== undefined) return json(await cancelBindingRequest(env,account,requestId));
-                fail(404,'unavailable');
-            }
-            if (url.pathname === '/v1/external-media') {
-                if (method === 'PUT') return json(await uploadMedia(env,keyCaller(account),request));
-                fail(404,'unavailable');
-            }
-            if (url.pathname === '/v1/external-media/imports') {
-                if (method === 'POST') return json(await importMedia(env,keyCaller(account),await body(request)));
-                fail(404,'unavailable');
-            }
-            const mediaRecord = /^\/v1\/external-media\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(url.pathname)?.[1];
-            if (mediaRecord !== undefined) {
-                if (method === 'GET') return json(await getMedia(env,keyCaller(account),mediaRecord));
-                fail(404,'unavailable');
-            }
-            if (url.pathname === '/v1/external-credentials') {
-                if (method === 'GET') return json(await listAgentCredentials(env,keyCaller(account)));
-                fail(404,'unavailable');
-            }
-            if (url.pathname === '/v1/external-actions' || url.pathname.startsWith('/v1/external-actions/')) {
-                if (method === 'GET' && url.pathname === '/v1/external-actions') { const key = keyParameter(url.searchParams); if (key !== null) return json(await findExternalActionByKey(env,keyCaller(account),key)); const waiting = waitingParameter(url.searchParams), before = beforeParameter(url.searchParams,waiting); return json(waiting ? await listWaitingExternalActions(env,keyCaller(account)) : await listPastExternalActions(env,keyCaller(account),before)); }
-                if (method === 'POST' && url.pathname === '/v1/external-actions') return json(await proposeExternalAction(env,keyCaller(account),await body(request),proposalKey(request.headers.get('Idempotency-Key'),'Idempotency-Key')));
-                const action = /^\/v1\/external-actions\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/execute)?$/.exec(url.pathname);
-                if (method === 'GET' && action && !action[2]) return json(await getExternalAction(env,keyCaller(account),action[1]));
-                if (method === 'POST' && action && action[2]) return json(await executeExternalAction(env,keyCaller(account),action[1]));
                 fail(404,'unavailable');
             }
             if (url.pathname === '/v1/addresses' || /^\/v1\/addresses\/[^/]+$/.test(url.pathname)) {
@@ -210,7 +162,7 @@ async function handle(request: Request, env: Env, context: Context): Promise<Res
             if (method === 'GET' && url.pathname === '/v1/inbox/events') return await stream(env,owner,request,context);
             if (method === 'GET' && url.pathname === '/v1/inbox') return json(await atomic(env.db,async tx => {
                 const page = await read(tx,url,owner);
-                return {...page,notices:await accountNotices(env,tx,owner,tx.store.now)};
+                return {...page,notices:await accountNotices(tx,owner,tx.store.now)};
             }));
             if (method === 'GET') return json(await atomic(env.db,tx => read(tx,url,owner)));
             const input = await body(request);

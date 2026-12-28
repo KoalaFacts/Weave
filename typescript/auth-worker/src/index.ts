@@ -10,19 +10,18 @@ import {consentPage,manageScope,ownerConsentPage} from "./consent-page.ts";
 import {beginGithubLogin,completeGithubLogin,failureLog,messagePage,type GithubLoginEnv} from "./github-login.ts";
 import {cleanUpRevokedGrants,type SdkGrants} from "./grant-cleanup.ts";
 import {freshAuthentication,readHumanSession,validSigningKey} from "./human-session.ts";
-import {readActionPageForm,readOwnerAction,readConnectForm,destructiveKinds,ownerActionToken} from "./owner-forms.ts";
-import {actionDecisionPage,actionPage,actionPagePath,ownerFormTokens,ownerPage,publishedLink,recoveryCodePage,type PendingActionView} from "./owner-page.ts";
+import {readOwnerAction,destructiveKinds} from "./owner-forms.ts";
+import {ownerFormTokens,ownerPage,recoveryCodePage} from "./owner-page.ts";
 import {limitRegistration,registrationOpen,type RegistrationLimitEnv} from "./registration-limit.ts";
-import {beginYoutubeConnect,completeYoutubeConnect,youtubeCallbackPath,type YoutubeConnectEnv} from "./youtube-connect.ts";
 export {ConsentNonce} from "./nonce-do.ts";
-interface Env extends GithubLoginEnv,RegistrationLimitEnv,YoutubeConnectEnv {
+interface Env extends GithubLoginEnv,RegistrationLimitEnv {
   OAUTH_KV:KVNamespace;
   CONSENT_NONCES:DurableObjectNamespace;
   OAUTH_ISSUER:string;
   OAUTH_RESOURCE:string;
 }
 const scopes=["weave:agents.manage","weave:addresses.read","weave:addresses.write","weave:contacts.read",
- "weave:contacts.write","weave:messages.read","weave:messages.send","weave:messages.ack","weave:actions.read","weave:actions.write","offline_access"];
+ "weave:contacts.write","weave:messages.read","weave:messages.send","weave:messages.ack","offline_access"];
 type Binding={issuer:string;resource:string};
 /** One exact HTTPS issuer origin and one canonical /mcp resource; anything else is a configuration error. */
 function config(env:Env,requestUrl?:string):Binding{
@@ -206,8 +205,7 @@ async function authorize(req:Request,env:Env,server:OAuthAuthorizationServer<Env
     if(owner){
       const grantId=crypto.randomUUID();
       let recorded:RecordOwnerGrantResult;
-      try{recorded=await env.MAILBOX.recordOwnerGrant({grantId,humanId:human.humanId,clientId:approved.request.clientId,clientName:nonce.clientName,
-        appDecides:form.get("appDecides")==="yes"});}
+      try{recorded=await env.MAILBOX.recordOwnerGrant({grantId,humanId:human.humanId,clientId:approved.request.clientId,clientName:nonce.clientName});}
       catch{return directoryUnavailable();}
       if(!recorded.ok)return recorded.reason==="grant-limit"
         ?messagePage(400,"Not connected","You already let 20 apps manage all your agents. Revoke one on your Weave account page, then try again.")
@@ -292,33 +290,26 @@ async function account(req:Request,env:Env,api:SdkGrants):Promise<Response>{
   if(req.method==="GET"){
     // An unusable cursor shows the first page rather than an error.
     const cursor=url.searchParams.get("agents"),after=cursor!==null&&agentCursorPattern.test(cursor)?cursor:null;
-    const recentCursor=url.searchParams.get("recent"),recentBefore=recentCursor!==null&&agentCursorPattern.test(recentCursor)?recentCursor:null;
     let overview:OwnerOverview;
-    try{overview=await env.MAILBOX.ownerOverview(session.humanId,after,recentBefore);}catch{return directoryUnavailable();}
+    try{overview=await env.MAILBOX.ownerOverview(session.humanId,after);}catch{return directoryUnavailable();}
     // Retry SDK clean-up a failed or interrupted revocation left behind; the page renders either way.
     const cleaned=!overview.frozen&&await revokeRevokedSdkGrants(api,[...overview.revokedGrants,
       {agentId:session.humanId,revokedGrantIds:overview.revokedOwnerGrantIds}]);
     const result=url.searchParams.get("result");
     let tokens:Map<string,string>;
-    try{tokens=await ownerFormTokens(env.HUMAN_SESSION_KEY,session.humanId,overview,now,!!env.GOOGLE_CLIENT_ID);}
+    try{tokens=await ownerFormTokens(env.HUMAN_SESSION_KEY,session.humanId,overview,now);}
     catch{
       console.error(failureLog.formSigning);
       return messagePage(503,"Temporarily unavailable","Weave cannot show your agents right now. Try again later.");
     }
     // A pending clean-up this very visit finished is reported as finished.
-    return ownerPage(overview,session,tokens,result==="cleanup-pending"&&cleaned?"cleanup-complete":result,now,after,recentBefore);
+    return ownerPage(overview,session,tokens,result==="cleanup-pending"&&cleaned?"cleanup-complete":result,now,after);
   }
   const action=await readOwnerAction(env.HUMAN_SESSION_KEY,req,session,now);
   if(action==="expired")return accountRedirect("form-expired");
   if(!action)return accountRedirect("not-found");
   if(destructiveKinds.has(action.kind)&&!freshAuthentication(session,now))
     return beginGithubLogin(env,accountUrl,now,{reauthenticate:{login:session.login}});
-  // Connecting a credential leaves for the provider; the mailbox re-checks ownership and the sign-in window on the way back.
-  if(action.kind==="connect-youtube")return beginYoutubeConnect(env,session,action.agentId,now);
-  // Connecting a platform needs the values its own form at /account/connect carries.
-  if(action.kind==="connect-account")return accountRedirect("not-found");
-  // Settling an unknown outcome is offered only on the action's own page, with the link field its form carries.
-  if(action.kind==="settle-action")return accountRedirect("not-found");
   let result:OwnerActionResult;
   try{result=await env.MAILBOX.ownerAction({humanId:session.humanId,authAt:session.authAt,...action});}
   catch{return directoryUnavailable();}
@@ -328,99 +319,8 @@ async function account(req:Request,env:Env,api:SdkGrants):Promise<Response>{
     return accountRedirect(await revokeClientTokens(env,api,session.humanId,action.grantId)?"done":"cleanup-pending");
   return accountRedirect(result.ok?"done":result.reason);
 }
-/** POST /account/connect: the values an owner typed to connect one agent to a publishing platform, passed to the mailbox and never kept here. */
-async function connectAccountForm(req:Request,env:Env):Promise<Response>{
-  if(req.method!=="POST")return methodNotAllowed("POST");
-  if(req.headers.get("origin")!==new URL(req.url).origin)
-    return messagePage(403,"Request refused","This request did not come from the Weave account page.");
-  const now=Date.now(),accountUrl=new URL("/account",env.OAUTH_ISSUER);
-  const session=await readHumanSession(env.HUMAN_SESSION_KEY,req,now);
-  if(!session)return beginGithubLogin(env,accountUrl,now);
-  const form=await readConnectForm(env.HUMAN_SESSION_KEY,req,session,now);
-  if(form==="expired")return accountRedirect("form-expired");
-  if(!form)return accountRedirect("not-found");
-  // The values are dropped here; the owner types them again after signing in.
-  if(!freshAuthentication(session,now))return beginGithubLogin(env,accountUrl,now,{reauthenticate:{login:session.login}});
-  try{
-    const result=await env.MAILBOX.connectAccount({humanId:session.humanId,authAt:session.authAt,agentId:form.agentId,provider:form.provider,fields:form.fields});
-    return accountRedirect(result.ok?"account-connected":result.reason);
-  }catch{
-    console.error("account-connect: directory call failed");
-    return accountRedirect("unavailable");
-  }
-}
-/** An agent or action ID used as a page cursor. */
+/** An agent ID used as a page cursor. */
 const agentCursorPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const actionPathPattern=/^\/account\/actions\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
-/**
- * GET and POST /account/actions/{actionId}: one pending action, for an app such as Envoylet to send its owner to; once the
- * owner's own action no longer waits, the page says what became of it. It decides
- * exactly as the owner page does (signed forms, the plan digest, a GitHub sign-in in the last 10 minutes) and accepts only a
- * decision on this action. A decision is answered with its own outcome, never redirected through a query a link could forge,
- * and nothing redirects off this origin: the app learns the outcome from the action's status.
- */
-async function actionApproval(req:Request,env:Env,actionId:string):Promise<Response>{
-  if(req.method!=="GET"&&req.method!=="POST")return methodNotAllowed("GET, POST");
-  const url=new URL(req.url),now=Date.now(),pageUrl=new URL(actionPagePath(actionId),env.OAUTH_ISSUER);
-  if(req.method==="POST"&&req.headers.get("origin")!==url.origin)
-    return messagePage(403,"Request refused","This request did not come from the Weave account page.");
-  const session=await readHumanSession(env.HUMAN_SESSION_KEY,req,now);
-  if(!session)return beginGithubLogin(env,pageUrl,now);
-  // The page exists to approve, which needs a fresh sign-in, so a stale one signs in again before the page is shown.
-  if(!freshAuthentication(session,now))return beginGithubLogin(env,pageUrl,now,{reauthenticate:{login:session.login}});
-  if(req.method==="GET"){
-    // Read by ID, so the page decides this action however many others are pending.
-    let view:PendingActionView;
-    try{view=await env.MAILBOX.ownerPendingAction(session.humanId,actionId);}catch{return directoryUnavailable();}
-    const action=view.frozen?null:view.action;
-    const tokens=new Map<string,string>();
-    try{
-      if(action){
-        // The approval is bound to the plan shown on this page; the mailbox refuses it if anything in that plan changed.
-        tokens.set("confirm-action:"+actionId,await ownerActionToken(env.HUMAN_SESSION_KEY,session.humanId,{kind:"confirm-action",requestId:actionId,planDigest:action.planDigest},now));
-        tokens.set("reject-action:"+actionId,await ownerActionToken(env.HUMAN_SESSION_KEY,session.humanId,{kind:"reject-action",requestId:actionId},now));
-      }else if(!view.frozen&&view.settled?.status==="approved"){
-        // An approval the agent has not used yet can be withdrawn; the mailbox refuses it once sending has started.
-        tokens.set("reject-action:"+actionId,await ownerActionToken(env.HUMAN_SESSION_KEY,session.humanId,{kind:"reject-action",requestId:actionId},now));
-      }else if(!view.frozen&&view.settled?.status==="unknown"&&view.settled.settlement===null){
-        // An unknown outcome the owner has not settled yet: they may record once what they found on the platform.
-        for(const finding of ["posted","not_posted"] as const)
-          tokens.set("settle-action:"+finding+":"+actionId,await ownerActionToken(env.HUMAN_SESSION_KEY,session.humanId,{kind:"settle-action",requestId:actionId,finding},now));
-      }
-    }catch{
-      console.error(failureLog.formSigning);
-      return messagePage(503,"Temporarily unavailable","Weave cannot show this action right now. Try again later.");
-    }
-    return actionPage(view,session,actionId,tokens,now);
-  }
-  const posted=await readActionPageForm(env.HUMAN_SESSION_KEY,req,session,now);
-  if(posted==="expired")return actionDecisionPage(session,actionId,"form-expired");
-  const action=posted?.action;
-  // Only a decision on this page's action is taken here; any other signed form belongs to the owner page.
-  if(!action||(action.kind!=="confirm-action"&&action.kind!=="reject-action"&&action.kind!=="settle-action")||action.requestId!==actionId)return actionDecisionPage(session,actionId,"not-found");
-  // The mailbox refuses such a link too; checking it here names the problem instead of "not found".
-  if(action.kind==="settle-action"&&posted.postUrl!==null&&publishedLink(posted.postUrl)===null)return actionDecisionPage(session,actionId,"invalid-link");
-  let result:OwnerActionResult;
-  try{
-    result=await env.MAILBOX.ownerAction(action.kind==="settle-action"?{humanId:session.humanId,authAt:session.authAt,...action,postUrl:posted.postUrl}:
-      {humanId:session.humanId,authAt:session.authAt,...action});
-  }
-  catch{return directoryUnavailable();}
-  return actionDecisionPage(session,actionId,result.ok?(action.kind==="confirm-action"?"approved":action.kind==="settle-action"?"settled":"rejected"):result.reason);
-}
-const mediaPath=/^\/account\/media\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
-/** GET /account/media/{actionId}/{mediaId}: a file an action of the owner's agent names, for the approval preview. */
-async function ownerMedia(req:Request,env:Env,match:RegExpExecArray):Promise<Response>{
-  if(req.method!=="GET")return methodNotAllowed("GET");
-  const session=await readHumanSession(env.HUMAN_SESSION_KEY,req,Date.now());
-  const notFound=()=>new Response("Not found",{status:404,headers:{"Cache-Control":"no-store"}});
-  if(!session)return notFound();
-  let media:{contentType:string;body:ReadableStream}|null;
-  try{media=await env.MAILBOX.ownerActionMedia(session.humanId,match[1],match[2]);}catch{return directoryUnavailable();}
-  if(!media)return notFound();
-  return new Response(media.body,{headers:{"Content-Type":media.contentType,"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff",
-    "Content-Security-Policy":"default-src 'none'; sandbox","Cross-Origin-Resource-Policy":"same-origin"}});
-}
 export default class AuthServer extends WorkerEntrypoint<Env>{
   async fetch(req:Request):Promise<Response>{
     let server:OAuthAuthorizationServer<Env>;
@@ -428,18 +328,8 @@ export default class AuthServer extends WorkerEntrypoint<Env>{
     const path=new URL(req.url).pathname;
     if(path==="/authorize")return authorize(req,this.env,server);
     if(path==="/account")return account(req,this.env,server.getOAuthApi(this.env));
-    if(path==="/account/connect")return connectAccountForm(req,this.env);
-    const decision=actionPathPattern.exec(path);
-    if(decision)return actionApproval(req,this.env,decision[1]);
-    const media=mediaPath.exec(path);
-    if(media)return ownerMedia(req,this.env,media);
     if(path==="/login/github/callback")return req.method==="GET"?completeGithubLogin(this.env,req,Date.now())
       :new Response("Method not allowed",{status:405,headers:{Allow:"GET","Cache-Control":"no-store"}});
-    if(path===youtubeCallbackPath){
-      if(req.method!=="GET")return new Response("Method not allowed",{status:405,headers:{Allow:"GET","Cache-Control":"no-store"}});
-      const now=Date.now();
-      return completeYoutubeConnect(this.env,req,await readHumanSession(this.env.HUMAN_SESSION_KEY,req,now),now);
-    }
     if(path==="/register"){
       const refused=await limitRegistration(this.env,req);
       if(refused)return refused;

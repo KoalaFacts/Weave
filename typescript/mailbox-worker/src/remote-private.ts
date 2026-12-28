@@ -19,9 +19,6 @@ import { grantCaller, liveGrant } from './client-grants.ts';
 import { executeOwnerMcp } from './owner-tools.ts';
 import { ownerMcpTools } from './private-mcp-tools.ts';
 import { authorizeOAuth, type GrantLookup, type OAuthOptions } from './remote-oauth.ts';
-import { executeExternalAction, getExternalAction, listPastExternalActions, listWaitingExternalActions, proposalKey, proposeExternalAction } from './external-actions.ts';
-import { listAgentCredentials } from './external-credentials.ts';
-import { createMediaUpload, getMedia, importMedia } from './external-media.ts';
 import type { PrivateAccess } from './remote-mcp.ts';
 
 export { privateMcpTools } from './private-mcp-tools';
@@ -268,46 +265,6 @@ export async function executePrivateMcp(env:Env,origin:string,accountId:string,n
             checkUuid(args.messageId,'messageId');checkUuid(args.senderAccountId,'senderAccountId');
             await sweep(env);
             return json(withoutSecrets(await atomic(env.db,guarded(tx=>ack(tx,accountId,args.messageId as string,{senderMailboxId:args.senderAccountId})))));
-        }
-        // The consent grant is the caller's live authority, re-checked in every transaction of the action.
-        const caller={accountId,check:guard};
-        if(name==='list_my_credentials'){
-            parameters(args,[]);
-            return json(await listAgentCredentials(env,caller));
-        }
-        if(name==='create_media_upload'){
-            parameters(args,['contentType','bytes'],['contentType','bytes']);
-            return json(await createMediaUpload(env,accountId,grantId,args.contentType,args.bytes,Date.now()));
-        }
-        if(name==='import_media_from_url'){
-            parameters(args,['url'],['url']);
-            return json(await importMedia(env,caller,args));
-        }
-        if(name==='get_my_media'){
-            parameters(args,['mediaId'],['mediaId']);
-            checkUuid(args.mediaId,'mediaId');
-            return json(await getMedia(env,caller,args.mediaId as string));
-        }
-        if(name==='propose_external_action'){
-            parameters(args,['credentialRef','operation','content','idempotencyKey'],['credentialRef','operation','content']);
-            const {idempotencyKey,...proposal}=args;
-            return json(await proposeExternalAction(env,caller,proposal,proposalKey(idempotencyKey,'idempotencyKey')));
-        }
-        if(name==='list_my_external_actions'){
-            parameters(args,['waiting','before']);
-            if(args.waiting!==undefined&&typeof args.waiting!=='boolean')invalidField('waiting','must be true or false');
-            const waiting=args.waiting!==false;
-            if(args.before!==undefined){
-                if(waiting)invalidField('before','only with waiting false');
-                checkUuid(args.before,'before');
-            }
-            return json(waiting?await listWaitingExternalActions(env,caller):await listPastExternalActions(env,caller,(args.before as string|undefined)??null));
-        }
-        if(name==='get_external_action'||name==='execute_external_action'){
-            parameters(args,['actionId'],['actionId']);
-            checkUuid(args.actionId,'actionId');
-            const actionId=args.actionId as string;
-            return json(name==='get_external_action'?await getExternalAction(env,caller,actionId):await executeExternalAction(env,caller,actionId));
         }
         fail(404,'unavailable');
     }catch(error){return problem(error);}

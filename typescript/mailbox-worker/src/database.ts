@@ -2,7 +2,6 @@ import { fail, stringify } from './wire.ts';
 import type { OAuthServiceBinding } from './remote-oauth.ts';
 import { RecordStore } from './record-store.ts';
 import { nowUtc } from './time.ts';
-import type { MediaBucket } from './external-media.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 export interface Statement {
@@ -21,16 +20,6 @@ export interface Env {
     db: Database;
     MAINTENANCE_MODE?: string;
     RECOVERY_READ_ONLY?: string;
-    // Enables the test-only external action provider. Never set in a deployed configuration.
-    EXTERNAL_ACTION_TEST_ENDPOINT?: string;
-    // Google OAuth client for connecting YouTube, and the 32-byte base64url key sealing credential secrets. Worker secrets.
-    GOOGLE_CLIENT_ID?: string;
-    GOOGLE_CLIENT_SECRET?: string;
-    EXTERNAL_CREDENTIAL_KEY?: string;
-    // R2 bucket for uploaded action media; unbound means media upload and YouTube upload are unavailable.
-    EXTERNAL_MEDIA?: MediaBucket;
-    // Public https origin of this Worker, used to mint signed media URLs that a provider fetches.
-    EXTERNAL_MEDIA_ORIGIN?: string;
 }
 /** A newly admitted inbox message to announce to its recipient's A2A endpoint (`a2a-push.ts`). */
 export type Wake = {recipientAccountId: string; messageId: string};

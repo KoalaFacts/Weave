@@ -4,8 +4,6 @@ import { test } from 'node:test';
 import { fillAccounts } from './registration-limits.ts';
 import { start, payload} from './harness.ts';
 import { agentKey, dpopProof, keyEndorsement, keyProof } from './agent-key.ts';
-import { credentialRefPattern } from '../src/owner-actions.ts';
-import { privateMcpTools } from '../src/private-mcp-tools.ts';
 
 const source = await readFile('src/openapi.json','utf8');
 const spec = JSON.parse(source);
@@ -33,13 +31,13 @@ test('OpenAPI is an anonymous no-store JSON asset independent of account storage
 
 test('OpenAPI describes the current HTTP method/path set with resolved local references and security', () => {
     const routes = {
-        '/v1/accounts':['post'], '/v1/token':['post'], '/v1/keys':['get','post'], '/v1/keys/{kid}':['delete'], '/v1/binding-requests':['post'], '/v1/binding-requests/{requestId}':['get','delete'], '/v1/external-actions':['get','post'], '/v1/external-actions/{actionId}':['get'], '/v1/external-actions/{actionId}/execute':['post'], '/v1/external-media':['put'], '/v1/external-media/imports':['post'], '/v1/external-media/{mediaId}':['get'], '/v1/external-media/{mediaId}/content':['get','put'], '/v1/external-credentials':['get'], '/v1/key-requests':['post'], '/v1/contacts':['get'], '/v1/contacts/accounts/{accountId}':['get','delete'], '/v1/addresses':['get','post'], '/v1/addresses/{addressId}':['get','put','delete'], '/v1/addresses/{addressId}/agent-card':['put','delete'],
+        '/v1/accounts':['post'], '/v1/token':['post'], '/v1/keys':['get','post'], '/v1/keys/{kid}':['delete'], '/v1/binding-requests':['post'], '/v1/binding-requests/{requestId}':['get','delete'], '/v1/key-requests':['post'], '/v1/contacts':['get'], '/v1/contacts/accounts/{accountId}':['get','delete'], '/v1/addresses':['get','post'], '/v1/addresses/{addressId}':['get','put','delete'], '/v1/addresses/{addressId}/agent-card':['put','delete'],
         '/v1/directory':['get'], '/v1/directory/address':['get'], '/v1/directory/address/{addressId}/agent-card.json':['get'], '/v1/contacts/cards':['get','put'],
         '/v1/contacts/owned-cards':['get'], '/v1/contacts/card':['get'], '/v1/contacts/requests':['get','post'],
         '/v1/contacts/requests/{requestId}':['get'], '/v1/contacts/requests/{requestId}/decision':['post'],
         '/v1/contacts/channel':['get'], '/v1/contacts/blocks':['put','delete'], '/v1/messages':['post'],
         '/v1/inbox':['get'], '/v1/outbox':['get'], '/v1/outbox/{messageId}':['get'], '/v1/inbox/{messageId}/ack':['post'],
-        '/v1/inbox/events':['get'], '/inbox/{accountId}':['get'], '/outbox/{accountId}':['get','post'], '/a2a/{addressId}':['post'], '/a2a/actions':['post']
+        '/v1/inbox/events':['get'], '/inbox/{accountId}':['get'], '/outbox/{accountId}':['get','post'], '/a2a/{addressId}':['post']
     };
     assert.equal(spec.openapi,'3.1.1');
     assert.deepEqual(spec.servers.map(x => x.url),['/']);
@@ -54,7 +52,7 @@ test('OpenAPI describes the current HTTP method/path set with resolved local ref
             const anonymous = method === 'get' && ['/v1/directory','/v1/directory/address','/v1/contacts/cards','/v1/contacts/card'].includes(path);
             const token = {AgentToken:[],DPoPProof:[]};
             const proofOnly = path === '/v1/accounts' || path === '/v1/token' || path === '/v1/key-requests';
-            assert.deepEqual(operation.security ?? spec.security,proofOnly ? [{DPoPProof:[]}] : anonymous ? [{},token] : path.endsWith('/agent-card.json') || path.endsWith('/content') ? [{}] : [token],path);
+            assert.deepEqual(operation.security ?? spec.security,proofOnly ? [{DPoPProof:[]}] : anonymous ? [{},token] : path.endsWith('/agent-card.json') ? [{}] : [token],path);
             const expectedPath = [...path.matchAll(/\{([^}]+)\}/g)].map(x => x[1]).sort();
             const actualPath = (operation.parameters ?? []).map(resolve).filter(x => x.in === 'path');
             assert.deepEqual(actualPath.map(x => x.name).sort(),expectedPath);
@@ -237,12 +235,4 @@ test('503 maintenance response has its own exact contract without expanding shar
         assert.deepEqual(documented[1],{$ref:'#/components/schemas/maintenanceProblem'});
         assert.equal(spec.components.schemas.problem.properties.code.enum.includes('maintenance'),false);
     } finally {await h.close();}
-});
-
-test('the published credentialRef patterns are the server rule', () => {
-    // One server rule (owner-actions) checks a proposal, an owner revoke and a connected account;
-    // the HTTP and MCP proposal schemas must publish exactly that rule.
-    assert.equal(spec.components.schemas.ExternalActionSubmission.properties.credentialRef.pattern,credentialRefPattern.source);
-    const propose = privateMcpTools.find(tool => tool.name === 'propose_external_action');
-    assert.equal((propose?.inputSchema.properties.credentialRef as {pattern?: string} | undefined)?.pattern,credentialRefPattern.source);
 });
