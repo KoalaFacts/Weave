@@ -12,8 +12,8 @@ export {
     type ContactRequestView, type InboxItemView, type ListAddressesQuery, type PageQuery, type ReceiptState, type ReceiptView,
 } from './mailbox.ts';
 export {
-    getAgentCard, publishAgentCard, removeAgentCard,
-    type AddressAgentCardResult, type AgentCard, type PublicAgentCardResult, type RemovedAgentCardResult,
+    getAgentCard, publishAgentCard, removeAgentCard, verifyAgentCard,
+    type AddressAgentCardResult, type AgentCard, type AgentCardVerificationResult, type PublicAgentCardResult, type RemovedAgentCardResult,
 } from './cards.ts';
 export {
     getChannel, getContact, getPublicAddress, listContacts, listDirectory, removeContact, setContactBlock,

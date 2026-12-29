@@ -2,8 +2,8 @@
 from .a2a import A2aRpcError, A2aSendResult, send_a2a_message
 from .binding import (BINDING_STATUSES, BindingRequest, BindingRequestDetail, BindingRequestDetailResult, BindingRequestResult,
                       cancel_binding_request, get_binding_request, request_binding)
-from .cards import (AddressAgentCardResult, PublicAgentCardResult, RemovedAgentCardResult, get_agent_card,
-                    publish_agent_card, remove_agent_card)
+from .cards import (AddressAgentCardResult, AgentCardVerificationResult, PublicAgentCardResult, RemovedAgentCardResult, get_agent_card,
+                    publish_agent_card, remove_agent_card, verify_agent_card)
 from .client import (AccessToken, HelperOptions, HttpRequest, HttpResponse, KeyedResponse, RateLimitedError, Registration, WeaveHttpError,
                      access_token, dpop_proof, fetch_with_key, register, service_origin)
 from .contacts import (ContactChannelResult, DirectoryPageResult, OwnedContactPageResult, OwnedContactResult,
@@ -22,8 +22,8 @@ from .push import (PushSecretCreatedResult, PushSecretDeletedResult, PushSecretS
 
 __all__ = ['A2aRpcError', 'A2aSendResult', 'send_a2a_message', 'BINDING_STATUSES', 'BindingRequest', 'BindingRequestDetail',
            'BindingRequestDetailResult', 'BindingRequestResult', 'cancel_binding_request', 'get_binding_request',
-           'request_binding', 'AddressAgentCardResult', 'PublicAgentCardResult', 'RemovedAgentCardResult', 'get_agent_card',
-           'publish_agent_card', 'remove_agent_card',
+           'request_binding', 'AddressAgentCardResult', 'AgentCardVerificationResult', 'PublicAgentCardResult', 'RemovedAgentCardResult', 'get_agent_card',
+           'publish_agent_card', 'remove_agent_card', 'verify_agent_card',
            'AccessToken', 'AgentKey', 'CreatedKey', 'HelperOptions', 'HttpRequest', 'HttpResponse', 'KeyFileError', 'KeyedResponse',
            'RateLimitedError', 'Registration', 'WeaveHttpError', 'access_token', 'create_key', 'dpop_proof', 'fetch_with_key', 'load_key',
            'register', 'service_origin', 'ContactChannelResult', 'DirectoryPageResult', 'OwnedContactPageResult',

@@ -407,6 +407,19 @@ export const addressAgentCards = sqliteTable("address_agent_cards", {
     check("address_agent_cards_json",sql`json_valid(card_json) AND json_type(card_json)='object' AND length(CAST(card_json AS BLOB)) BETWEEN 2 AND 32768`)
 ]);
 
+// Verified /.well-known/agent-card.json proof bound to the canonical SHA-256 of the stored Agent Card (R6, #613).
+export const addressAgentCardVerifications = sqliteTable("address_agent_card_verifications", {
+    address_id: text("address_id").notNull().primaryKey().references(() => accountAddresses.address_id, {onDelete:"restrict"}),
+    account_id: text("account_id").notNull().references(() => accounts.account_id, {onDelete:"restrict"}),
+    method: text("method").notNull(),
+    card_sha256: text("card_sha256").notNull(),
+    verified_at: exactInteger("verified_at").notNull(),
+}, t => [
+    index("address_agent_card_verifications_owner").on(t.account_id),
+    check("address_agent_card_verifications_method",sql`method='well-known'`),
+    check("address_agent_card_verifications_sha256",sql`length(card_sha256)=64 AND card_sha256 NOT GLOB '*[^0-9a-f]*'`)
+]);
+
 // Optional per-address HMAC-SHA256 signing secret for A2A inbox wake pushes (R3-2, #607). Removed when the address stops being public or is revoked.
 export const a2aPushSecrets = sqliteTable("a2a_push_secrets", {
     address_id: text("address_id").notNull().primaryKey().references(() => accountAddresses.address_id, {onDelete:"restrict"}),

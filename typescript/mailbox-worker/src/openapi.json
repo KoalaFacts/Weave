@@ -1006,6 +1006,53 @@
         }
       }
     },
+    "/v1/addresses/{addressId}/agent-card/verify": {
+      "post": {
+        "operationId": "verifyAddressAgentCard",
+        "summary": "Verify the published A2A Agent Card via /.well-known/agent-card.json",
+        "description": "Fetches https://<host>/.well-known/agent-card.json from the published card's primary interface host (no redirects, plain HTTP, IP literals, localhost or this service's own origin; 5s timeout; 32 KiB limit), compares canonical SHA-256 digests, and records verification on an exact match. Concurrent card edits fail with 409 conflict. Replacing/removing the card or unlisting/revoking the address clears verification.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/addressIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verification succeeded.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/agentCardVerification"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      }
+    },
     "/v1/addresses/{addressId}/push-secret": {
       "get": {
         "operationId": "getAddressPushSecret",
@@ -4940,6 +4987,44 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "agentCardVerification": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "addressId",
+          "verified",
+          "method",
+          "verifiedUrl",
+          "cardSha256",
+          "verifiedAt"
+        ],
+        "properties": {
+          "addressId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "verified": {
+            "const": true
+          },
+          "method": {
+            "const": "well-known"
+          },
+          "verifiedUrl": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
+          },
+          "cardSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

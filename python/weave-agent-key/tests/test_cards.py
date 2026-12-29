@@ -10,7 +10,7 @@ from pathlib import Path
 
 import support
 from weave_agent_key import (AccessToken, HelperOptions, HttpResponse, WeaveHttpError, create_key, get_agent_card,
-                             load_key, publish_agent_card, remove_agent_card, update_address)
+                             load_key, publish_agent_card, remove_agent_card, update_address, verify_agent_card)
 from weave_agent_key.cards import MAX_AGENT_CARD_BYTES, validate_agent_card
 
 ORIGIN = 'https://relay.example'
@@ -89,6 +89,18 @@ class CardsTests(unittest.TestCase):
         self.assertEqual((self.seen[4].method, self.seen[4].url), ('GET', f'{ORIGIN}/v1/directory/address/{ADDRESS_ID}/agent-card.json'))
         self.assertEqual(self.seen[4].headers, {})
         self.assertIsNone(self.seen[4].body)
+
+        sha = 'a' * 64
+        verified = verify_agent_card(
+            ORIGIN, self.key, TOKEN, ADDRESS_ID,
+            options=self.relay(answer({
+                'addressId': ADDRESS_ID, 'verified': True, 'method': 'well-known',
+                'verifiedUrl': 'https://agent.example/.well-known/agent-card.json',
+                'cardSha256': sha, 'verifiedAt': '2026-12-30T00:00:00Z',
+            })),
+        )
+        self.assertEqual((verified.verified, verified.method, verified.card_sha256), (True, 'well-known', sha))
+        self.assertEqual((self.seen[5].method, self.seen[5].url), ('POST', f'{ORIGIN}/v1/addresses/{ADDRESS_ID}/agent-card/verify'))
 
     def test_get_agent_card_default_transport_refuses_redirects_and_ignores_proxy(self):
         hits = {'redirect': 0, 'target': 0, 'proxy': 0}

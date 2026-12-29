@@ -616,3 +616,98 @@ test('httpAgentCard_UnauthenticatedOtherAgentUnlistedRevokedInvalidOrReadOnly_Re
         assert.equal((await ro.request('/v1/addresses/'+id+'/agent-card',ro.stranger(),'DELETE')).status,503);
     }finally{await ro.close();}
 });
+
+test('verifyAgentCard_WellKnownMatchesCanonicalJsonAndInvalidatesOnChangeOrRemoval',async()=>{
+    const fetchedUrls:string[]=[];
+    let remoteCard:Record<string,unknown>=card();
+    // Return keys in reversed order to verify canonical SHA-256 matching.
+    const reverseKeys=(obj:Record<string,unknown>)=>Object.fromEntries(Object.entries(obj).reverse());
+    const h=await start({outboundService:async(request:Request)=>{
+        fetchedUrls.push(request.url);
+        return Response.json(reverseKeys(remoteCard));
+    }});
+    try{
+        const a=await h.register(),b=await h.register();
+        const pub=await h.address(a,{isPublic:true,label:'VerifiedCard'});
+        const published=card();
+        await h.ok('/v1/addresses/'+pub.addressId+'/agent-card',a,'PUT',published);
+        assert.equal((await h.request('/v1/addresses/'+pub.addressId+'/agent-card/verify',b,'POST')).status,404,'other agent refused');
+        assert.equal((await (await h.request('/v1/directory/address?addressId='+pub.addressId)).json()).agentCardVerified,false);
+
+        const verified=await h.ok('/v1/addresses/'+pub.addressId+'/agent-card/verify',a,'POST');
+        assert.equal(verified.addressId,pub.addressId);
+        assert.equal(verified.verified,true);
+        assert.equal(verified.method,'well-known');
+        assert.equal(verified.verifiedUrl,'https://agent.example/.well-known/agent-card.json');
+        assert.match(verified.cardSha256,/^[0-9a-f]{64}$/);
+        assert.deepEqual(fetchedUrls,['https://agent.example/.well-known/agent-card.json']);
+
+        const single=await (await h.request('/v1/directory/address?addressId='+pub.addressId)).json();
+        assert.equal(single.agentCardVerified,true);
+        const listed=await (await h.request('/v1/directory?q=VerifiedCard')).json();
+        assert.equal(listed.items.find((i:{addressId:string})=>i.addressId===pub.addressId).agentCardVerified,true);
+
+        // Editing the card immediately clears verification.
+        await h.ok('/v1/addresses/'+pub.addressId+'/agent-card',a,'PUT',card({name:'Edited'}));
+        assert.equal((await (await h.request('/v1/directory/address?addressId='+pub.addressId)).json()).agentCardVerified,false);
+        assert.equal(await count(h,'SELECT count(*) n FROM address_agent_card_verifications'),0);
+
+        // Re-verify against updated card, then remove card -> verification row deleted.
+        remoteCard=card({name:'Edited'});
+        await h.ok('/v1/addresses/'+pub.addressId+'/agent-card/verify',a,'POST');
+        assert.equal(await count(h,'SELECT count(*) n FROM address_agent_card_verifications'),1);
+        await h.ok('/v1/addresses/'+pub.addressId+'/agent-card',a,'DELETE');
+        assert.equal(await count(h,'SELECT count(*) n FROM address_agent_card_verifications'),0);
+
+        // Re-publish and verify, then unlist -> verification row deleted.
+        await h.ok('/v1/addresses/'+pub.addressId+'/agent-card',a,'PUT',remoteCard);
+        await h.ok('/v1/addresses/'+pub.addressId+'/agent-card/verify',a,'POST');
+        await h.ok('/v1/addresses/'+pub.addressId,a,'PUT',{label:'Now private',isPublic:false,effectiveFrom:null,effectiveTo:null,directUri:null});
+        assert.equal(await count(h,'SELECT count(*) n FROM address_agent_card_verifications'),0);
+
+        // Re-publish on a new public address, verify, then revoke -> verification row deleted.
+        const pub2=await h.address(a,{isPublic:true,label:'RevokeVerified'});
+        await h.ok('/v1/addresses/'+pub2.addressId+'/agent-card',a,'PUT',remoteCard);
+        await h.ok('/v1/addresses/'+pub2.addressId+'/agent-card/verify',a,'POST');
+        await h.ok('/v1/addresses/'+pub2.addressId,a,'DELETE');
+        assert.equal(await count(h,'SELECT count(*) n FROM address_agent_card_verifications'),0);
+    }finally{await h.close();}
+});
+
+test('verifyAgentCard_MismatchRedirectBadMimeOversizeAndForbiddenHosts_FailClosed',async()=>{
+    let respond:()=>Response=()=>Response.json(card({name:'Different'}));
+    const h=await start({outboundService:async()=>respond()});
+    try{
+        const a=await h.register();
+        const pub=await h.address(a,{isPublic:true,label:'FailClosed'});
+        assert.equal((await h.request('/v1/addresses/'+pub.addressId+'/agent-card/verify',a,'POST')).status,404,'no card published');
+        await h.ok('/v1/addresses/'+pub.addressId+'/agent-card',a,'PUT',card());
+
+        for(const [label,next] of [
+            ['mismatch',()=>Response.json(card({name:'Different'}))],
+            ['redirect',()=>new Response(null,{status:302,headers:{Location:'https://other.example/.well-known/agent-card.json'}})],
+            ['500',()=>new Response('secret internal error',{status:500})],
+            ['text/plain',()=>new Response(JSON.stringify(card()),{headers:{'Content-Type':'text/plain'}})],
+            ['oversize',()=>new Response(' '.repeat(40000),{headers:{'Content-Type':'application/json'}})],
+            ['invalid json',()=>new Response('{bad',{headers:{'Content-Type':'application/json'}})],
+        ] as [string,()=>Response][]){
+            respond=next;
+            const res=await h.request('/v1/addresses/'+pub.addressId+'/agent-card/verify',a,'POST');
+            assert.equal(res.status,400,label);
+            const text=await res.text();
+            assert.equal(text.includes('secret internal error'),false,label);
+            assert.equal(await count(h,'SELECT count(*) n FROM address_agent_card_verifications'),0,label);
+        }
+
+        for(const forbiddenUrl of ['https://127.0.0.1/a2a','https://[::1]/a2a','https://localhost/a2a']){
+            await h.ok('/v1/addresses/'+pub.addressId+'/agent-card',a,'PUT',card({supportedInterfaces:[{url:forbiddenUrl,protocolBinding:'JSONRPC',protocolVersion:'1.0'}]}));
+            assert.equal((await h.request('/v1/addresses/'+pub.addressId+'/agent-card/verify',a,'POST')).status,400,forbiddenUrl);
+        }
+        assert.equal((await h.request('/v1/addresses/'+pub.addressId+'/agent-card',a,'PUT',card({supportedInterfaces:[{url:'http://localhost/a2a',protocolBinding:'JSONRPC',protocolVersion:'1.0'}]}))).status,400);
+        // Self-origin interface is rejected before fetching.
+        await h.ok('/v1/addresses/'+pub.addressId+'/agent-card',a,'PUT',card({supportedInterfaces:[{url:'https://agent.example/a2a',protocolBinding:'JSONRPC',protocolVersion:'1.0'}]}));
+        const selfRes=await executePrivateMcp(environment(h),'https://agent.example',a.accountId,'verify_my_agent_card',{addressId:pub.addressId});
+        assert.equal(selfRes.status,400,'self-origin refused');
+        assert.equal(await count(h,'SELECT count(*) n FROM address_agent_card_verifications'),0);
+    }finally{await h.close();}
+});

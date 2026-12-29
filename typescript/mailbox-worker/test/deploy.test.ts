@@ -1210,3 +1210,52 @@ for(const [name,extraEnv,pattern] of [
     const f=fixture({extraEnv});
     await assert.rejects(deploy(f.options),pattern);assert.equal(f.requests.length,0);assert.equal(f.commands.length,0);
 });
+
+// Owner-approved address_agent_card_verifications (#613 option 1, 2026-12-30): a ninth approved change with its own opt-in.
+const cardVerificationsOptIn={WEAVE_APPROVED_AGENT_CARD_VERIFICATIONS_SCHEMA:'true'};
+async function generatedCardVerificationsStatements(){
+    const {latestSchemaStatements}=await import('../scripts/latest-schema.ts');
+    return (await latestSchemaStatements()).filter(sql=>/^CREATE (?:TABLE `address_agent_card_verifications`|INDEX "address_agent_card_verifications_owner")/.test(sql));
+}
+async function withoutCardVerificationsTable(f){
+    await f.h.db.prepare('DROP INDEX address_agent_card_verifications_owner').run();
+    await f.h.db.prepare('DROP TABLE address_agent_card_verifications').run();
+}
+const cardVerificationsObjects=f=>f.h.db.prepare("SELECT type,name FROM sqlite_master WHERE tbl_name='address_agent_card_verifications' AND sql IS NOT NULL ORDER BY type DESC").all().then(r=>r.results.map(x=>x.type+':'+x.name));
+test('opted-in completed-only release applies exactly the approved address_agent_card_verifications table and index on actual D1',async()=>{
+    const f=await completedFixture(),approved=await generatedCardVerificationsStatements();
+    Object.assign(f.options.env,cardVerificationsOptIn);await withoutCardVerificationsTable(f);
+    try{
+        const result=await deploy(f.options);
+        assert.deepEqual(result.approvedSchemaApplied,approved);
+        assert.deepEqual(f.writes().slice(1),approved,'the approved statements, and nothing else, are written');
+        assert.deepEqual(await cardVerificationsObjects(f),['table:address_agent_card_verifications','index:address_agent_card_verifications_owner']);
+        assert.deepEqual((await planLatestSchema(f.h.db)).statements,[]);
+    }finally{await f.h.close();}
+});
+for(const [name,env,pattern] of [
+    ['only the a2a_push_secrets opt-in while address_agent_card_verifications is missing',pushSecretsOptIn,/approved a2a_push_secrets/i],
+    ['no opt-in while address_agent_card_verifications is missing',{},/empty schema plan/i]
+])test('completed-only with '+name+' refuses before any deployment or writes',async()=>{
+    const f=await completedFixture();Object.assign(f.options.env,env);await withoutCardVerificationsTable(f);
+    try{
+        await assert.rejects(deploy(f.options),pattern);
+        assert.equal(f.commands.length,0);assert.deepEqual(f.writes(),[]);
+    }finally{await f.h.close();}
+});
+test('opted-in release refuses an existing address_agent_card_verifications table with an extra index before any deployment or writes',async()=>{
+    const f=await completedFixture();Object.assign(f.options.env,cardVerificationsOptIn);
+    try{
+        await f.h.db.prepare('CREATE INDEX "address_agent_card_verifications_extra" ON "address_agent_card_verifications" ("verified_at")').run();
+        await assert.rejects(deploy(f.options),/existing address_agent_card_verifications table has an unapproved index/);
+        assert.equal(f.commands.length,0);assert.deepEqual(f.writes(),[]);
+    }finally{await f.h.close();}
+});
+for(const [name,extraEnv,pattern] of [
+    ['an ambiguous value',{WEAVE_APPROVED_AGENT_CARD_VERIFICATIONS_SCHEMA:'yes',WEAVE_DEPLOY_DATABASE_MODE:'completed-only'},/Invalid address_agent_card_verifications schema opt-in/],
+    ['maintain mode',{WEAVE_APPROVED_AGENT_CARD_VERIFICATIONS_SCHEMA:'true',WEAVE_DEPLOY_DATABASE_MODE:'maintain'},/completed-only/i],
+    ['the OAuth bootstrap',{WEAVE_APPROVED_AGENT_CARD_VERIFICATIONS_SCHEMA:'true',WEAVE_DEPLOY_DATABASE_MODE:'completed-only',WEAVE_APPROVED_FIRST_PARTY_OAUTH_BINDING:'true'},/OAuth/i]
+])test('address_agent_card_verifications opt-in with '+name+' stops before any external operation',async()=>{
+    const f=fixture({extraEnv});
+    await assert.rejects(deploy(f.options),pattern);assert.equal(f.requests.length,0);assert.equal(f.commands.length,0);
+});

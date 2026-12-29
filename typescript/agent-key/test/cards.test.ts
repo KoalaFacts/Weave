@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-    createKey, getAgentCard, loadKey, publishAgentCard, removeAgentCard, updateAddress, WeaveHttpError,
+    createKey, getAgentCard, loadKey, publishAgentCard, removeAgentCard, updateAddress, verifyAgentCard, WeaveHttpError,
     type AccessToken, type AgentKey, type HelperOptions,
 } from '../src/index.ts';
 
@@ -85,6 +85,16 @@ test('cards_UpdatePublishRemoveAndAnonymousGet_SendExactRequests', () => withKey
     assert.equal(removed.agentCard, null);
     assert.equal(seen[3]!.url, `${origin}/v1/addresses/${addressId}/agent-card`);
     assert.equal(seen[3]!.init.method, 'DELETE');
+
+    const sha = 'a'.repeat(64);
+    const verified = await verifyAgentCard(origin, key, token, addressId,
+        recordFetch(json({addressId, verified: true, method: 'well-known',
+            verifiedUrl: 'https://agent.example/.well-known/agent-card.json', cardSha256: sha,
+            verifiedAt: '2026-12-30T00:00:00Z'})));
+    assert.equal(verified.verified, true);
+    assert.equal(verified.cardSha256, sha);
+    assert.equal(seen[4]!.url, `${origin}/v1/addresses/${addressId}/agent-card/verify`);
+    assert.equal(seen[4]!.init.method, 'POST');
 }));
 
 test('cards_InvalidInputsRefusedBeforeAnyRequest', () => withKey(async key => {
