@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 import { webcrypto } from 'node:crypto';
 
-const entryPath=new URL('../src/agent-entry.html',import.meta.url);
+const entryPath=new URL('../src/web/agent-entry.html',import.meta.url);
 const guidePath=new URL('../src/agent-start.md',import.meta.url);
 const owned={addressId:'01991341-0000-7000-8000-000000000001',accountId:'recipient',label:'Private test address',isPublic:false,effectiveFrom:null,effectiveTo:null};
 function ui(read=async()=>({items:[owned],nextCursor:null})){
@@ -93,7 +93,7 @@ test('guide explicitly retrieves and correlates the inbox introduction before ac
 });
 
 test('page prompt renews a token only on a 401 from a token-authenticated request',()=>{
-    const source=readFileSync(new URL('../src/agent-start.ts',import.meta.url),'utf8');
+    const source=readFileSync(new URL('../src/web/agent-start.ts',import.meta.url),'utf8');
     assert.doesNotMatch(source,/on 401 or expiry/);
     assert.match(source,/token-authenticated/);
 });

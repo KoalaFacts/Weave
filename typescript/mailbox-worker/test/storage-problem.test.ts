@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fail, problem } from '../src/wire.ts';
+import { fail, problem } from '../src/core/wire.ts';
 
 const logged = (t: test.TestContext) => t.mock.method(console, 'error', () => {});
 const text = (m: ReturnType<typeof logged>) => m.mock.calls.map(call => call.arguments.map(String).join(' ')).join('\n');

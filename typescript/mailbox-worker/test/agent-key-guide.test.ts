@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { start } from './harness.ts';
-import { accessTokenSeconds, assertionMaxSeconds } from '../src/agent-tokens.ts';
-import { keyCoolingTicks, maxLiveKeysPerAgent } from '../src/agent-keys.ts';
-import { dpopWindowSeconds } from '../src/dpop.ts';
+import { accessTokenSeconds, assertionMaxSeconds } from '../src/auth/agent-tokens.ts';
+import { keyCoolingTicks, maxLiveKeysPerAgent } from '../src/auth/agent-keys.ts';
+import { dpopWindowSeconds } from '../src/auth/dpop.ts';
 
 const guide = readFileSync(new URL('../src/agent-start.md', import.meta.url), 'utf8');
 const section = (heading: string, next: string) => guide.split(heading)[1]?.split(next)[0] ?? '';

@@ -7,7 +7,7 @@ import {join,resolve} from "node:path";
 import {after,before,test} from "node:test";
 import {Miniflare} from "miniflare";
 import {initializeDatabase} from "../../mailbox-worker/scripts/latest-schema.ts";
-import {demoOAuthClientId,demoOAuthClientMetadata} from "../../mailbox-worker/src/oauth-client-metadata.ts";
+import {demoOAuthClientId,demoOAuthClientMetadata} from "../../mailbox-worker/src/mcp/oauth-client-metadata.ts";
 import {signedCookieValue} from "../src/human-session.ts";
 import {ownerActionToken} from "../src/owner-forms.ts";
 

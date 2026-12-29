@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { start } from './harness.ts';
 import { accessToken, createKey, dpopProof, fetchWithKey, loadKey, RateLimitedError, register, WeaveHttpError, type AgentKey, type HelperOptions } from '../../agent-key/src/index.ts';
-import { accessTokenHash, verifyDpop } from '../src/dpop.ts';
-import { agentLimits } from '../src/agent-limits.ts';
+import { accessTokenHash, verifyDpop } from '../src/auth/dpop.ts';
+import { agentLimits } from '../src/accounts/agent-limits.ts';
 
 type Harness = Awaited<ReturnType<typeof start>>;
 type Call = {method: string; path: string; status: number; body: string | null};

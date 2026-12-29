@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
 import { webcrypto } from 'node:crypto';
 import { agentKey } from './agent-key.ts';
-const html=await readFile('src/demo.html','utf8');
+const html=await readFile('src/web/demo.html','utf8');
 const script=/<script nonce="WEAVE_NONCE">([\s\S]*?)<\/script>/.exec(html)[1];
 const keyFiles=new Map(),accountsByKey=new Map();
 // Each synthetic account ID is one character; its fake access token repeats that character.

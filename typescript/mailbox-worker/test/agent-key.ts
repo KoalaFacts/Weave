@@ -1,7 +1,7 @@
 // Test-only Ed25519 agent key and JWS builders; production code verifies with WebCrypto in src/jose.ts.
 import { createHash, createPrivateKey, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
-import type { Ed25519Jwk } from '../src/jose.ts';
-import { epochSeconds } from '../src/time.ts';
+import type { Ed25519Jwk } from '../src/auth/jose.ts';
+import { epochSeconds } from '../src/core/time.ts';
 
 export type TestKey = {kid: string; publicJwk: Ed25519Jwk; privateJwk: JsonWebKey; sign(data: Uint8Array): Uint8Array};
 

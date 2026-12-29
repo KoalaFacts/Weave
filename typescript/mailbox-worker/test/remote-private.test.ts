@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {remoteMcp,type PrivateAccess} from '../src/remote-mcp.ts';
-import {authorizeOAuth,oauthConfiguration} from '../src/remote-oauth.ts';
+import {remoteMcp,type PrivateAccess} from '../src/mcp/remote-mcp.ts';
+import {authorizeOAuth,oauthConfiguration} from '../src/mcp/remote-oauth.ts';
 import {build} from 'esbuild';
 // The Worker source uses bundler-resolution imports. Evaluate precisely that
 // bundled production module instead of relying on Node's extensionless ESM resolution.
-const built=await build({entryPoints:['src/remote-private.ts'],bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent'});
+const built=await build({entryPoints:['src/mcp/remote-private.ts'],bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent'});
 const bundle='data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].contents).toString('base64');
-const {privateScope,privateMcpTools,withoutSecrets,executePrivateMcp:executeWithGrant}=await import(bundle) as typeof import('../src/remote-private.ts');
+const {privateScope,privateMcpTools,withoutSecrets,executePrivateMcp:executeWithGrant}=await import(bundle) as typeof import('../src/mcp/remote-private.ts');
 const executePrivateMcp=withTestGrant(executeWithGrant);
 import {withTestGrant,start} from './harness.ts';
-import type {Env} from '../src/database.ts';
+import type {Env} from '../src/storage/database.ts';
 
 const origin='https://demo.test';
 const headers={'Content-Type':'application/json',Accept:'application/json, text/event-stream'};

@@ -10,7 +10,7 @@ type Statement = { bind(...values: unknown[]): Statement; all(): Promise<unknown
 type Database = { prepare(sql: string): Statement; batch(statements: Statement[]): Promise<unknown[]> };
 
 async function budgetDatabase(): Promise<(db: Database, maximum?: number) => Database> {
-    const bundled = await build({ stdin: { contents: "export {budgetDatabase} from './src/budget.ts';", resolveDir: process.cwd() }, bundle: true, write: false, format: 'cjs', platform: 'node' });
+    const bundled = await build({ stdin: { contents: "export {budgetDatabase} from './src/storage/budget.ts';", resolveDir: process.cwd() }, bundle: true, write: false, format: 'cjs', platform: 'node' });
     const module = { exports: {} as { budgetDatabase: (db: Database, maximum?: number) => Database } };
     runInNewContext(bundled.outputFiles[0].text, { module, exports: module.exports, TextEncoder });
     return module.exports.budgetDatabase;

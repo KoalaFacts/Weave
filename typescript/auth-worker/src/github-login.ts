@@ -1,5 +1,5 @@
 import type {HumanDirectory} from "../../mailbox-worker/src/index.ts";
-import type {SignInResult} from "../../mailbox-worker/src/humans.ts";
+import type {SignInResult} from "../../mailbox-worker/src/accounts/humans.ts";
 import {createChallenge} from "./challenge.ts";
 import {allowedGithubSubjects} from "./trial-allowlist.ts";
 import {hostCookie,issueHumanSession,maxSignedCookieValueLength,readCookie,signedCookieValue,verifiedCookieValue} from "./human-session.ts";

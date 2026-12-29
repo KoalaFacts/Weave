@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {build} from 'esbuild';
 import {withTestGrant,testGrant,start,type AgentCredential} from './harness.ts';
-import type {Env} from '../src/database.ts';
-import {agentLimits} from '../src/agent-limits.ts';
-import {remoteMcp} from '../src/remote-mcp.ts';
-import {privateMcpTools} from '../src/private-mcp-tools.ts';
+import type {Env} from '../src/storage/database.ts';
+import {agentLimits} from '../src/accounts/agent-limits.ts';
+import {remoteMcp} from '../src/mcp/remote-mcp.ts';
+import {privateMcpTools} from '../src/mcp/private-mcp-tools.ts';
 
-const built=await build({entryPoints:['src/remote-private.ts'],bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent'});
-const {executePrivateMcp:executeWithGrant,privateScope}=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].contents).toString('base64')) as typeof import('../src/remote-private.ts');
+const built=await build({entryPoints:['src/mcp/remote-private.ts'],bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent'});
+const {executePrivateMcp:executeWithGrant,privateScope}=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].contents).toString('base64')) as typeof import('../src/mcp/remote-private.ts');
 const executePrivateMcp=withTestGrant(executeWithGrant);
 const origin='https://demo.test';
 type Harness=Awaited<ReturnType<typeof start>>;
@@ -365,10 +365,10 @@ test('publishCard_ParamsNamedConnectionToken_EchoEqualsStoredCard',async()=>{
 });
 
 test('directoryAgentCard_UsesTransactionClock',async()=>{
-    const bundled=await build({entryPoints:['src/addresses.ts','src/database.ts'],bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent',outdir:'out'});
+    const bundled=await build({entryPoints:['src/contacts/addresses.ts','src/storage/database.ts'],bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent',outdir:'out'});
     const load=(name:string)=>import('data:text/javascript;base64,'+Buffer.from(bundled.outputFiles.find(f=>f.path.endsWith(name))!.contents).toString('base64'));
-    const {directoryAgentCard}=await load('addresses.js') as typeof import('../src/addresses.ts');
-    const {atomic}=await load('database.js') as typeof import('../src/database.ts');
+    const {directoryAgentCard}=await load('addresses.js') as typeof import('../src/contacts/addresses.ts');
+    const {atomic}=await load('database.js') as typeof import('../src/storage/database.ts');
     const h=await start();
     try{
         const a=await h.register(),addressId=await publicAddress(h,a);

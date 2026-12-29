@@ -3,10 +3,10 @@ import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { clearOfUtcHourEnd, payload, start, type AgentCredential } from './harness.ts';
 import { agentKey, clientAssertion, dpopProof, keyEndorsement, keyProof, type TestKey } from './agent-key.ts';
-import { createOwnedAgent, signInHuman } from '../src/humans.ts';
-import { issueRecoveryCode } from '../src/recovery-codes.ts';
-import { ownerAction } from '../src/owner-actions.ts';
-import type { Env } from '../src/database.ts';
+import { createOwnedAgent, signInHuman } from '../src/accounts/humans.ts';
+import { issueRecoveryCode } from '../src/auth/recovery-codes.ts';
+import { ownerAction } from '../src/accounts/owner-actions.ts';
+import type { Env } from '../src/storage/database.ts';
 
 type Harness = Awaited<ReturnType<typeof start>>;
 type Participant = AgentCredential & {cardId: string};

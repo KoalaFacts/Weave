@@ -1,8 +1,8 @@
 import {WorkerEntrypoint} from "cloudflare:workers";
 import {AuthorizationError,CimdFetchError,OAuthAuthorizationServer,type AuthRequest} from "@cloudflare/workers-oauth-provider";
-import type {CreateAgentResult} from "../../mailbox-worker/src/humans.ts";
-import type {RecordGrantResult,RecordOwnerGrantResult} from "../../mailbox-worker/src/client-grants.ts";
-import type {OwnerActionResult,OwnerOverview} from "../../mailbox-worker/src/owner-actions.ts";
+import type {CreateAgentResult} from "../../mailbox-worker/src/accounts/humans.ts";
+import type {RecordGrantResult,RecordOwnerGrantResult} from "../../mailbox-worker/src/accounts/client-grants.ts";
+import type {OwnerActionResult,OwnerOverview} from "../../mailbox-worker/src/accounts/owner-actions.ts";
 import {validChallenge,validHandle,readConsent} from "./challenge.ts";
 import {allowedGithubSubjects} from "./trial-allowlist.ts";
 import {consentClientName,normalisedClientName} from "./client-name.ts";

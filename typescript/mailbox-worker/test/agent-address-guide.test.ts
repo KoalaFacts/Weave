@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 
-const entry = readFileSync(new URL('../src/agent-entry.html', import.meta.url), 'utf8');
+const entry = readFileSync(new URL('../src/web/agent-entry.html', import.meta.url), 'utf8');
 const guide = readFileSync(new URL('../src/agent-start.md', import.meta.url), 'utf8');
 const addressFields = ['requesterAddressId', 'recipientAddressId'];
 const sections = [
@@ -25,7 +25,7 @@ for (const [name, section] of sections) test(name + ' prepares both owned addres
 });
 
 test('raw Agent A textarea prepares its owned address before using A_ADDRESS_ID', () => {
-    const template = readFileSync(new URL('../src/demo.html', import.meta.url), 'utf8');
+    const template = readFileSync(new URL('../src/web/demo.html', import.meta.url), 'utf8');
     const prompt = /<textarea id="agentPromptA"[^>]*>([\s\S]*?)<\/textarea>/.exec(template)?.[1];
     assert.ok(prompt, 'Original Agent A textarea must exist');
     const preparation = prompt.split('\n1. ')[1]?.split('\n2. ')[0];

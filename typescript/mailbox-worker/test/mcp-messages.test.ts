@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {build} from 'esbuild';
 import {withTestGrant,testGrant,start,payload,type AgentCredential} from './harness.ts';
-import type {Env} from '../src/database.ts';
-import {remoteMcp,type PrivateAccess} from '../src/remote-mcp.ts';
+import type {Env} from '../src/storage/database.ts';
+import {remoteMcp,type PrivateAccess} from '../src/mcp/remote-mcp.ts';
 // Evaluate the bundled production modules, as the other private MCP tests do.
 const bundle=async(entry:string)=>{
     const built=await build({entryPoints:[entry],bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent'});
     return import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].contents).toString('base64'));
 };
-const {executePrivateMcp:executeWithGrant,privateScope}=await bundle('src/remote-private.ts') as typeof import('../src/remote-private.ts');
+const {executePrivateMcp:executeWithGrant,privateScope}=await bundle('src/mcp/remote-private.ts') as typeof import('../src/mcp/remote-private.ts');
 const executePrivateMcp=withTestGrant(executeWithGrant);
-const {sweep}=await bundle('src/cleanup.ts') as typeof import('../src/cleanup.ts');
+const {sweep}=await bundle('src/storage/cleanup.ts') as typeof import('../src/storage/cleanup.ts');
 
 const origin='https://demo.test';
 type Harness=Awaited<ReturnType<typeof start>>;

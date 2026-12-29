@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
-const html=readFileSync(new URL('../src/registry.html',import.meta.url),'utf8');
+const html=readFileSync(new URL('../src/web/registry.html',import.meta.url),'utf8');
 const script=/<script nonce="WEAVE_NONCE">([\s\S]*?)<\/script>/.exec(html)[1];
 const item=label=>({label,addressId:label,accountId:'public-owner',isPublic:true});
 const response=(label,nextCursor=null)=>new Response(JSON.stringify({items:[item(label)],nextCursor}));

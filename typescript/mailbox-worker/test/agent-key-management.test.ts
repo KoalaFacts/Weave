@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { start } from './harness.ts';
 import { agentKey, clientAssertion, dpopProof, jws, keyEndorsement, keyProof, type TestKey } from './agent-key.ts';
-import { createOwnedAgent, signInHuman } from '../src/humans.ts';
-import { addAgentKey, revokeAgentKey } from '../src/agent-keys.ts';
-import { Problem } from '../src/wire.ts';
-import type { Env } from '../src/database.ts';
+import { createOwnedAgent, signInHuman } from '../src/accounts/humans.ts';
+import { addAgentKey, revokeAgentKey } from '../src/auth/agent-keys.ts';
+import { Problem } from '../src/core/wire.ts';
+import type { Env } from '../src/storage/database.ts';
 
 type Harness = Awaited<ReturnType<typeof start>>;
 type Credential = {accountId: string; key: TestKey; token: string};

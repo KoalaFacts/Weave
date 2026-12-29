@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { start } from './harness.ts';
 import { agentKey, dpopProof, type TestKey } from './agent-key.ts';
-import { createOwnedAgent, signInHuman } from '../src/humans.ts';
-import { issueRecoveryCode, recoverAgentKey, recoveryCodeTicks } from '../src/recovery-codes.ts';
-import { epochSeconds, nowUtc } from '../src/time.ts';
-import { Problem } from '../src/wire.ts';
-import type { Env } from '../src/database.ts';
+import { createOwnedAgent, signInHuman } from '../src/accounts/humans.ts';
+import { issueRecoveryCode, recoverAgentKey, recoveryCodeTicks } from '../src/auth/recovery-codes.ts';
+import { epochSeconds, nowUtc } from '../src/core/time.ts';
+import { Problem } from '../src/core/wire.ts';
+import type { Env } from '../src/storage/database.ts';
 
 type Harness = Awaited<ReturnType<typeof start>>;
 type Agent = {agentId: string; humanId: string};

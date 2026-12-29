@@ -2,18 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { build } from 'esbuild';
 import { fillOwnedAgents } from './registration-limits.ts';
-import { limits } from '../src/limits.ts';
+import { limits } from '../src/core/limits.ts';
 import { start } from './harness.ts';
-import { createOwnedAgent, signInHuman } from '../src/humans.ts';
-import { maxLiveOwnerGrants, recordGrant, recordOwnerGrant, revokeGrant } from '../src/client-grants.ts';
-import { ownerOverview } from '../src/owner-actions.ts';
-import { type Database, type Env } from '../src/database.ts';
-import { remoteMcp } from '../src/remote-mcp.ts';
-import { oauthConfiguration } from '../src/remote-oauth.ts';
+import { createOwnedAgent, signInHuman } from '../src/accounts/humans.ts';
+import { maxLiveOwnerGrants, recordGrant, recordOwnerGrant, revokeGrant } from '../src/accounts/client-grants.ts';
+import { ownerOverview } from '../src/accounts/owner-actions.ts';
+import { type Database, type Env } from '../src/storage/database.ts';
+import { remoteMcp } from '../src/mcp/remote-mcp.ts';
+import { oauthConfiguration } from '../src/mcp/remote-oauth.ts';
 
 // remote-private uses bundler-resolution imports; evaluate the bundled production module.
-const built = await build({ entryPoints: ['src/remote-private.ts'], bundle: true, write: false, platform: 'node', format: 'esm', logLevel: 'silent' });
-const { oauthPrivateAccess } = await import('data:text/javascript;base64,' + Buffer.from(built.outputFiles[0].contents).toString('base64')) as typeof import('../src/remote-private.ts');
+const built = await build({ entryPoints: ['src/mcp/remote-private.ts'], bundle: true, write: false, platform: 'node', format: 'esm', logLevel: 'silent' });
+const { oauthPrivateAccess } = await import('data:text/javascript;base64,' + Buffer.from(built.outputFiles[0].contents).toString('base64')) as typeof import('../src/mcp/remote-private.ts');
 
 const origin = 'https://demo.test', resource = origin + '/mcp', clientId = 'https://office.example/oauth-client.json';
 const manage = 'weave:agents.manage';

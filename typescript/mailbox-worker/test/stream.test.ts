@@ -45,7 +45,7 @@ test('SSE account isolation holds while another account has a pending message an
 
 test('absolute stream deadline releases its lease even when each write is slow but below the write timeout',async t=>{
     const {build}=await import('esbuild');
-    const bundled=await build({entryPoints:['src/stream.ts'],bundle:true,write:false,format:'esm',platform:'node'});
+    const bundled=await build({entryPoints:['src/messages/stream.ts'],bundle:true,write:false,format:'esm',platform:'node'});
     const {stream}=await import('data:text/javascript;base64,'+Buffer.from(bundled.outputFiles[0].text).toString('base64'));
     const Original=globalThis.TransformStream;
     let aborted=false,released=false,completion;
@@ -100,7 +100,7 @@ async function pendingPair(h,count){
 }
 async function controlledStream(h,owner,write){
     const {build}=await import('esbuild'),{runInNewContext}=await import('node:vm');
-    const bundled=await build({stdin:{contents:"export {stream} from './src/stream.ts'; export {budgetDatabase} from './src/budget.ts';",resolveDir:process.cwd()},bundle:true,write:false,format:'cjs',platform:'node'});
+    const bundled=await build({stdin:{contents:"export {stream} from './src/messages/stream.ts'; export {budgetDatabase} from './src/storage/budget.ts';",resolveDir:process.cwd()},bundle:true,write:false,format:'cjs',platform:'node'});
     const module={exports:{}};let completion;
     const TestStream=class {readable=new ReadableStream();writable={getWriter:()=>({write:bytes=>write(new TextDecoder().decode(bytes)),close:async()=>{},abort:async()=>{}})};};
     runInNewContext(bundled.outputFiles[0].text,{module,exports:module.exports,require:createRequire(import.meta.url),TextEncoder,URL,crypto,Response,Request,btoa,atob,TransformStream:TestStream,setTimeout,clearTimeout});

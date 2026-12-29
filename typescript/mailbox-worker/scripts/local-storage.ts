@@ -1,6 +1,6 @@
 import { getPlatformProxy } from 'wrangler';
 import { initializeDatabase, createMissingSchema, planLatestSchema, type StorageDatabase } from './latest-schema.ts';
-import { nowUtc } from '../src/time.ts';
+import { nowUtc } from '../src/core/time.ts';
 
 const command=process.argv[2];
 if(!['initialize','plan','apply'].includes(command))throw Error('Use initialize, plan or apply. Stop local dev before changing storage. This command never uses remote bindings.');

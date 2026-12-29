@@ -1,4 +1,4 @@
-import type {OwnerAddress,OwnerAppGrant,OwnerBindingRequest,OwnerGrant,OwnerKey,OwnerOverview} from "../../mailbox-worker/src/owner-actions.ts";
+import type {OwnerAddress,OwnerAppGrant,OwnerBindingRequest,OwnerGrant,OwnerKey,OwnerOverview} from "../../mailbox-worker/src/accounts/owner-actions.ts";
 import {freshAuthentication,type HumanSession} from "./human-session.ts";
 import {ownerActionToken} from "./owner-forms.ts";
 

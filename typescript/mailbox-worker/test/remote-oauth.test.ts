@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {authorizeOAuth,oauthConfiguration,protectedResourceMetadata} from '../src/remote-oauth.ts';
+import {authorizeOAuth,oauthConfiguration,protectedResourceMetadata} from '../src/mcp/remote-oauth.ts';
 const id='01234567-89ab-4def-8123-456789abcdef';
 const config={issuer:'https://auth.example',resource:'https://weave.example/mcp'};
 const req=(token='token')=>new Request(config.resource,{method:'POST',headers:{Authorization:'Bearer '+token}});

@@ -9,8 +9,8 @@ import {Miniflare} from "miniflare";
 import {stripTypeScriptTypes} from "node:module";
 import {initializeDatabase} from "../../mailbox-worker/scripts/latest-schema.ts";
 import {fillOwnedAgents,setRegistrationHour} from "../../mailbox-worker/test/registration-limits.ts";
-import {limits as mailboxLimits} from "../../mailbox-worker/src/limits.ts";
-import {demoOAuthClientId,demoOAuthClientMetadata} from "../../mailbox-worker/src/oauth-client-metadata.ts";
+import {limits as mailboxLimits} from "../../mailbox-worker/src/core/limits.ts";
+import {demoOAuthClientId,demoOAuthClientMetadata} from "../../mailbox-worker/src/mcp/oauth-client-metadata.ts";
 import {signedCookieValue} from "../src/human-session.ts";
 
 const issuer="https://auth.weave.example";
@@ -29,7 +29,7 @@ const mailboxBundle=readFileSync(resolve("../mailbox-worker/dist/index.js"),"utf
 // Execute the real Weave resource authorization module in a separate workerd
 // isolate. No mock token validator or canned claims may stand in for the AS.
 const resourceAuthorization=stripTypeScriptTypes(
-  readFileSync(resolve("../mailbox-worker/src/remote-oauth.ts"),"utf8"),
+  readFileSync(resolve("../mailbox-worker/src/mcp/remote-oauth.ts"),"utf8"),
   {mode:"strip"}
 );
 const resourceWorker=resourceAuthorization+`

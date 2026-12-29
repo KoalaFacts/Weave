@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { base64url, fromBase64url, jwkThumbprint, parseJws, publicJwk, verifyJws } from '../src/jose.ts';
+import { base64url, fromBase64url, jwkThumbprint, parseJws, publicJwk, verifyJws } from '../src/auth/jose.ts';
 import { agentKey, jws } from './agent-key.ts';
 
 const rfc8037X='11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo';

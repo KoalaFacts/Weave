@@ -7,7 +7,7 @@ async function module(path) {
     return import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'));
 }
 test('contact expiry is a read-only 100ns projection and does not expire accepted or rejected decisions',async()=>{
-    const {effectiveRequest,ticks}=await module('src/protocol.ts');
+    const {effectiveRequest,ticks}=await module('src/core/protocol.ts');
     const expiresAt='2026-10-12T12:00:00.0000001Z',now=ticks(expiresAt);
     for(const status of ['pending','needsAction','accepted','rejected']){
         const summary={status,expiresAt};
@@ -17,7 +17,7 @@ test('contact expiry is a read-only 100ns projection and does not expire accepte
     }
 });
 test('activation predicate accepts exact start, rejects exact end and preserves 100ns timestamp comparisons',async()=>{
-    const {eligible}=await module('src/cards.ts'),{ticks}=await module('src/protocol.ts');
+    const {eligible}=await module('src/contacts/cards.ts'),{ticks}=await module('src/core/protocol.ts');
     const start=ticks('2026-10-12T12:00:00.0000001Z'),end=start+1n;
     const card={revokedAt:null,expiresAt:null,_effectiveFromTicks:String(start),_effectiveToTicks:String(end)};
     assert.equal(eligible(card,start-1n),false); assert.equal(eligible(card,start),true); assert.equal(eligible(card,end),false);

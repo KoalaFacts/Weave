@@ -1,4 +1,4 @@
-import { utcTicks, isoUtc } from '../src/time.ts';
+import { utcTicks, isoUtc } from '../src/core/time.ts';
 const at=value=>value==null?null:utcTicks(value).toString();
 const iso=value=>value==null?null:isoUtc(value).replace(/(\.\d{3})0000Z$/,'$1Z');
 async function account(db,id){
