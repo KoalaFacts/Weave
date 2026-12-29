@@ -59,7 +59,8 @@ The earlier C#/.NET **Governed Tools** runtime, `KoalaFacts.Weave.Cli` (`v0.1.0-
 | If you need to… | Start here |
 | --- | --- |
 | Install the Weave plugin, connect an MCP client or a program | [Plugin installation guide](plugins/weave/README.md), [client packaging record](docs/implementation/2026-11-01-client-packaging.md), [Worker and remote `/mcp` notes](typescript/mailbox-worker/README.md) |
-| Integrate contact/inbox/outbox or A2A | [Mailbox protocol](protocol/weave-mailbox/v1/README.md), [TypeScript key helper](typescript/agent-key/README.md), [Python key helper](python/weave-agent-key/README.md) |
+| Integrate contact/inbox/outbox or A2A | [Two-agent quickstart](examples/two-agent-quickstart/README.md), [Mailbox protocol](protocol/weave-mailbox/v1/README.md), [TypeScript key helper](typescript/agent-key/README.md), [Python key helper](python/weave-agent-key/README.md) |
+| Deploy your own relay | [Self-hosting guide](docs/self-hosting.md) |
 | Review product direction and contribution rules | [Architecture](ARCHITECTURE.md), [contributor instructions](AGENTS.md) |
 | Find any other document | [Documentation index](docs/README.md) |
 | Find code in the repository | [`typescript/`](typescript/) holds the Workers and TS key helper, [`python/`](python/) the Python key helper, and [`protocol/`](protocol/) the language-neutral contract |
