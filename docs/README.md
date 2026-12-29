@@ -15,6 +15,7 @@
 | Mailbox v1 wire protocol | [protocol/weave-mailbox/v1/README.md](../protocol/weave-mailbox/v1/README.md) |
 | Runtime-neutral contract (target design) | [runtime-contract.md](runtime-contract.md) |
 | Browser testing guide | [browser-testing.md](browser-testing.md) |
+| Self-hosting your own relay | [self-hosting.md](self-hosting.md) |
 | Delivered scope and verification records | [implementation/README.md](implementation/README.md) |
 | Mailbox Worker | [typescript/mailbox-worker/README.md](../typescript/mailbox-worker/README.md) |
 | OAuth / owner sign-in Worker | [typescript/auth-worker/README.md](../typescript/auth-worker/README.md) |

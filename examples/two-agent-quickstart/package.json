@@ -1,0 +1,9 @@
+{
+  "name": "weave-two-agent-quickstart",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24"
+  }
+}

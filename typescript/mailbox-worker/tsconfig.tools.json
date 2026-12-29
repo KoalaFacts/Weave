@@ -26,6 +26,7 @@
     "test/remote-oauth-interop.test.ts",
     "test/time.test.ts",
     "../../scripts/marketplace/*.ts",
-    "../../examples/remote-mcp-pair/**/*.ts"
+    "../../examples/remote-mcp-pair/**/*.ts",
+    "../../examples/two-agent-quickstart/run.ts"
   ]
 }
