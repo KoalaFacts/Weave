@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type {AgentPage,AgentSummary} from "../../mailbox-worker/src/humans.ts";
+import type {AgentPage,AgentSummary} from "../../mailbox-worker/src/accounts/humans.ts";
 import {randomUUID} from "node:crypto";
 import {test} from "node:test";
 import {createChallenge,validChallenge,readConsent} from "../src/challenge.ts";

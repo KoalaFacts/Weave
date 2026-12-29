@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { remoteMcp } from '../src/remote-mcp.ts';
+import { remoteMcp } from '../src/mcp/remote-mcp.ts';
 const origin = 'https://demo.example';
 const headers = {'content-type':'application/json',accept:'application/json, text/event-stream'};
 const rpc = (method:string, params?:unknown) => ({jsonrpc:'2.0',id:1,method,...(params===undefined?{}:{params})});

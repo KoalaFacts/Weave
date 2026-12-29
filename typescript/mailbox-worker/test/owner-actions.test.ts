@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fillOwnedAgents } from './registration-limits.ts';
-import { limits } from '../src/limits.ts';
+import { limits } from '../src/core/limits.ts';
 import { start, type AgentCredential } from './harness.ts';
 import { agentKey, bindingRequest, dpopProof, keyEndorsement, keyProof, type TestKey } from './agent-key.ts';
-import { createOwnedAgent, signInHuman } from '../src/humans.ts';
-import { ownerAction, ownerOverview, reauthFutureSkewMs, reauthWindowMs, type OwnerAction } from '../src/owner-actions.ts';
-import { liveKeysDigest } from '../src/binding-requests.ts';
-import type { Env } from '../src/database.ts';
+import { createOwnedAgent, signInHuman } from '../src/accounts/humans.ts';
+import { ownerAction, ownerOverview, reauthFutureSkewMs, reauthWindowMs, type OwnerAction } from '../src/accounts/owner-actions.ts';
+import { liveKeysDigest } from '../src/accounts/binding-requests.ts';
+import type { Env } from '../src/storage/database.ts';
 
 type Harness = Awaited<ReturnType<typeof start>>;
 type Action = Omit<OwnerAction, 'humanId' | 'authAt'> & Partial<Pick<OwnerAction, 'authAt'>>;

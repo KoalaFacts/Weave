@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { start } from './harness.ts';
 import { agentKey, clientAssertion, dpopProof, nowSeconds, type TestKey } from './agent-key.ts';
-import { accessTokenSeconds, authenticateAgent, issueAgentToken } from '../src/agent-tokens.ts';
-import { Problem } from '../src/wire.ts';
-import type { Env } from '../src/database.ts';
+import { accessTokenSeconds, authenticateAgent, issueAgentToken } from '../src/auth/agent-tokens.ts';
+import { Problem } from '../src/core/wire.ts';
+import type { Env } from '../src/storage/database.ts';
 
 type Harness = Awaited<ReturnType<typeof start>>;
 type Credential = {accountId: string; key: TestKey};

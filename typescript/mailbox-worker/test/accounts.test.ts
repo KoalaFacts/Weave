@@ -4,9 +4,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fillAccounts, setRegistrationHour } from './registration-limits.ts';
-import { limits } from '../src/limits.ts';
+import { limits } from '../src/core/limits.ts';
 import { start, payload } from './harness.ts';
-import { createOwnedAgent, signInHuman } from '../src/humans.ts';
+import { createOwnedAgent, signInHuman } from '../src/accounts/humans.ts';
 import { agentKey } from './agent-key.ts';
 
 test('registration creates zero addresses and returns the registered key; invalid profiles and missing or unknown credentials are refused', async () => {

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { start, payload } from './harness.ts';
 import { seedMessage,seedRequest,seedChannel,messageRow,relationSnapshot,messageSnapshot } from './storage-fixtures.ts';
-import { cleanup } from '../src/limits.ts';
+import { cleanup } from '../src/core/limits.ts';
 import { scheduledCleanup } from './enabled-cleanup.ts';
 const DAY=86400000;
 async function worker(h){const result=await (await h.mf.getWorker()).scheduled({cron:'*/5 * * * *',scheduledTime:Date.now()});assert.equal(result.outcome,'ok');}
@@ -93,7 +93,7 @@ test('elapsed time stops before another batch and an interrupted round resumes i
     const {build}=await import('esbuild'),{runInNewContext}=await import('node:vm'),h=await start();
     try{
         const old=Date.now()-9*DAY;for(let i=0;i<70;i++)await seed(h,'owner-a','owner-b',payload('time budget',old+i),'acknowledged',new Date(old+3600000).toISOString());
-        const built=await build({entryPoints:['src/cleanup.ts'],bundle:true,write:false,format:'cjs',platform:'node'}),module={exports:{}};let elapsed=0;
+        const built=await build({entryPoints:['src/storage/cleanup.ts'],bundle:true,write:false,format:'cjs',platform:'node'}),module={exports:{}};let elapsed=0;
         runInNewContext(built.outputFiles[0].text,{module,exports:module.exports,require:createRequire(import.meta.url),crypto:globalThis.crypto,performance:{now:()=>elapsed},TextEncoder});
         const db={prepare:sql=>h.db.prepare(sql),batch:async statements=>{const result=await h.db.batch(Array.from(statements));elapsed=2500;return result;}};
         const result=await module.exports.sweep({db},true,{maximum:100000,milliseconds:2000});assert.equal(result.messages,64);assert.equal(result.batches,1);assert.equal(await h.db.prepare("SELECT count(*) n FROM mailbox_records").first('n'),6);

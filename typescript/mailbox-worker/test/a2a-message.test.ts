@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {checkMessage, inboxMessage, messagePayload, MAX_MESSAGE_BYTES} from '../src/a2a-message.ts';
-import {Problem} from '../src/wire.ts';
+import {checkMessage, inboxMessage, messagePayload, MAX_MESSAGE_BYTES} from '../src/a2a/a2a-message.ts';
+import {Problem} from '../src/core/wire.ts';
 
 const invalid = (action: () => unknown, field: string) =>
     assert.throws(action, (error: unknown) => error instanceof Problem && error.status === 400 && error.detail?.field === field);

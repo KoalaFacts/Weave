@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {build} from 'esbuild';
-import {remoteMcp,type PrivateAccess} from '../src/remote-mcp.ts';
+import {remoteMcp,type PrivateAccess} from '../src/mcp/remote-mcp.ts';
 import {withTestGrant,start} from './harness.ts';
-import type {Env} from '../src/database.ts';
-import {recordOwnerGrant} from '../src/client-grants.ts';
-import {executeOwnerMcp} from '../src/owner-tools.ts';
+import type {Env} from '../src/storage/database.ts';
+import {recordOwnerGrant} from '../src/accounts/client-grants.ts';
+import {executeOwnerMcp} from '../src/mcp/owner-tools.ts';
 // Evaluate the bundled production module, as the other private MCP tests do.
-const built=await build({entryPoints:['src/remote-private.ts'],bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent'});
+const built=await build({entryPoints:['src/mcp/remote-private.ts'],bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent'});
 const {privateMcpTools,privateScope,executePrivateMcp:executeWithGrant}=await import('data:text/javascript;base64,'+
-    Buffer.from(built.outputFiles[0].contents).toString('base64')) as typeof import('../src/remote-private.ts');
+    Buffer.from(built.outputFiles[0].contents).toString('base64')) as typeof import('../src/mcp/remote-private.ts');
 const executePrivateMcp=withTestGrant(executeWithGrant);
 
 type Schema=Record<string,any>;

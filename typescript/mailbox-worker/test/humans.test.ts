@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { start } from './harness.ts';
-import { agentPageSize, createOwnedAgent, humanHasAgent, listHumanAgents, signInHuman, type HumanSignIn } from '../src/humans.ts';
+import { agentPageSize, createOwnedAgent, humanHasAgent, listHumanAgents, signInHuman, type HumanSignIn } from '../src/accounts/humans.ts';
 
-import type { Env } from '../src/database.ts';
-import { limits, type Limits } from '../src/limits.ts';
+import type { Env } from '../src/storage/database.ts';
+import { limits, type Limits } from '../src/core/limits.ts';
 import { fillAccounts, setRegistrationHour } from './registration-limits.ts';
-import { atomic } from '../src/database.ts';
+import { atomic } from '../src/storage/database.ts';
 const defaultOwnedLimit = 10;
 const small = (overrides: Partial<Limits>): Limits => ({ ...limits, ownedAgentsPerHuman: defaultOwnedLimit, ...overrides });
 

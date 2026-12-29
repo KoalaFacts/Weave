@@ -1,6 +1,6 @@
-import { atomic, type Database } from '../src/database.ts';
-import { limits } from '../src/limits.ts';
-import { hash } from '../src/wire.ts';
+import { atomic, type Database } from '../src/storage/database.ts';
+import { limits } from '../src/core/limits.ts';
+import { hash } from '../src/core/wire.ts';
 
 /** Fills self-registration capacity with ownerless placeholder accounts, leaving `free` places. */
 export async function fillAccounts(db: Database, free = 0): Promise<void> {

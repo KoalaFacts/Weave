@@ -9,8 +9,8 @@ const bundle=async(entry:string)=>{
     const built=await build({entryPoints:[entry],bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent',external:['node:*']});
     return await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].contents).toString('base64'));
 };
-const push=await bundle('src/a2a-push.ts') as typeof import('../src/a2a-push.ts');
-const database=await bundle('src/database.ts') as typeof import('../src/database.ts');
+const push=await bundle('src/a2a/a2a-push.ts') as typeof import('../src/a2a/a2a-push.ts');
+const database=await bundle('src/storage/database.ts') as typeof import('../src/storage/database.ts');
 const {inboxWakeExtension}=push;
 
 type Harness=Awaited<ReturnType<typeof start>>;

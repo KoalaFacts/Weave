@@ -4,11 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { createHash, webcrypto } from 'node:crypto';
 import { createContext, runInContext } from 'node:vm';
 import { setRegistrationHour } from './registration-limits.ts';
-import { limits } from '../src/limits.ts';
+import { limits } from '../src/core/limits.ts';
 import { start } from './harness.ts';
 import { agentKey } from './agent-key.ts';
 
-const html = await readFile('src/demo.html', 'utf8');
+const html = await readFile('src/web/demo.html', 'utf8');
 const script = /<script nonce="WEAVE_NONCE">([\s\S]*?)<\/script>/.exec(html)[1];
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status });
 const account = { accountId: 'local-demo-agent', displayName: null, description: null };

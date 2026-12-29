@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {randomBytes,randomUUID} from "node:crypto";
 import {test} from "node:test";
-import type {OwnerOverview} from "../../mailbox-worker/src/owner-actions.ts";
+import type {OwnerOverview} from "../../mailbox-worker/src/accounts/owner-actions.ts";
 import type {HumanSession} from "../src/human-session.ts";
 import {ownerFormTokens,ownerPage,ownerResultText,recoveryCodePage} from "../src/owner-page.ts";
 

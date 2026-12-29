@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { start, type AgentCredential } from './harness.ts';
 import { agentKey, bindingRequest, keyEndorsement, keyProof } from './agent-key.ts';
-import { signInHuman } from '../src/humans.ts';
-import { createBindingRequest, getBindingRequest } from '../src/binding-requests.ts';
-import { Problem } from '../src/wire.ts';
-import type { Env } from '../src/database.ts';
+import { signInHuman } from '../src/accounts/humans.ts';
+import { createBindingRequest, getBindingRequest } from '../src/accounts/binding-requests.ts';
+import { Problem } from '../src/core/wire.ts';
+import type { Env } from '../src/storage/database.ts';
 
 type Harness = Awaited<ReturnType<typeof start>>;
 type View = {requestId: string; agentId: string; human: string; kid: string; status: string; createdAt: string; expiresAt: string; decidedAt: string | null};

@@ -9,7 +9,7 @@ import {after,before,test} from "node:test";
 import {Miniflare} from "miniflare";
 import {initializeDatabase} from "../../mailbox-worker/scripts/latest-schema.ts";
 import {fillOwnedAgents} from "../../mailbox-worker/test/registration-limits.ts";
-import {demoOAuthClientId,demoOAuthClientMetadata} from "../../mailbox-worker/src/oauth-client-metadata.ts";
+import {demoOAuthClientId,demoOAuthClientMetadata} from "../../mailbox-worker/src/mcp/oauth-client-metadata.ts";
 import {agentKey,bindingRequest,clientAssertion,dpopProof,keyEndorsement,keyProof,type TestKey} from "../../mailbox-worker/test/agent-key.ts";
 import {beginGithubLogin} from "../src/github-login.ts";
 import {signedCookieValue} from "../src/human-session.ts";

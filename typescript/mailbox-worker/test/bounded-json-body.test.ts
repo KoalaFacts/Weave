@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {body,Problem} from '../src/wire.ts';
+import {body,Problem} from '../src/core/wire.ts';
 
 const request=(stream:ReadableStream<Uint8Array>)=>new Request('https://weave.test/v1/keys',{
     method:'POST',headers:{'Content-Type':'application/json'},body:stream,duplex:'half'

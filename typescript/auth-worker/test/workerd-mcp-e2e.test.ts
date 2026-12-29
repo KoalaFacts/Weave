@@ -7,7 +7,7 @@ import {join,resolve} from "node:path";
 import {test} from "node:test";
 import {Miniflare} from "miniflare";
 import {initializeDatabase} from "../../mailbox-worker/scripts/latest-schema.ts";
-import {demoOAuthClientId,demoOAuthClientMetadata} from "../../mailbox-worker/src/oauth-client-metadata.ts";
+import {demoOAuthClientId,demoOAuthClientMetadata} from "../../mailbox-worker/src/mcp/oauth-client-metadata.ts";
 
 const issuer="https://auth.weave.example";
 const resource="https://demo.weave-389.workers.dev/mcp";

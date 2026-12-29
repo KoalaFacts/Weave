@@ -13,9 +13,9 @@ async function fixture(options:{abortDuringAcquire?:boolean;abortBeforeAcquire?:
         get:async()=>saved,put(kind:string,_owner:string,_id:string,value:any){if(kind==='stream-progress')saved=value;else{acquired++;if(options.abortDuringAcquire)controller.abort();}},
         delete(){released++;}};
     const boundary={atomic:async(_db:any,action:any)=>action(tx),read:async(_tx:any,url:URL)=>{reads.push(url.searchParams.get('afterCursor'));return {items:[],nextCursor:null};}};
-    const bundled=await build({entryPoints:['src/stream.ts'],bundle:true,write:false,format:'cjs',platform:'node',plugins:[{name:'memory-boundaries',setup(b){
-        b.onResolve({filter:/^\.\/(database|reads)$/},args=>({path:args.path,namespace:'memory'}));
-        b.onLoad({filter:/.*/,namespace:'memory'},args=>({contents:args.path==='./database'?'export const atomic=globalThis.boundary.atomic;':'export const read=globalThis.boundary.read;',loader:'js'}));
+    const bundled=await build({entryPoints:['src/messages/stream.ts'],bundle:true,write:false,format:'cjs',platform:'node',plugins:[{name:'memory-boundaries',setup(b){
+        b.onResolve({filter:/^(\.\.\/storage\/database|\.\/reads)$/},args=>({path:args.path,namespace:'memory'}));
+        b.onLoad({filter:/.*/,namespace:'memory'},args=>({contents:args.path.endsWith('/database')?'export const atomic=globalThis.boundary.atomic;':'export const read=globalThis.boundary.read;',loader:'js'}));
     }}]});
     const module={exports:{} as any};
     class Writer {async write(bytes:Uint8Array){frames.push(new TextDecoder().decode(bytes));if(options.abortOnFrame)controller.abort();}async close(){}async abort(){}}

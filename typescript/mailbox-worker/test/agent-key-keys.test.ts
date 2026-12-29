@@ -9,8 +9,8 @@ import {
     accessToken, addKey, createKey, listKeys, loadKey, redeemRecoveryCode, register, revokeKey, WeaveHttpError,
     type HelperOptions,
 } from '../../agent-key/src/index.ts';
-import { ownerAction, type OwnerAction } from '../src/owner-actions.ts';
-import type { Env } from '../src/database.ts';
+import { ownerAction, type OwnerAction } from '../src/accounts/owner-actions.ts';
+import type { Env } from '../src/storage/database.ts';
 
 const origin = 'http://localhost';
 

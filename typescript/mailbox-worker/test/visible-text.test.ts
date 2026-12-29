@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hasVisibleCharacter, replaceInvisible, visibleExcerpt, visibleName } from '../src/visible-text.ts';
+import { hasVisibleCharacter, replaceInvisible, visibleExcerpt, visibleName } from '../src/core/visible-text.ts';
 
 // One representative of every class the rule hides, written as escapes so the source shows what is tested.
 const hidden: Record<string, string> = {

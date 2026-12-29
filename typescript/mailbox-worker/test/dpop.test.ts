@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { accessTokenHash, dpopWindowSeconds, htuOf, verifyDpop } from '../src/dpop.ts';
+import { accessTokenHash, dpopWindowSeconds, htuOf, verifyDpop } from '../src/auth/dpop.ts';
 import { agentKey, dpopProof, jws } from './agent-key.ts';
 
 const now=1_800_000_000;

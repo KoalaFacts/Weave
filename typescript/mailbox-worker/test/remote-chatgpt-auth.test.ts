@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {build} from 'esbuild';
-import {remoteMcp, type PrivateAccess} from '../src/remote-mcp.ts';
-import {authorizeOAuth, type OAuthOptions, type OAuthServiceBinding} from '../src/remote-oauth.ts';
+import {remoteMcp, type PrivateAccess} from '../src/mcp/remote-mcp.ts';
+import {authorizeOAuth, type OAuthOptions, type OAuthServiceBinding} from '../src/mcp/remote-oauth.ts';
 import {withTestGrant,start} from './harness.ts';
-import type {Env} from '../src/database.ts';
+import type {Env} from '../src/storage/database.ts';
 
-const compiled=await build({entryPoints:['src/remote-private.ts'],bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent'});
+const compiled=await build({entryPoints:['src/mcp/remote-private.ts'],bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent'});
 const {privateMcpTools,privateScope,executePrivateMcp:executeWithGrant}=await import(
     'data:text/javascript;base64,'+Buffer.from(compiled.outputFiles[0].contents).toString('base64')
-) as typeof import('../src/remote-private.ts');
+) as typeof import('../src/mcp/remote-private.ts');
 const executePrivateMcp=withTestGrant(executeWithGrant);
 
 const origin='https://demo.test';

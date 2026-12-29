@@ -1,37 +1,55 @@
-import { a2aSendMessage } from './a2a-endpoint.ts';
-import { pushWakes } from './a2a-push.ts';
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { createOwnedAgent, humanHasAgent, listHumanAgents, signInHuman, type CreateAgentResult, type SignInResult, type HumanSignIn, type AgentPage } from './humans.ts';
-import { demo, connect } from './demo';
-import { agentStart } from './agent-start';
-import { registry } from './registry';
 import openapi from './openapi.json';
-import { publicReadRate } from './public-rate';
-import { remoteMcp } from './remote-mcp';
-import { oauthConfiguration, protectedResourceMetadata } from './remote-oauth';
-import { demoOAuthClientId, demoOAuthClientMetadata } from './oauth-client-metadata';
-import { oauthPrivateAccess } from './remote-private';
-import { directory, directoryAgentCard, mutateAddress, ownedAddresses } from './addresses';
-import { checkAgentCard, publishAgentCard } from './agent-cards.ts';
-import { sweep } from './cleanup';
-import { budgetDatabase } from './budget';
-import { stream, type Context } from './stream';
-import { registerAgent } from './accounts';
-import { authenticateAgent, issueAgentToken } from './agent-tokens.ts';
-import { addAgentKey, listAgentKeys, revokeAgentKey } from './agent-keys.ts';
-import { cancelBindingRequest, createBindingRequest, getBindingRequest } from './binding-requests.ts';
-import { recoverAgentKey } from './recovery-codes.ts';
-import { ownerAction, ownerOverview, type OwnerAction, type OwnerActionResult, type OwnerOverview } from './owner-actions.ts';
-import { recordGrant, recordOwnerGrant, revokeGrant, type RecordGrantInput, type RecordGrantResult, type RecordOwnerGrantInput, type RecordOwnerGrantResult, type RevokeGrantInput, type RevokeGrantResult } from './client-grants.ts';
-import { putCard } from './cards';
-import { decide, requestContact, setBlocked } from './contacts';
-import { deleteContact, ownContacts } from './contact-links';
-import { atomic, committedWakes, type Env, type Wake } from './database';
-import { accountNotices } from './notices.ts';
-import { ack, send } from './messages';
-import { read } from './reads';
-import { body, fail, json, problem, stringify } from './wire';
-import { validatePayload } from './protocol';
+
+// Core & wire helpers
+import { validatePayload } from './core/protocol';
+import { publicReadRate } from './core/public-rate';
+import { body, fail, json, problem, stringify } from './core/wire';
+
+// Storage & cleanup
+import { budgetDatabase } from './storage/budget';
+import { sweep } from './storage/cleanup';
+import { atomic, committedWakes, type Env, type Wake } from './storage/database';
+
+// Agent authentication & keys
+import { addAgentKey, listAgentKeys, revokeAgentKey } from './auth/agent-keys.ts';
+import { authenticateAgent, issueAgentToken } from './auth/agent-tokens.ts';
+import { recoverAgentKey } from './auth/recovery-codes.ts';
+
+// Accounts, owners & grants
+import { registerAgent } from './accounts/accounts';
+import { cancelBindingRequest, createBindingRequest, getBindingRequest } from './accounts/binding-requests.ts';
+import { recordGrant, recordOwnerGrant, revokeGrant, type RecordGrantInput, type RecordGrantResult, type RecordOwnerGrantInput, type RecordOwnerGrantResult, type RevokeGrantInput, type RevokeGrantResult } from './accounts/client-grants.ts';
+import { createOwnedAgent, humanHasAgent, listHumanAgents, signInHuman, type CreateAgentResult, type SignInResult, type HumanSignIn, type AgentPage } from './accounts/humans.ts';
+import { ownerAction, ownerOverview, type OwnerAction, type OwnerActionResult, type OwnerOverview } from './accounts/owner-actions.ts';
+
+// Addresses, cards & contacts
+import { directory, directoryAgentCard, mutateAddress, ownedAddresses } from './contacts/addresses';
+import { checkAgentCard, publishAgentCard } from './contacts/agent-cards.ts';
+import { putCard } from './contacts/cards';
+import { deleteContact, ownContacts } from './contacts/contact-links';
+import { decide, requestContact, setBlocked } from './contacts/contacts';
+
+// Messages, notices & SSE stream
+import { ack, send } from './messages/messages';
+import { accountNotices } from './messages/notices.ts';
+import { read } from './messages/reads';
+import { stream, type Context } from './messages/stream';
+
+// Remote MCP & OAuth
+import { demoOAuthClientId, demoOAuthClientMetadata } from './mcp/oauth-client-metadata';
+import { remoteMcp } from './mcp/remote-mcp';
+import { oauthConfiguration, protectedResourceMetadata } from './mcp/remote-oauth';
+import { oauthPrivateAccess } from './mcp/remote-private';
+
+// A2A endpoint & wake push
+import { a2aSendMessage } from './a2a/a2a-endpoint.ts';
+import { pushWakes } from './a2a/a2a-push.ts';
+
+// Public web pages & guides
+import { agentStart } from './web/agent-start';
+import { demo, connect } from './web/demo';
+import { registry } from './web/registry';
 
 // Private Service Binding RPC for the OAuth authorization server; deliberately has no fetch route.
 const scopedEnv = (env: Env): Env => ({ ...env, db: budgetDatabase(env.db) });

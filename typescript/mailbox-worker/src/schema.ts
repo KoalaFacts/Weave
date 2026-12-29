@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { sqliteTable, text, integer, primaryKey, foreignKey, index, uniqueIndex, check } from 'drizzle-orm/sqlite-core';
-import { exactInteger, opaqueBytes } from './sqlite-values.ts';
+import { exactInteger, opaqueBytes } from './storage/sqlite-values.ts';
 
 // Latest target schema. Data transformations and their execution records are separate.
 // No compatibility views, synchronization triggers, or numbered schema snapshots.

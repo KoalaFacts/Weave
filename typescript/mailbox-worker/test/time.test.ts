@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { apiTime, epochSeconds } from '../src/time.ts';
+import { apiTime, epochSeconds } from '../src/core/time.ts';
 
 test('epochSeconds_TickBoundaries_FloorTowardNegativeInfinity', () => {
     assert.equal(epochSeconds(-1n), -1);

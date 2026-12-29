@@ -1,6 +1,6 @@
 import type {ConsentDescription} from "@cloudflare/workers-oauth-provider";
-import type {AgentPage,AgentSummary} from "../../mailbox-worker/src/humans.ts";
-import {replaceInvisible} from "../../mailbox-worker/src/visible-text.ts";
+import type {AgentPage,AgentSummary} from "../../mailbox-worker/src/accounts/humans.ts";
+import {replaceInvisible} from "../../mailbox-worker/src/core/visible-text.ts";
 const esc=(s:string)=>s.replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 // HTML escaping cannot neutralize bidirectional reordering in client metadata.
 // Drop controls and hidden formatting characters that can spoof client or agent
