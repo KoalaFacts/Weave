@@ -5,6 +5,7 @@ import { start } from './harness.ts';
 import { accessTokenSeconds, assertionMaxSeconds } from '../src/auth/agent-tokens.ts';
 import { keyCoolingTicks, maxLiveKeysPerAgent } from '../src/auth/agent-keys.ts';
 import { dpopWindowSeconds } from '../src/auth/dpop.ts';
+import { limits } from '../src/core/limits.ts';
 
 const guide = readFileSync(new URL('../src/agent-start.md', import.meta.url), 'utf8');
 const section = (heading: string, next: string) => guide.split(heading)[1]?.split(next)[0] ?? '';
@@ -88,6 +89,8 @@ test('guide teaches binding to a human, owned-agent key additions, recovery code
     for (const term of ['/v1/binding-requests', '/v1/key-requests', 'notices', '24 hours', 'weave-binding-request+jwt', 'Ask a human to own this agent', '202']) assert.ok(guide.includes(term), term);
     assert.doesNotMatch(guide, /cannot add keys in this release/);
     assert.match(guide, /lost `200`.*spends the code/s);
+    const limitsSection = section('### Limits and notices', '### 2.6');
+    assert.ok(limitsSection.includes(`up to ${limits.ownedAgentsPerHuman} owned agents`), 'ownedAgentsPerHuman limit must match src/core/limits.ts');
 });
 test('guide distinguishes durable saving, registration and restoration evidence', () => {
     for (const term of ['registrationStatus', 'keyPersistenceStatus', 'recoveryVerificationStatus', 'service origin', 'accountId', 'fresh session', 'different Account ID', 'Do not overwrite']) assert.ok(guide.includes(term), term);
