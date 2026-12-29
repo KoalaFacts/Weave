@@ -1,27 +1,6 @@
 {
   "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/session-start.ts\""
-          }
-        ]
-      }
-    ],
     "PreToolUse": [
-      {
-        "matcher": "mcp__github__create_pull_request",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/pre-pr-format-check.ts\"",
-            "timeout": 180,
-            "statusMessage": "Verifying dotnet format before opening PR"
-          }
-        ]
-      },
       {
         "matcher": "Bash",
         "hooks": [

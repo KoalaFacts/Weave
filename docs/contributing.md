@@ -1,92 +1,49 @@
 # Weave contributor rules in detail
 
-These rules are as binding as [AGENTS.md](../AGENTS.md), which is the short entry point and links here. They were moved out of AGENTS.md unchanged on 2026-11-15 so the entry point stays readable; change a rule here only with evidence it is obsolete.
-
-## Governed Tools current state (archived)
-
-> **Historical note (2026-12-29):** The C#/.NET Governed Tools runtime, CLI, and Mailbox Host were archived at git tag `archive/csharp-final` and removed from `main`. The notes below describe that archived state.
-
-The existing **Governed Tools** Agent Control Plane remains a separate capability for agents and integrations. A Weave-hosted reasoning loop is not a product requirement. Do not make marketplaces, broad provider catalogues, model routing, email/SMS infrastructure, or a universal workflow engine prerequisites for contact/message delivery or a concrete governed use case.
-
-Current Agent actor keys remain `{workspaceId}/{agentName}`. `csharp/src/Invocations/InvokeTool/ToolActor.cs` now authorizes adapter-normalized `tool:<name>:invoke:<operation>` scopes separately from connection permission; the registry derives invocation grants from explicit Capabilities, not tool availability. The current host still uses Orleans and the existing Agent Runtime. Portable Agent identity, Tenant/Room authority, generalized resource/installation revision constraints, and reconciliation remain target work. Read the [operation-authority migration record](implementation/2026-09-19-exact-tool-operations.md); do not restore implicit grants or automatically broaden old `tool:<name>` entries.
-
-ToolActor now requires durable invocation/attempt admission before dispatch. The host composes an on-disk SQLite journal, not an optional in-memory fallback. Owner-scoped outcome queries use `invocation:read`; duplicate submissions return metadata without replay. This is a single-host/preserved-file increment, not cluster-wide exactly-once execution or a response-body cache. Read the [journal migration and limits](implementation/2026-09-19-durable-invocations.md). Preserve unknown outcomes and retained IDs; do not add automatic replay, silent record deletion, or a production no-op journal.
-
-Configured approval requirements now persist waiting and independent decisions in that journal. The FileSystem adapter contributes the first target binding. Approval adds no execution grants; the original caller resubmits the same ID and request with current authority, and approval consumption is atomic with attempt admission. Unsupported required targets fail closed. Read the [approval scope and migration notes](implementation/2026-09-20-durable-approval.md). Decisions require a Human principal (the signed token `Kind`) plus the exact `tool:<name>:approve:<operation>` grant; `approval:decide` is removed and `principal:` requirements cannot be granted. Read the [human-only approval record](implementation/2026-10-29-human-approval-principals.md). Operators may require 2–3 distinct human approvers per required grant (`ApprovalQuorums`); the quorum is stored when approval is requested and one rejection rejects. Read the [quorum approval record](implementation/2026-10-29-quorum-approval.md). This is an operator/Orleans API, not a human identity system, review UI or external HTTP/MCP ingress. Do not turn opaque stored digests into unexplained approval prompts, or store old tokens for later automatic dispatch.
-
-For a replacement, record what is preserved, deliberately changed, or removed. Start with one complete, tested path rather than scaffolding every architectural noun.
+These rules are as binding as [AGENTS.md](../AGENTS.md), which is the short entry point and links here. Change a rule here only with evidence it is obsolete.
 
 ## Ownership and composition
 
-- Top-level folders are split by language. `csharp/` holds the C#/.NET implementation (solution, `Directory.*` build files, `NuGet.config` and every .NET project); `typescript/` holds TypeScript packages (Workers, the npm Echo plugin). `protocol/`, `docs/`, `examples/`, `plugins/`, `scripts/` and `.github/` stay language-neutral at the root, and `global.json` stays at the root because the .NET SDK resolves it from the working directory. New implementations or SDKs go in a folder named for their language (`python/`, `rust/`, ...), not for a platform.
-- Product source is `csharp/src/Weave.csproj`; features are **direct children of `csharp/src/`**. No `csharp/src/Weave/`, `csharp/src/Features/`, universal Core/Contracts/Kernel project, or mandatory Domain/Application/Infrastructure stack.
-- A feature owns requests, results, behavior, state, data access, and endpoint adapters. Do not recreate technical-layer baskets globally or inside every slice. Queries may access their owned data directly.
-- Keep public contracts with their semantic owner. Cross-feature callers use explicit public operations and owned/immutable snapshots, not private handlers, mutable entities, or another feature's storage.
-- Prefer composition to base-class hierarchies. Extract an interface/component for actual variability, reuse, testing, or lifecycle needs—not to satisfy a template. Classes over 200 lines warrant a responsibility review, not artificial splitting.
-- Inside `csharp/`: `hosts/` compose implementations; `extensions/` hold opt-in protocol/runtime/provider dependencies; `tools/` hold generators and the coverage DevTool; `tests/` hold .NET tests. A separate project needs a packaging, dependency, deployment, or isolation reason.
-- `csharp/src/Composition` is dispatch/composition machinery, not a dumping ground for business types. Ordinary handlers must not use `IServiceProvider` as a service locator. Keep dependencies explicit, lifetimes correct, and the startup graph acyclic; do not capture scoped collaborators in singletons.
-- Provider/installation identity determines routing. Safety-critical registrations must not rely on DI order or last-registration-wins. Do not import concrete provider packages into generic product code.
-
-| Current project | Assembly / responsibility |
-| --- | --- |
-| `csharp/src/Weave.csproj` | `Weave.Product`; avoids collision with the CLI assembly `weave`. |
-| `csharp/hosts/Weave.Host/Weave.Host.csproj` | `Weave.Silo`; existing Orleans/HTTP host. |
-| `csharp/hosts/Weave.Mailbox.Host/Weave.Mailbox.Host.csproj` | `Weave.Mailbox.Host`; opt-in contact/inbox/outbox HTTP relay with no reasoning runtime. |
-| `csharp/extensions/Weave.Mailboxes.Sqlite/Weave.Mailboxes.Sqlite.csproj` | Relay persistence; provider dependency stays outside product contracts. |
-| `csharp/extensions/Weave.AgentRuntime/Weave.AgentRuntime.csproj` | `Weave.Agents`; existing reasoning/model integration. |
-| `csharp/tools/Weave.SourceGen/Weave.SourceGen.csproj` | Source generation; targets `netstandard2.0`. |
-
-Keep retained namespaces and assembly names unless the task explicitly includes their migration. Physical layout changes do not prove binary, wire, or persisted-state compatibility.
-
-## Plugins and resources
-
-A PluginDefinition describes contributions and requested permissions. A PluginInstallation is the configured instance with its own identity, credentials, actual grants, readiness, and lifecycle. Keep those concepts separate when implementing the target.
-
-**Internal / External is installation lifecycle ownership**, not trust or protocol. MCP/CLI/HTTP/gRPC are interfaces, OpenAPI is a description, and process/container/WASM are hosting choices. Do not infer implementation support from these examples or introduce an enum for every future provider.
-
-Preserve installation-scoped operation identity and schemas; new/discovered operations are not automatically granted. Schema/behavior changes require reevaluation. Do not silently redirect an approved plan after an upgrade.
-
-Resources owns generic lifecycle and binding semantics; mailbox/telephone/browser/vendor-specific behavior belongs in extensions. Start with imports/references before provisioning. Binding is not ownership or an unrestricted grant. Disable/uninstall/Agent deletion must not implicitly delete external assets or approval/audit history. Reconciliation is not replay of a non-idempotent command.
+- Top-level folders are split by language: `typescript/` holds `mailbox-worker`, `auth-worker`, and `agent-key`; `python/` holds `weave-agent-key`. Language-neutral directories (`protocol/`, `docs/`, `examples/`, `plugins/`, `scripts/`, `.github/`) stay at the root. New SDKs or helpers go in a folder named for their language.
+- The earlier C#/.NET Governed Tools runtime, CLI, and Mailbox Host are archived at git tag `archive/csharp-final` and removed from `main` (2026-12-29).
+- Inside `typescript/mailbox-worker/src/`, keep root files minimal (`index.ts`, `recovery.ts`, `schema.ts`, `openapi.json`, `agent-start.md`, declaration files) and place feature code in the owning domain folder: `core/`, `storage/`, `auth/`, `accounts/`, `contacts/`, `messages/`, `mcp/`, `a2a/`, `web/`.
+- Do not create repository-wide `utils/`, `helpers/`, `services/`, or `models/` baskets. Cross-domain callers import explicit functions and typed snapshots rather than mutating another domain's tables directly.
+- Keep `typescript/auth-worker` focused on OAuth 2.1 issuance, GitHub sign-in, consent nonces, and owner forms/pages. Private cross-Worker calls use Service Bindings (`HumanDirectory` and `AUTH_SERVER`), never unauthenticated HTTP routes.
+- Preserve `Apache-2.0` licensing; do not change licensing as incidental cleanup.
 
 ## Engineering conventions
 
-- Follow `.editorconfig` and `csharp/tests/.editorconfig`: UTF-8, LF where specified, four-space C#, and two-space JSON/YAML/XML. .NET interfaces keep the `I` prefix. Extension classes follow the existing `ExtensionsToXXX` convention; Blazor behavior goes in `.razor.cs` code-behind.
-- Use existing branded IDs and typed outcomes. Return expected validation/operation failures rather than throwing for normal control flow. Preserve meaningful error categories; never swallow exceptions or report failed/unknown operations as successful.
-- Inject `TimeProvider` for behavioral time. Propagate cancellation at async boundaries, observe background-task faults, and avoid fire-and-forget actor calls.
-- Prefer executable/argument arrays for new CLI operations. Treat shell access as a separate privilege. Drain stdout/stderr concurrently, bound retained output, redact it, and handle process cleanup. A zero exit code alone need not prove business success.
-- Prefer supported source-generated JSON, regex, logging, IDs, and registrations. Keep platform-specific APIs guarded. Native AOT is verified per host, not assumed for all plugins or arbitrary dynamic DLL loading.
-- Preserve zero-argument interactive CLI mode and explicit scriptable commands. Keep the `weave` command, `~/.weave/` configuration namespace, existing 94xx ports, and storage defaults unless their change is in scope. Do not invent default credentials.
-- Update real call sites for deliberate pre-1.0 changes rather than inventing Legacy classes, dual keys, or compatibility shims. This is not permission to reset user data or ignore external consumers.
-- Retain `Apache-2.0` licensing; do not change licensing as incidental cleanup.
-
-### Generator and persistence traps
-
-The product sets `GenerateCqrsRegistration=false` but still uses branded-ID generation. The executable Host emits the CQRS registry across referenced features; avoid duplicate public registries. Branded IDs live with their features; Orleans serialization adapters stay with the consumer host.
-
-Persisted Orleans field IDs are append-only: never renumber or reuse them. Keep actors constructor-injected and directly testable. A namespace, assembly, or actor-key change needs an explicit stored-state/wire compatibility decision and evidence.
+- Follow `.editorconfig`: UTF-8, LF line endings, and two-space JSON/YAML indentation.
+- **Node.js 24+ minimum** for every TypeScript package, script, example, and test fixture.
+- **TypeScript rules**:
+  - Write new Node tools and tests in TypeScript (`.ts`) using Node 24 native type stripping and a separate `tsc --noEmit` check. Never add or generate `.cjs`, `.mjs`, `.cts`, or `.mts` files.
+  - Keep erasable TypeScript syntax and explicit `.ts` import extensions in `NodeNext`-checked files (`tsconfig.tools.json`, `auth-worker`, `agent-key`).
+  - Use strict types; return expected failures via typed outcomes or `Problem`/`fail` rather than swallowing exceptions or returning fake success.
+- **Python rules**: Python 3.12+ with `unittest` from the standard library. Install `python/weave-agent-key/requirements.txt` with `--require-hashes`.
+- **Time and bounds**: Inject clock functions or pass `now` into domain/protocol logic instead of calling `Date.now()` directly where tests must control boundaries. Bound request bodies, JSON depth/size, external fetch timeouts, redirect handling (`redirect: 'manual'`), stream lifetimes, and D1 statements (48 statements/request via `budgetDatabase`).
+- **Secrets and untrusted text**: Never log, persist in plaintext, or return private keys, access tokens, recovery codes, OAuth secrets, or API tokens. Escape HTML and strip invisible/bidi control characters for untrusted display strings (`visible-text.ts`).
+- **Pre-1.0 cleanliness vs live D1 safety**: For internal code refactors, update real call sites cleanly instead of adding dead shims or dual config keys. For **live D1 schema and deployed bindings**, changes remain strictly additive: never drop tables, rename indexed JSON fields (`*MailboxId`), or modify executed migration artifacts/checksums without explicit owner authorization and a verified migration record.
+- **Deployment scripts**: Do not remove or repurpose `typescript/mailbox-worker/scripts/deploy.ts` or `typescript/auth-worker/scripts/{prepare-demo,deploy-demo,update-demo}.ts`; Cloudflare Workers Builds invokes them on `main`. Keep `"preview_urls": false` and placeholder `database_id` in `wrangler.jsonc`.
 
 ## Build and verification details
 
 The commands themselves are in [AGENTS.md](../AGENTS.md#build-and-verification).
 
-Node.js 24+ is the minimum for every Node package, tool, example and test fixture; CI selects Node 24. Python helpers require Python 3.12+ (`python/weave-agent-key/requirements.txt` installed with `--require-hashes`). The C#/.NET codebase and NuGet build rules are archived at git tag `archive/csharp-final`.
-
-Write new Node tools and tests in TypeScript (`.ts`), using Node 24 native type stripping and a separate type-check gate. Never add or generate `.cjs`, `.mjs`, `.cts` or `.mts` files. Keep explicit import extensions and erasable TypeScript syntax. Preserve executed data-migration content bytes, checksums and identities. A source-file rename must retain the original checksum inputs and prove that completed records are recognized without rerunning conversion. Historical migration artifacts are excluded from annotation-only edits; ordinary tools are checked separately from runtime tests.
-
-Tests use **xunit.v3, Shouldly, and NSubstitute**. Do not introduce FluentAssertions or another .NET test framework. Test names use `Method_Condition_ExpectedResult`. Use `NullLogger<T>.Instance` for internal types that a substitute cannot proxy. Python checks use the standard-library `unittest` toolchain.
-
-Real browser tests use the pinned official Playwright SDKs and their managed Chromium channel. Follow [browser testing](browser-testing.md) for installation and focused commands. Keep browser startup, contexts, locators, uploads and cleanup in Playwright; do not restore manual Chrome processes, CDP clients, executable discovery or debugging-port polling. Preserve origin restrictions and protected-browser assertions. Missing browsers or unavailable sandbox support are failed prerequisites, never successful UI acceptance or a reason to weaken the gate.
-
-Add a regression that fails for the intended reason before fixing behavior; include positive controls, denial/error paths, and cancellation as applicable. Mocks alone do not prove persistence, external effects, isolation, or concurrency. Verify those claims at the real boundary. Check skipped tests and prerequisites such as Python, symlink privileges, or Docker where the affected suite needs them.
-
-Keep warnings-as-errors and NuGet audit enabled. Do not add vulnerability suppression, weaken assertions, remove tests, or expand formatting exclusions to obtain a green run. Targeted tests are not the full suite. A previous successful build or a diagnostic build with relaxed warnings is not release evidence. Do not claim coverage success from test counts; the coverage ownership/threshold path needs its own verification.
-
-For documentation-only changes, check rendered structure, relative links/anchors, referenced source paths, command/option definitions, and current-versus-target claims. Verify instruction bridges do not duplicate rules or create import cycles. Run the documentation checker (`cd scripts/docs && npm ci && npm run typecheck && npm test && npm run check`), which fails on broken relative links/anchors, docs under `docs/` unreachable from the [docs index](README.md), and repository paths or npm scripts named in current docs that do not exist; record a deliberate exception in `scripts/docs/allowances.json` with its reason instead of weakening the checker. Run other relevant repository checks; a .NET rebuild is not evidence that prose is accurate. Say when documented commands were source-checked but not executed.
+- **`typescript/mailbox-worker` tests run against the built bundle (`dist/index.js`), not `src/`.** Always rebuild via `npm run build` or run focused tests with `npm run test:files -- test/<file>.test.ts` (which rebuilds first and loads `--require ./test/local-miniflare.ts`).
+- **`typescript/auth-worker` workerd tests load both Workers' bundles** (`auth-worker/dist/index.js` and `../mailbox-worker/dist/index.js`). Rebuild `mailbox-worker` after any mailbox change before running `auth-worker` tests.
+- **Cross-language wire vectors**: `python/weave-agent-key/tests/test_vectors.py` and `typescript/agent-key/test/vectors.test.ts` verify identical Ed25519/DPoP outputs, and the TypeScript vector test verifies proofs against `typescript/mailbox-worker/src/auth/{dpop,jose}.ts`.
+- **Windows vs Linux CI**: On Windows NTFS, the full sequential `mailbox-worker` `npm test` can take tens of minutes. Run focused affected test subsets locally and rely on Ubuntu CI (`CI / mailbox-worker`) for the full suite plus Playwright Chromium acceptance.
+- **Playwright browser tests**: Use the pinned official Playwright SDK and its managed Chromium channel. Follow [browser testing](browser-testing.md) for installation and focused commands. Never restore manual Chrome processes, CDP clients, executable discovery, or debugging-port polling. Preserve origin restrictions and protected-browser assertions. Missing browsers or unavailable sandbox support are failed prerequisites, never a reason to weaken the gate.
+- **Regression and test quality**: Add a regression that fails for the intended reason before fixing behavior; include positive controls, denial/error paths, and cancellation/timeout cases as applicable. Mocks alone do not prove D1 persistence, concurrency, auth isolation, or external-call behavior — verify those at the real Miniflare/workerd boundary. Never weaken assertions, skip failing tests, or add vulnerability suppressions to get a green run.
+- **Documentation checker**: Run `cd scripts/docs && npm ci && npm run typecheck && npm test && npm run check`. It fails on broken relative links/anchors, docs under `docs/` unreachable from the [docs index](README.md), and repository paths or npm scripts named in current docs that do not exist. Record only deliberate historical exceptions in `scripts/docs/allowances.json` with a reason; do not add allowances to mask broken active docs.
 
 ## Documentation maintenance and agent entry points
 
-- **README.md** serves prospective users and contributors: explain the problem, first useful workflow, current capabilities, safe onboarding, and limits. Do not substitute an architecture catalogue or unverified competitor comparisons for user value.
-- **ARCHITECTURE.md** owns target semantics. Do not copy its full model into onboarding or present proposed integrations/commands as available. Keep current behavior and roadmap visibly separate.
-- **AGENTS.md** owns the shared rules every change needs; **docs/contributing.md** owns the detailed rules and is equally binding. Put detailed, task-specific explanation in the relevant documentation; avoid duplicated rules, historical test totals, and stale run IDs here.
-- **CLAUDE.md** is deliberately only `@AGENTS.md` and `@docs/contributing.md`, so Claude Code loads both binding files. The [Claude Code memory documentation](https://code.claude.com/docs/en/memory), checked on 2026-09-19, documents this import rather than native AGENTS.md discovery. Keep the compatibility entry point until automatic discovery is documented and verified in the supported client. Launch from the repository root and inspect `/context` to check loaded instructions; do not assume a bridge was loaded merely because the file exists.
-- **.github/copilot-instructions.md** directs Copilot to these shared rules. Do not maintain a competing product brief there. Claude-specific hooks and skills in `.claude/` remain separate mechanisms; consolidating instructions is not a reason to delete them.
+- **README.md**: Serves prospective users and contributors — problem statement, first useful workflow, current capabilities, safe onboarding, and limits.
+- **ARCHITECTURE.md**: Owns current system architecture and domain boundaries; keep delivered behavior visibly distinct from open roadmap items.
+- **AGENTS.md**: Short, binding entry point for shared rules, owner decisions, security invariants, and verification commands.
+- **docs/contributing.md**: Detailed binding contributor rules (this file). Avoid duplicating rules across files, or embedding stale test totals, run IDs, or dates.
+- **CLAUDE.md**: Deliberately contains only `@AGENTS.md` and `@docs/contributing.md` so Claude Code loads both binding files. Keep it until automatic `AGENTS.md` discovery is verified in supported clients.
+- **.github/copilot-instructions.md**: Points Copilot to these shared rules instead of maintaining a competing guide.
+- **Historical records (`docs/implementation/`)**: Preserved as written; mark a superseded record at the top rather than rewriting or deleting its historical findings.
+- **OpenAPI and MCP schemas**: `typescript/mailbox-worker/src/openapi.json` and `private-mcp-tools.ts` are code contracts, not prose docs — update them with code changes and keep `test/openapi.test.ts` and `test/mcp-tool-contract.test.ts` passing.
