@@ -3,6 +3,15 @@ name: CI / mailbox-worker
 on:
   pull_request:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - 'AGENTS.md'
+      - 'ARCHITECTURE.md'
+      - 'CHANGELOG.md'
+      - 'CLAUDE.md'
+      - 'LICENSE'
+      - '.claude/**'
   push:
     branches: [main]
   merge_group:

@@ -23,7 +23,11 @@ test('deploy-demo.yml is retired and release-workers.yml is manual-only on main'
     assert.match(release, /node tool\/typescript\/mailbox-worker\/scripts\/tag-release\.ts/);
 });
 
-test('ci-mailbox-worker.yml runs npm test on push to main', () => {
+test('ci-mailbox-worker.yml runs npm test on push to main and ignores pure-docs PRs only', () => {
     const ci = readFileSync(ciMailboxWorkflowPath, 'utf8');
     assert.match(ci, /push:\s*\n\s*branches: \[main\][\s\S]*npm test/);
+    assert.match(ci, /pull_request:\s*\n\s*branches: \[main\]\s*\n\s*paths-ignore:[\s\S]*?'docs\/\*\*'/);
+    const pushSection = ci.split(/\n  push:/)[1]?.split(/\n  merge_group:/)[0] ?? '';
+    assert.ok(pushSection.includes('branches: [main]'), 'push section must target main');
+    assert.doesNotMatch(pushSection, /paths(-ignore)?:/, 'push to main must remain unconditional');
 });
