@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -9,8 +10,10 @@ from .client import AccessToken, HelperOptions, WeaveHttpError, _error_code, _se
 from .key import AgentKey
 from .mailbox import _call_json, validate_uuid
 
-__all__ = ['AddressAgentCardResult', 'MAX_AGENT_CARD_BYTES', 'PublicAgentCardResult', 'RemovedAgentCardResult',
-           'get_agent_card', 'publish_agent_card', 'remove_agent_card', 'validate_agent_card']
+__all__ = ['AddressAgentCardResult', 'AgentCardVerificationResult', 'MAX_AGENT_CARD_BYTES', 'PublicAgentCardResult', 'RemovedAgentCardResult',
+           'get_agent_card', 'publish_agent_card', 'remove_agent_card', 'validate_agent_card', 'verify_agent_card']
+
+_SHA256_HEX = re.compile(r'[0-9a-f]{64}')
 
 MAX_AGENT_CARD_BYTES = 32_768
 
@@ -73,6 +76,33 @@ def remove_agent_card(origin: str, key: AgentKey, token: AccessToken, address_id
     if not isinstance(data, dict) or data.get('addressId') != address_id or 'agentCard' not in data or data['agentCard'] is not None:
         raise WeaveHttpError('Remove Agent Card', status, 'unexpected-response')
     return RemovedAgentCardResult(address_id, None, current)
+
+
+@dataclass(frozen=True)
+class AgentCardVerificationResult:
+    """Result of verifying an owned public address's Agent Card (`POST /v1/addresses/{addressId}/agent-card/verify`)."""
+    address_id: str
+    verified: Literal[True]
+    method: Literal['well-known']
+    verified_url: str
+    card_sha256: str
+    verified_at: str
+    token: AccessToken = field(repr=False)
+
+
+def verify_agent_card(origin: str, key: AgentKey, token: AccessToken, address_id: str,
+                      options: HelperOptions | None = None) -> AgentCardVerificationResult:
+    """Triggers `/.well-known/agent-card.json` verification for an owned public address's Agent Card."""
+    validate_uuid(address_id, 'address ID')
+    data, status, current = _call_json('Verify Agent Card', origin, key, token, 'POST',
+                                       f'/v1/addresses/{address_id}/agent-card/verify', None, options)
+    if (not isinstance(data, dict) or data.get('addressId') != address_id or data.get('verified') is not True
+            or data.get('method') != 'well-known' or not isinstance(data.get('verifiedUrl'), str)
+            or not isinstance(data.get('cardSha256'), str) or not _SHA256_HEX.fullmatch(data['cardSha256'])
+            or not isinstance(data.get('verifiedAt'), str)):
+        raise WeaveHttpError('Verify Agent Card', status, 'unexpected-response')
+    return AgentCardVerificationResult(address_id, True, 'well-known', data['verifiedUrl'], data['cardSha256'],
+                                       data['verifiedAt'], current)
 
 
 def get_agent_card(origin: str, address_id: str, options: HelperOptions | None = None) -> PublicAgentCardResult:

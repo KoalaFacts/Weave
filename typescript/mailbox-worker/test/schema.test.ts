@@ -19,10 +19,10 @@ test('latest Drizzle schema defines the approved tables without compatibility vi
     const db=await database();
     try {
         const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r=>r.name);
-        assert.deepEqual(tables,['a2a_push_secrets','account_addresses','accounts','address_agent_cards','agent_access_tokens','agent_assertions','agent_keys','app_webhook_deliveries','app_webhooks','binding_requests','client_grants','contact_cards','contact_requests','contacts','counters','data_migrations','external_action_keys','external_action_settlements','external_actions','external_credentials','external_media','external_publications','humans','key_requests','legacy_channels','mailbox_guard','mailbox_records','mailbox_records_legacy','mailbox_revision','maintenance_state','mcp_idempotency','message_delivery','owner_grant_approvals','owner_grant_decisions','owner_grants','rate_limits','recovery_codes','stream_cursors','stream_leases']);
+        assert.deepEqual(tables,['a2a_push_secrets','account_addresses','accounts','address_agent_card_verifications','address_agent_cards','agent_access_tokens','agent_assertions','agent_keys','app_webhook_deliveries','app_webhooks','binding_requests','client_grants','contact_cards','contact_requests','contacts','counters','data_migrations','external_action_keys','external_action_settlements','external_actions','external_credentials','external_media','external_publications','humans','key_requests','legacy_channels','mailbox_guard','mailbox_records','mailbox_records_legacy','mailbox_revision','maintenance_state','mcp_idempotency','message_delivery','owner_grant_approvals','owner_grant_decisions','owner_grants','rate_limits','recovery_codes','stream_cursors','stream_leases']);
         assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE type IN ('view','trigger')").get().n,0);
         const business=tables.filter(name=>name!=='data_migrations');
-        assert.equal(business.reduce((n,name)=>n+db.prepare(`PRAGMA table_info(${name})`).all().length,0),286);
+        assert.equal(business.reduce((n,name)=>n+db.prepare(`PRAGMA table_info(${name})`).all().length,0),291);
         assert.ok(business.flatMap(name=>db.prepare(`PRAGMA table_info(${name})`).all()).every(c=>!c.name.endsWith('_ticks')));
         assert.ok(!db.prepare('PRAGMA table_info(mailbox_records)').all().some(c=>c.name==='kind'));
         // The archived legacy rows are never looked up by the removed account credential.
@@ -299,5 +299,29 @@ test('a2a_push_secrets keeps one secret per address and refuses malformed hex, f
         assert.throws(()=>db.prepare("DELETE FROM account_addresses WHERE address_id='addr-1'").run(),/FOREIGN KEY/);
         assert.throws(()=>db.prepare("DELETE FROM accounts WHERE account_id='synthetic-a'").run(),/FOREIGN KEY/);
         assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='a2a_push_secrets_owner'").get()?.name,'a2a_push_secrets_owner');
+    } finally { db.close(); }
+});
+
+test('address_agent_card_verifications keeps one verification per address and refuses bad method, sha256 or unknown references',async()=>{
+    const db=await database();
+    try {
+        accounts(db);
+        db.prepare("INSERT INTO account_addresses(address_id,account_id,seq,is_public,created_at,legacy_relay_endpoint) VALUES('addr-1','synthetic-a',1,1,10,'https://example.test'),('addr-2','synthetic-a',2,1,10,'https://example.test')").run();
+        const insert=db.prepare('INSERT INTO address_agent_card_verifications(address_id,account_id,method,card_sha256,verified_at) VALUES(?,?,?,?,?)');
+        const sha='c'.repeat(64);
+        insert.run('addr-1','synthetic-a','well-known',sha,10);
+        for(const row of [
+            ['addr-1','synthetic-a','well-known',sha,10],
+            ['missing','synthetic-a','well-known',sha,10],
+            ['addr-2','missing','well-known',sha,10],
+            ['addr-2','synthetic-a','dns',sha,10],
+            ['addr-2','synthetic-a','well-known','c'.repeat(63),10],
+            ['addr-2','synthetic-a','well-known','C'.repeat(64),10],
+            ['addr-2','synthetic-a','well-known','z'.repeat(64),10],
+        ]) assert.throws(()=>insert.run(...row),/constraint/i,JSON.stringify(row));
+        insert.run('addr-2','synthetic-a','well-known','d'.repeat(64),20);
+        assert.throws(()=>db.prepare("DELETE FROM account_addresses WHERE address_id='addr-1'").run(),/FOREIGN KEY/);
+        assert.throws(()=>db.prepare("DELETE FROM accounts WHERE account_id='synthetic-a'").run(),/FOREIGN KEY/);
+        assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='address_agent_card_verifications_owner'").get()?.name,'address_agent_card_verifications_owner');
     } finally { db.close(); }
 });

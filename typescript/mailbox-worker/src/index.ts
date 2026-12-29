@@ -26,6 +26,7 @@ import { ownerAction, ownerOverview, type OwnerAction, type OwnerActionResult, t
 // Addresses, cards & contacts
 import { directory, directoryAgentCard, mutateAddress, ownedAddresses } from './contacts/addresses';
 import { checkAgentCard, publishAgentCard } from './contacts/agent-cards.ts';
+import { verifyAgentCard } from './contacts/agent-card-verify.ts';
 import { putCard } from './contacts/cards';
 import { deleteContact, ownContacts } from './contacts/contact-links';
 import { decide, requestContact, setBlocked } from './contacts/contacts';
@@ -166,6 +167,11 @@ async function handle(request: Request, env: Env, context: Context): Promise<Res
             if (addressCard) {
                 if (method === 'PUT') return json(await publishAgentCard(env,account.accountId,addressCard[1],checkAgentCard(await body(request))));
                 if (method === 'DELETE') return json(await publishAgentCard(env,account.accountId,addressCard[1],null));
+                fail(404,'unavailable');
+            }
+            const verifyCard = /^\/v1\/addresses\/([^/]+)\/agent-card\/verify$/.exec(url.pathname);
+            if (verifyCard) {
+                if (method === 'POST') return json(await verifyAgentCard(env,account.accountId,verifyCard[1],url.origin));
                 fail(404,'unavailable');
             }
             const pushSecret = /^\/v1\/addresses\/([^/]+)\/push-secret$/.exec(url.pathname);

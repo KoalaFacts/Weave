@@ -13,6 +13,7 @@ import { checkUuid } from './mcp-arguments';
 import { MAX_GENERATION, readChannel, relation } from '../core/protocol';
 import { sweep } from '../storage/cleanup';
 import { checkAgentCard, publishAgentCard } from '../contacts/agent-cards.ts';
+import { verifyAgentCard } from '../contacts/agent-card-verify.ts';
 import { checkMessage, inboxMessage, messagePayload } from '../a2a/a2a-message.ts';
 import { idempotencyClaim, recordResultId, replayedResultId, type IdempotencyClaim } from './mcp-idempotency.ts';
 import { grantCaller, liveGrant } from '../accounts/client-grants.ts';
@@ -184,6 +185,11 @@ export async function executePrivateMcp(env:Env,origin:string,accountId:string,n
             const card=args.card===null?null:checkAgentCard(args.card);
             // The echo is the stored card exactly; a card never holds connection tokens.
             return json(await publishAgentCard(env,accountId,args.addressId,card,guard));
+        }
+        if(name==='verify_my_agent_card'){
+            parameters(args,['addressId'],['addressId']);
+            checkUuid(args.addressId,'addressId');
+            return json(await verifyAgentCard(env,accountId,args.addressId as string,origin,guard));
         }
         if(name==='request_contact'){
             parameters(args,['requesterAddressId','recipientAccountId','recipientAddressId','message','idempotencyKey'],['requesterAddressId','recipientAccountId','recipientAddressId','message']);

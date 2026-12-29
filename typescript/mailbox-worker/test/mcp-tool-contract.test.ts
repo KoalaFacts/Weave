@@ -78,9 +78,16 @@ test('real D1 results of every private tool conform to their published output sc
         await run(a.accountId,'list_my_addresses');
         const publicId='0199aaaa-0000-4000-8000-000000000002';
         await run(a.accountId,'ensure_my_address',{addressId:publicId,label:'Public A',isPublic:true});
-        await run(a.accountId,'publish_my_agent_card',{addressId:publicId,card:{name:'A',description:'Agent A.',version:'1',
+        const publicCard={name:'A',description:'Agent A.',version:'1',
             supportedInterfaces:[{url:'https://a.example/a2a',protocolBinding:'JSONRPC',protocolVersion:'1.0'}],skills:[],
-            defaultInputModes:['text/plain'],defaultOutputModes:['text/plain'],capabilities:{}}});
+            defaultInputModes:['text/plain'],defaultOutputModes:['text/plain'],capabilities:{}};
+        await run(a.accountId,'publish_my_agent_card',{addressId:publicId,card:publicCard});
+        const realFetch=globalThis.fetch;
+        globalThis.fetch=(async(input:RequestInfo|URL)=>String(input)==='https://a.example/.well-known/agent-card.json'
+            ?Response.json(publicCard):realFetch(input)) as typeof fetch;
+        try{
+            assert.equal((await run(a.accountId,'verify_my_agent_card',{addressId:publicId})).verified,true);
+        }finally{globalThis.fetch=realFetch;}
         assert.equal((await run(a.accountId,'get_my_address',{addressId:publicId})).isPublic,true);
         await run(a.accountId,'update_my_address',{addressId:'0199aaaa-0000-4000-8000-000000000001',label:'Contract',isPublic:true,effectiveFrom:null,effectiveTo:null,directUri:'https://a.example/direct'});
         await run(a.accountId,'revoke_my_address',{addressId:'0199aaaa-0000-4000-8000-000000000001'});

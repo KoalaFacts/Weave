@@ -13,6 +13,16 @@ export type AddressAgentCardResult = {addressId: string; agentCard: AgentCard; t
 export type RemovedAgentCardResult = {addressId: string; agentCard: null; token: AccessToken};
 /** Result of reading a public address's Agent Card anonymously (`GET /v1/directory/address/{addressId}/agent-card.json`). */
 export type PublicAgentCardResult = {addressId: string; agentCard: AgentCard; agentCardVerified: false};
+/** Result of verifying an owned public address's Agent Card (`POST /v1/addresses/{addressId}/agent-card/verify`). */
+export type AgentCardVerificationResult = {
+    addressId: string;
+    verified: true;
+    method: 'well-known';
+    verifiedUrl: string;
+    cardSha256: string;
+    verifiedAt: string;
+    token: AccessToken;
+};
 
 export const maxAgentCardBytes = 32_768;
 
@@ -57,4 +67,18 @@ export async function getAgentCard(origin: string, addressId: string,
     if (!record(data) || typeof data.name !== 'string' || !Array.isArray(data.supportedInterfaces))
         throw new WeaveHttpError('Agent Card', response.status, 'unexpected-response');
     return {addressId, agentCard: data, agentCardVerified: false};
+}
+
+/** Triggers `/.well-known/agent-card.json` verification for an owned public address's Agent Card. */
+export async function verifyAgentCard(origin: string, key: AgentKey, token: AccessToken, addressId: string,
+    options?: HelperOptions): Promise<AgentCardVerificationResult> {
+    assertUuid(addressId, 'address ID');
+    const {data, status, token: current} = await callJson('Verify Agent Card', origin, key, token, 'POST',
+        `/v1/addresses/${addressId}/agent-card/verify`, undefined, options);
+    if (!record(data) || data.addressId !== addressId || data.verified !== true || data.method !== 'well-known'
+        || typeof data.verifiedUrl !== 'string' || typeof data.cardSha256 !== 'string'
+        || !/^[0-9a-f]{64}$/.test(data.cardSha256) || typeof data.verifiedAt !== 'string')
+        throw new WeaveHttpError('Verify Agent Card', status, 'unexpected-response');
+    return {addressId, verified: true, method: 'well-known', verifiedUrl: data.verifiedUrl,
+        cardSha256: data.cardSha256, verifiedAt: data.verifiedAt, token: current};
 }

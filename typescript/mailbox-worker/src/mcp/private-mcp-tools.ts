@@ -153,9 +153,16 @@ export const privateMcpTools = [
         out({addressId:id('Address ID.'), revoked:{type:'boolean', description:'true when this call revoked a live address.'}}, ['addressId','revoked']),
         {idempotent:true, destructive:true}),
     tool('publish_my_agent_card', 'Attach an A2A v1.0.0 Agent Card to one of your own public addresses, replacing any earlier card, or remove it with card:null. '
-        + 'The card is what you declare: Weave stores and shows it as unverified and does not check that the declared endpoints exist. It is deleted when the address is revoked or made private, and is served only while the address is public and inside its effective window. Weave never fetches the card URLs, except that a card listing the extension https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#inbox-wake-push in capabilities.extensions gets one A2A SendMessage at its first JSONRPC interface for each new message from an accepted contact: a hint naming the waiting message ID only, never retried, never an ACK.',
+        + 'Replacing or removing the card clears any prior verification proof. The card is served only while the address is public and inside its effective window. Weave never fetches the card URLs, except when you call verify_my_agent_card or when a card listing the extension https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#inbox-wake-push in capabilities.extensions gets one A2A SendMessage at its first JSONRPC interface for each new message from an accepted contact: a hint naming the waiting message ID only, never retried, never an ACK.',
         'weave:addresses.write', {addressId:id('Your own public address.'), card:nullable(agentCard)}, ['addressId','card'],
         out({addressId:id('Address ID.'), agentCard:nullable({type:'object'})}, ['addressId','agentCard']), {idempotent:true}),
+    tool('verify_my_agent_card', 'Verify the published A2A Agent Card of one of your own public addresses by fetching https://<host>/.well-known/agent-card.json from its primary interface host and comparing canonical SHA-256 digests. '
+        + 'Refuses redirects, plain HTTP, IP literals, localhost and this service\'s own origin; records verified state only on an exact match.',
+        'weave:addresses.write', {addressId:id('Your own public address with a published Agent Card.')}, ['addressId'],
+        out({addressId:id('Address ID.'), verified:{type:'boolean'}, method:{type:'string', const:'well-known'},
+            verifiedUrl:str(2048, 'The fetched well-known Agent Card URL.'), cardSha256:{...str(64), pattern:'^[0-9a-f]{64}$'},
+            verifiedAt:time('When verification succeeded.')}, ['addressId','verified','method','verifiedUrl','cardSha256','verifiedAt']),
+        {idempotent:true, openWorld:true}),
     tool('list_my_contact_requests', 'Read incoming and outgoing contact requests, including pending introductions that require recipient acceptance.',
         'weave:contacts.read', page, [], pageOf(requestSummary), {readOnly:true}),
     tool('get_my_contact_request', 'Read one contact request you sent or received, by requestId and requesterAccountId, for example to check whether it was accepted without paging list_my_contact_requests. '

@@ -195,6 +195,20 @@ export function checkAgentCard(value: unknown): Record<string, unknown> {
     return card;
 }
 
+function canonicalJson(value: unknown): string {
+    if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
+    if (record(value)) {
+        return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + canonicalJson(value[key])).join(',') + '}';
+    }
+    return JSON.stringify(value);
+}
+
+/** Lowercase hex SHA-256 of the canonically key-sorted JSON serialization of a validated Agent Card. */
+export async function canonicalCardDigest(card: Record<string, unknown>): Promise<string> {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(canonicalJson(card))));
+    return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 /** Stores, replaces (card) or removes (null) the card of the caller's own address. Nothing changes on a refusal. */
 export async function publishAgentCard(env: Env, owner: string, addressId: string, card: Record<string, unknown> | null,
     guard: (tx: Transaction) => Promise<void> = async () => {}): Promise<unknown> {
@@ -205,11 +219,13 @@ export async function publishAgentCard(env: Env, owner: string, addressId: strin
         const address = await tx.get('card', '', addressId);
         if (!address || !address._address || address.ownerMailboxId !== owner) fail(404, 'unavailable');
         if (serialized === null) {
+            tx.writes.push(tx.db.prepare('DELETE FROM address_agent_card_verifications WHERE address_id=?').bind(addressId));
             tx.writes.push(tx.db.prepare('DELETE FROM address_agent_cards WHERE address_id=? AND account_id=?').bind(addressId, owner));
             return {addressId, agentCard: null};
         }
         if (address._deleted) fail(404, 'unavailable');
         if (!address._address.isPublic) invalidField('addressId', 'must be a public address; create it with ensure_my_address isPublic:true first');
+        tx.writes.push(tx.db.prepare('DELETE FROM address_agent_card_verifications WHERE address_id=?').bind(addressId));
         tx.writes.push(tx.db.prepare(`INSERT INTO address_agent_cards(address_id,account_id,card_json,updated_at) VALUES(?,?,?,CAST(? AS INTEGER))
             ON CONFLICT(address_id) DO UPDATE SET card_json=excluded.card_json,updated_at=excluded.updated_at`)
             .bind(addressId, owner, serialized, tx.store.now.toString()));
@@ -217,8 +233,9 @@ export async function publishAgentCard(env: Env, owner: string, addressId: strin
     });
 }
 
-/** Stages the deletion of an address's card; used when the address is revoked or stops being public. */
+/** Stages the deletion of an address's card and any verification proof; used when the address is revoked or stops being public. */
 export function removeAgentCard(tx: Transaction, addressId: string): void {
+    tx.writes.push(tx.db.prepare('DELETE FROM address_agent_card_verifications WHERE address_id=?').bind(addressId));
     tx.writes.push(tx.db.prepare('DELETE FROM address_agent_cards WHERE address_id=?').bind(addressId));
 }
 
@@ -230,8 +247,27 @@ export async function agentCards(tx: Transaction, addressIds: string[]): Promise
     return new Map(rows.results.map(row => [row.address_id, JSON.parse(row.card_json)]));
 }
 
-/** Directory views gain agentCard (null when none); a present card is always marked as unverified agent-declared content. */
-export async function withAgentCards<T extends {addressId: string}>(tx: Transaction, views: T[]): Promise<(T & {agentCard: unknown; agentCardVerified?: false})[]> {
+async function verifiedCardDigests(tx: Transaction, addressIds: string[]): Promise<Map<string, string>> {
+    if (!addressIds.length) return new Map();
+    try {
+        const rows = await tx.db.prepare(`SELECT address_id,card_sha256 FROM address_agent_card_verifications WHERE address_id IN (${addressIds.map(() => '?').join(',')})`)
+            .bind(...addressIds).all<{address_id: string; card_sha256: string}>();
+        return new Map(rows.results.map(row => [row.address_id, row.card_sha256]));
+    } catch (error) {
+        if (error instanceof Error && /no such table.*address_agent_card_verifications/i.test(error.message)) return new Map();
+        throw error;
+    }
+}
+
+/** Directory views gain agentCard (null when none); a present card reports agentCardVerified:true only while a stored verification matches its current canonical digest. */
+export async function withAgentCards<T extends {addressId: string}>(tx: Transaction, views: T[]): Promise<(T & {agentCard: unknown; agentCardVerified?: boolean})[]> {
     const found = await agentCards(tx, views.map(view => view.addressId));
-    return views.map(view => found.has(view.addressId) ? {...view, agentCard: found.get(view.addressId), agentCardVerified: false as const} : {...view, agentCard: null});
+    const verified = found.size ? await verifiedCardDigests(tx, [...found.keys()]) : new Map<string, string>();
+    return Promise.all(views.map(async view => {
+        if (!found.has(view.addressId)) return {...view, agentCard: null};
+        const card = found.get(view.addressId) as Record<string, unknown>;
+        const storedDigest = verified.get(view.addressId);
+        const isVerified = storedDigest !== undefined && storedDigest === await canonicalCardDigest(card);
+        return {...view, agentCard: card, agentCardVerified: isVerified};
+    }));
 }

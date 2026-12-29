@@ -71,7 +71,7 @@ deployment replaces it, and a failed check leaves that version serving. (Pausing
 to add about a minute of 503 responses to every release while protecting nothing.)
 The one-time OAuth bootstrap still deploys maintenance first, because it adds bindings.
 
-Eight owner-approved additive schema exceptions remain available in code, each off by default and gated explicitly per run through environment variables when an authorized operator runs `node scripts/deploy.ts` (`WEAVE_RELEASE_CONFIGURATION_SCOPE=production`):
+Nine owner-approved additive schema exceptions remain available in code, each off by default and gated explicitly per run through environment variables when an authorized operator runs `node scripts/deploy.ts` (`WEAVE_RELEASE_CONFIGURATION_SCOPE=production`):
 `WEAVE_APPROVED_EXTERNAL_ACTION_KEYS_SCHEMA=true` lets completed-only apply exactly the approved `external_action_keys`
 table and unique index (`schema-366`, `scripts/approved-external-action-keys.ts`), `WEAVE_APPROVED_OWNER_GRANTS_SCHEMA=true`
 exactly the approved `owner_grants` table and its index (`scripts/approved-owner-grants.ts`, see the
@@ -84,7 +84,7 @@ approved `owner_grant_approvals` table and its index (`scripts/approved-owner-gr
 `WEAVE_APPROVED_OWNER_GRANT_DECISIONS_SCHEMA=true` exactly the approved `owner_grant_decisions` table and its index
 (`scripts/approved-owner-grant-decisions.ts`, same record), `WEAVE_APPROVED_EXTERNAL_ACTION_SETTLEMENTS_SCHEMA=true` exactly
 the approved `external_action_settlements` table and its index (`scripts/approved-external-action-settlements.ts`, see
-[settling an unknown outcome](../../docs/implementation/2026-11-05-action-approval-page.md#settling-an-unknown-outcome-2026-11-25)), and `WEAVE_APPROVED_A2A_PUSH_SECRETS_SCHEMA=true` exactly the approved `a2a_push_secrets` table and its index (`scripts/approved-a2a-push-secrets.ts`, signed A2A wake push R3-2, `#607`); nothing else. All share `scripts/approved-schema-change.ts`; with several on, one batch applies them, and every pending
+[settling an unknown outcome](../../docs/implementation/2026-11-05-action-approval-page.md#settling-an-unknown-outcome-2026-11-25)), `WEAVE_APPROVED_A2A_PUSH_SECRETS_SCHEMA=true` exactly the approved `a2a_push_secrets` table and its index (`scripts/approved-a2a-push-secrets.ts`, signed A2A wake push R3-2, `#607`), and `WEAVE_APPROVED_AGENT_CARD_VERIFICATIONS_SCHEMA=true` exactly the approved `address_agent_card_verifications` table and its index (`scripts/approved-agent-card-verifications.ts`, verifiable Agent Cards R6, `#613`); nothing else. All share `scripts/approved-schema-change.ts`; with several on, one batch applies them, and every pending
 statement must belong to an enabled change. It compares full
 normalized definitions, refuses any other pending statement or a differing existing table or index, and is a no-op once
 applied. Operator steps, the exact statements and the read-only check are in the
