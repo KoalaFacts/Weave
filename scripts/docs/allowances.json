@@ -16,16 +16,6 @@
       "reason": "Historical record: links the pair example as it existed when written; the example was later removed and records are not rewritten."
     },
     {
-      "file": "docs/contributing.md",
-      "target": "csharp/src/Weave/",
-      "reason": "Named only to forbid recreating it."
-    },
-    {
-      "file": "docs/contributing.md",
-      "target": "csharp/src/Features/",
-      "reason": "Named only to forbid recreating it."
-    },
-    {
       "file": "docs/implementation/2026-11-05-propose-idempotency.md",
       "target": "../../.github/workflows/deploy-demo.yml",
       "reason": "Historical record: links deploy-demo.yml as it existed when written; deploy-demo.yml was retired on 2026-12-06 in favor of Cloudflare Workers Builds and historical records are not rewritten."
@@ -54,116 +44,6 @@
       "file": "docs/implementation/2026-10-07-agent-contact-mailbox-mvp.md",
       "target": "../../examples/agent-network/README.md",
       "reason": "Historical record: links archived .NET/example path removed at tag archive/csharp-final; records are not rewritten."
-    },
-    {
-      "file": ".claude/skills/advance-weave/SKILL.md",
-      "target": "csharp/",
-      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
-    },
-    {
-      "file": ".claude/skills/advance-weave/SKILL.md",
-      "target": "csharp/Directory.Packages.props",
-      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
-    },
-    {
-      "file": ".claude/skills/advance-weave/harness-memory.md",
-      "target": "csharp/Directory.Packages.props",
-      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
-    },
-    {
-      "file": ".claude/skills/advance-weave/harness-memory.md",
-      "target": "csharp/",
-      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
-    },
-    {
-      "file": ".claude/skills/adversarial-review/SKILL.md",
-      "target": "csharp/src/",
-      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
-    },
-    {
-      "file": ".claude/skills/check-rules/SKILL.md",
-      "target": "csharp/src/",
-      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
-    },
-    {
-      "file": ".claude/skills/check-rules/SKILL.md",
-      "target": "csharp/tests/Weave.Security.Tests/CapabilityAuthorizerTests.cs",
-      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
-    },
-    {
-      "file": ".claude/skills/verify-weave/SKILL.md",
-      "target": "csharp/src/Invocations/",
-      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
-    },
-    {
-      "file": ".claude/skills/verify-weave/SKILL.md",
-      "target": "csharp/hosts/Weave.Host/",
-      "reason": "Maintained skill references archived C#/.NET path pending Phase 2 skill update (tag archive/csharp-final)."
-    },
-    {
-      "file": "ARCHITECTURE.md",
-      "target": "csharp/src/",
-      "reason": "Historical C#/.NET architecture layout retained pending Phase 2 rewrite (tag archive/csharp-final)."
-    },
-    {
-      "file": "ARCHITECTURE.md",
-      "target": "csharp/src/Weave.csproj",
-      "reason": "Historical C#/.NET architecture layout retained pending Phase 2 rewrite (tag archive/csharp-final)."
-    },
-    {
-      "file": "docs/contributing.md",
-      "target": "csharp/src/Invocations/InvokeTool/ToolActor.cs",
-      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
-    },
-    {
-      "file": "docs/contributing.md",
-      "target": "csharp/",
-      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
-    },
-    {
-      "file": "docs/contributing.md",
-      "target": "csharp/src/Weave.csproj",
-      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
-    },
-    {
-      "file": "docs/contributing.md",
-      "target": "csharp/src/",
-      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
-    },
-    {
-      "file": "docs/contributing.md",
-      "target": "csharp/src/Composition",
-      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
-    },
-    {
-      "file": "docs/contributing.md",
-      "target": "csharp/hosts/Weave.Host/Weave.Host.csproj",
-      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
-    },
-    {
-      "file": "docs/contributing.md",
-      "target": "csharp/hosts/Weave.Mailbox.Host/Weave.Mailbox.Host.csproj",
-      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
-    },
-    {
-      "file": "docs/contributing.md",
-      "target": "csharp/extensions/Weave.Mailboxes.Sqlite/Weave.Mailboxes.Sqlite.csproj",
-      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
-    },
-    {
-      "file": "docs/contributing.md",
-      "target": "csharp/extensions/Weave.AgentRuntime/Weave.AgentRuntime.csproj",
-      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
-    },
-    {
-      "file": "docs/contributing.md",
-      "target": "csharp/tools/Weave.SourceGen/Weave.SourceGen.csproj",
-      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
-    },
-    {
-      "file": "docs/contributing.md",
-      "target": "csharp/tests/.editorconfig",
-      "reason": "Historical/archived C#/.NET section retained temporarily pending Phase 2 doc cleanup (tag archive/csharp-final)."
     },
     {
       "file": "docs/implementation/README.md",
