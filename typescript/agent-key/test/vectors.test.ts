@@ -17,8 +17,8 @@ type MailboxJose = {
     verifyJws(jws: CompactJws, jwk: Ed25519Jwk): Promise<boolean>;
 };
 const mailboxSource = new URL('../../mailbox-worker/src/', import.meta.url);
-const {verifyDpop} = await import(new URL('dpop.ts', mailboxSource).href) as MailboxDpop;
-const {jwkThumbprint, parseJws, publicJwk, verifyJws} = await import(new URL('jose.ts', mailboxSource).href) as MailboxJose;
+const {verifyDpop} = await import(new URL('auth/dpop.ts', mailboxSource).href) as MailboxDpop;
+const {jwkThumbprint, parseJws, publicJwk, verifyJws} = await import(new URL('auth/jose.ts', mailboxSource).href) as MailboxJose;
 
 type Jws = {signingInput: string; signature: string};
 type Vectors = {
