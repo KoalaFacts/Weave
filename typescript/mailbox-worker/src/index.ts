@@ -45,6 +45,7 @@ import { oauthPrivateAccess } from './mcp/remote-private';
 // A2A endpoint & wake push
 import { a2aSendMessage } from './a2a/a2a-endpoint.ts';
 import { pushWakes } from './a2a/a2a-push.ts';
+import { deletePushSecret, getPushSecret, putPushSecret } from './a2a/a2a-push-secrets.ts';
 
 // Public web pages & guides
 import { agentStart } from './web/agent-start';
@@ -165,6 +166,13 @@ async function handle(request: Request, env: Env, context: Context): Promise<Res
             if (addressCard) {
                 if (method === 'PUT') return json(await publishAgentCard(env,account.accountId,addressCard[1],checkAgentCard(await body(request))));
                 if (method === 'DELETE') return json(await publishAgentCard(env,account.accountId,addressCard[1],null));
+                fail(404,'unavailable');
+            }
+            const pushSecret = /^\/v1\/addresses\/([^/]+)\/push-secret$/.exec(url.pathname);
+            if (pushSecret) {
+                if (method === 'GET') return json(await getPushSecret(env,account.accountId,pushSecret[1]));
+                if (method === 'PUT') return json(await putPushSecret(env,account.accountId,pushSecret[1],await body(request)));
+                if (method === 'DELETE') return json(await deletePushSecret(env,account.accountId,pushSecret[1]));
                 fail(404,'unavailable');
             }
             const match = url.pathname.match(/^\/(inbox|outbox)\/([^/]+)$/);

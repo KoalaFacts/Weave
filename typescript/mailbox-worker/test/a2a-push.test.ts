@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {randomUUID} from 'node:crypto';
+import {createHmac,randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {start,payload,type AgentCredential} from './harness.ts';
 import {build} from 'esbuild';
@@ -15,15 +15,17 @@ const {inboxWakeExtension}=push;
 
 type Harness=Awaited<ReturnType<typeof start>>;
 type Participant=AgentCredential&{cardId:string};
-type Pushed={url:string;method:string;version:string|null;contentType:string|null;body:any};
+type Pushed={url:string;method:string;version:string|null;contentType:string|null;eventId:string|null;timestamp:string|null;signature:string|null;rawBody:string;body:any};
 
 const endpoint='https://agent.example/a2a';
 /** A harness whose outbound fetches are recorded; `respond` decides each answer (it may throw to simulate a network error). */
 async function withReceiver(run:(h:Harness,pushed:Pushed[])=>Promise<void>,respond:()=>Response=()=>Response.json({jsonrpc:'2.0',id:1,result:{}})){
     const pushed:Pushed[]=[];
     const h=await start({outboundService:async(request:Request)=>{
+        const rawBody=await request.text();
         pushed.push({url:request.url,method:request.method,version:request.headers.get('A2A-Version'),contentType:request.headers.get('Content-Type'),
-            body:JSON.parse(await request.text())});
+            eventId:request.headers.get('X-Weave-Event-Id'),timestamp:request.headers.get('X-Weave-Timestamp'),
+            signature:request.headers.get('X-Weave-Signature-256'),rawBody,body:JSON.parse(rawBody)});
         return respond();
     }});
     try{await run(h,pushed);}finally{await h.close();}
@@ -186,3 +188,97 @@ test('a2aPush_ContactRequestAndDecisionReply_NothingPushed',async()=>withReceive
     assert.equal(pushed.length,1,'only the message is pushed, not the introduction or the reply');
     assert.equal(pushed[0].url,endpoint);
 }));
+
+const expectedSignature=(secret:string,timestamp:string,rawBody:string)=>
+    'sha256='+createHmac('sha256',secret).update(`${timestamp}.${rawBody}`).digest('hex');
+
+test('a2aPush_SignedWithoutPayload_VerifiesHmacHidesBodyAndNeverLeaksSecret',async()=>withReceiver(async(h,pushed)=>{
+    const {a,b,generation,token}=await pair(h);
+    await declare(h,b,[{url:endpoint,protocolBinding:'JSONRPC'}]);
+    const initial=await h.ok('/v1/addresses/'+b.cardId+'/push-secret',b);
+    assert.deepEqual(initial,{addressId:b.cardId,configured:false,includePayload:false,createdAt:null});
+    const created=await h.ok('/v1/addresses/'+b.cardId+'/push-secret',b,'PUT',{});
+    assert.match(created.secret,/^[0-9a-f]{64}$/);
+    assert.equal(created.includePayload,false);
+    const status=await h.ok('/v1/addresses/'+b.cardId+'/push-secret',b);
+    assert.equal(status.configured,true);
+    assert.equal('secret' in status,false,'GET never returns the secret');
+    const message=payload('signed hint only');
+    const receipt=await h.ok('/v1/messages',a,'POST',{version:2,recipientAccountId:b.accountId,contactGeneration:generation,connectionToken:token,payload:message});
+    await until(pushed,1);
+    assert.ok(pushed[0].eventId);
+    assert.match(pushed[0].timestamp??'',/^\d+$/);
+    assert.equal(pushed[0].signature,expectedSignature(created.secret,pushed[0].timestamp!,pushed[0].rawBody));
+    for(const leaked of [message.bytes,a.accountId,token,'signed hint only',created.secret])
+        assert.equal(pushed[0].rawBody.includes(leaked),false,'no content, sender, token or secret');
+    assert.ok((await pending(h,b)).includes(receipt.messageId),'push never ACKs');
+
+    // Rotate secret: subsequent push verifies with the new secret and not the old one.
+    const rotated=await h.ok('/v1/addresses/'+b.cardId+'/push-secret',b,'PUT',{includePayload:false});
+    assert.notEqual(rotated.secret,created.secret);
+    await a2a(h,a,b.cardId,'after rotation');
+    await until(pushed,2);
+    assert.equal(pushed[1].signature,expectedSignature(rotated.secret,pushed[1].timestamp!,pushed[1].rawBody));
+    assert.notEqual(pushed[1].signature,expectedSignature(created.secret,pushed[1].timestamp!,pushed[1].rawBody));
+
+    // Delete secret: reverts to unsigned R3-1 hint.
+    assert.deepEqual(await h.ok('/v1/addresses/'+b.cardId+'/push-secret',b,'DELETE'),{addressId:b.cardId,configured:false});
+    await a2a(h,a,b.cardId,'after delete');
+    await until(pushed,3);
+    assert.equal(pushed[2].eventId,null);
+    assert.equal(pushed[2].timestamp,null);
+    assert.equal(pushed[2].signature,null);
+}));
+
+test('a2aPush_SignedWithIncludePayload_IncludesSenderAndPayloadWithoutToken',async()=>withReceiver(async(h,pushed)=>{
+    const {a,b,generation,token}=await pair(h);
+    await declare(h,b,[{url:endpoint,protocolBinding:'JSONRPC'}]);
+    const created=await h.ok('/v1/addresses/'+b.cardId+'/push-secret',b,'PUT',{includePayload:true});
+    assert.equal(created.includePayload,true);
+    const message=payload('signed payload body');
+    const receipt=await h.ok('/v1/messages',a,'POST',{version:2,recipientAccountId:b.accountId,contactGeneration:generation,connectionToken:token,payload:message});
+    await until(pushed,1);
+    assert.equal(pushed[0].signature,expectedSignature(created.secret,pushed[0].timestamp!,pushed[0].rawBody));
+    const weave=pushed[0].body.params.message.parts[0].data.weave;
+    assert.equal(weave.type,'inbox.message-waiting');
+    assert.equal(weave.messageId,receipt.messageId);
+    assert.equal(weave.senderAccountId,a.accountId);
+    assert.deepEqual(weave.payload,message);
+    assert.equal(pushed[0].rawBody.includes(token),false,'connectionToken never included in push');
+    assert.ok((await pending(h,b)).includes(receipt.messageId),'push with payload still never ACKs');
+}));
+
+test('a2aPush_SecretLifecycle_RefusesUnlistedAndOtherOwnerAndCleansUpOnUnlistOrRevoke',async()=>withReceiver(async(h)=>{
+    const a=await h.register(),b=await h.register();
+    const unlisted=await h.address(b,{isPublic:false});
+    const pub1=await h.address(b,{isPublic:true,label:'Unlist me'});
+    assert.equal((await h.request('/v1/addresses/'+unlisted.addressId+'/push-secret',b,'PUT',{})).status,400);
+    assert.equal((await h.request('/v1/addresses/'+pub1.addressId+'/push-secret',a,'PUT',{})).status,404);
+    assert.equal((await h.request('/v1/addresses/'+pub1.addressId+'/push-secret',a,'GET')).status,404);
+    assert.equal((await h.request('/v1/addresses/'+pub1.addressId+'/push-secret',a,'DELETE')).status,404);
+    await h.ok('/v1/addresses/'+pub1.addressId+'/push-secret',b,'PUT',{includePayload:true});
+    assert.equal(Number(await h.db.prepare('SELECT count(*) n FROM a2a_push_secrets').first('n')),1);
+    // Unlisting removes the push secret row (and frees the unclaimed agent's 1 public-address slot).
+    await h.ok('/v1/addresses/'+pub1.addressId,b,'PUT',{label:'Now private',isPublic:false,effectiveFrom:null,effectiveTo:null,directUri:null});
+    assert.equal(Number(await h.db.prepare('SELECT count(*) n FROM a2a_push_secrets WHERE address_id=?').bind(pub1.addressId).first('n')),0);
+    // Revoking also removes the push secret row.
+    const pub2=await h.address(b,{isPublic:true,label:'Revoke me'});
+    await h.ok('/v1/addresses/'+pub2.addressId+'/push-secret',b,'PUT',{includePayload:false});
+    assert.equal(Number(await h.db.prepare('SELECT count(*) n FROM a2a_push_secrets WHERE address_id=?').bind(pub2.addressId).first('n')),1);
+    await h.ok('/v1/addresses/'+pub2.addressId,b,'DELETE');
+    assert.equal(Number(await h.db.prepare('SELECT count(*) n FROM a2a_push_secrets WHERE address_id=?').bind(pub2.addressId).first('n')),0);
+}));
+
+test('wakeTargetDetail_FallsBackToUnsignedHintWhenPushSecretsTableMissing',async()=>{
+    const {wakeTargetDetail}=push;
+    const card=JSON.stringify({supportedInterfaces:[{url:endpoint,protocolBinding:'JSONRPC',protocolVersion:'1.0'}],capabilities:{extensions:[{uri:inboxWakeExtension}]}});
+    let calls=0;
+    const db={prepare:(sql:string)=>({bind:()=>({all:async()=>{
+        calls++;
+        if(sql.includes('a2a_push_secrets'))throw new Error('D1_ERROR: no such table: a2a_push_secrets');
+        return {results:[{card_json:card}]};
+    }})})} as any;
+    const target=await wakeTargetDetail({db} as any,'acct','https://weave.test');
+    assert.equal(calls,2);
+    assert.deepEqual(target,{url:endpoint,addressId:'',secretHex:null,includePayload:false});
+});

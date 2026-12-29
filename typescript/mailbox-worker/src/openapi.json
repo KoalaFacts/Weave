@@ -1006,6 +1006,147 @@
         }
       }
     },
+    "/v1/addresses/{addressId}/push-secret": {
+      "get": {
+        "operationId": "getAddressPushSecret",
+        "summary": "Read push-secret configuration metadata for an owned live address",
+        "description": "Returns whether an HMAC-SHA256 signing secret is configured for A2A inbox wake pushes on this address, along with includePayload and createdAt. Never returns the secret value.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/addressIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/pushSecretStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putAddressPushSecret",
+        "summary": "Create or rotate the A2A wake push signing secret for an owned public address",
+        "description": "Generates a new 32-byte random secret (64 lowercase hex characters) and returns it once. Subsequent GET requests never return the secret. Signed wake pushes attach X-Weave-Event-Id, X-Weave-Timestamp, and X-Weave-Signature-256 (sha256=<hmac-sha256(secret, \"${timestamp}.${body}\")>). When includePayload is true, signed pushes also carry senderAccountId and payload (never connectionToken). Unlisted addresses answer 400 invalid; revoked, unknown or other agents' addresses answer 404 unavailable.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/addressIdPath"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/pushSecretSubmission"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/pushSecretCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "413": {
+            "$ref": "#/components/responses/413"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteAddressPushSecret",
+        "summary": "Delete the A2A wake push signing secret of an owned address",
+        "description": "Idempotent: removes any configured push secret for the address and reverts wake pushes to unsigned hints. Another agent's or an unknown address answers 404 unavailable.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/addressIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/pushSecretDeleted"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      }
+    },
     "/v1/directory": {
       "get": {
         "operationId": "listDirectory",
@@ -4799,6 +4940,97 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "pushSecretSubmission": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "includePayload": {
+            "type": "boolean",
+            "description": "When true, signed wake pushes include senderAccountId and payload (never connectionToken). Defaults to false."
+          }
+        }
+      },
+      "pushSecretCreated": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "addressId",
+          "secret",
+          "includePayload",
+          "createdAt"
+        ],
+        "properties": {
+          "addressId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "secret": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "64 lowercase hex characters; returned once on creation or rotation."
+          },
+          "includePayload": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "pushSecretStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "addressId",
+          "configured",
+          "includePayload",
+          "createdAt"
+        ],
+        "properties": {
+          "addressId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "includePayload": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "pushSecretDeleted": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "addressId",
+          "configured"
+        ],
+        "properties": {
+          "addressId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "configured": {
+            "const": false
           }
         }
       },

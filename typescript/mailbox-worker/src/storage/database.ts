@@ -22,7 +22,8 @@ export interface Env {
     RECOVERY_READ_ONLY?: string;
 }
 /** A newly admitted inbox message to announce to its recipient's A2A endpoint (`a2a-push.ts`). */
-export type Wake = {recipientAccountId: string; messageId: string};
+export type WakePayload = {messageId: string; createdAt: string; expiresAt: string; payloadEncoding: string; bytes: string};
+export type Wake = {recipientAccountId: string; messageId: string; senderAccountId?: string; payload?: WakePayload};
 /** Request-scoped list of messages committed during one request; `atomic` adds a transaction's wakes only after its batch commits. */
 export const committedWakes = new AsyncLocalStorage<Wake[]>();
 export interface RecordRow { seq: string; kind: string; owner: string; id: string; data: string; }
