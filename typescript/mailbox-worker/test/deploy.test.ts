@@ -1161,3 +1161,52 @@ for(const [name,extraEnv,pattern] of [
     const f=fixture({extraEnv});
     await assert.rejects(deploy(f.options),pattern);assert.equal(f.requests.length,0);assert.equal(f.commands.length,0);
 });
+
+// Owner-approved a2a_push_secrets (#607 option 1, 2026-12-30): an eighth approved change with its own opt-in.
+const pushSecretsOptIn={WEAVE_APPROVED_A2A_PUSH_SECRETS_SCHEMA:'true'};
+async function generatedPushSecretsStatements(){
+    const {latestSchemaStatements}=await import('../scripts/latest-schema.ts');
+    return (await latestSchemaStatements()).filter(sql=>/^CREATE (?:TABLE `a2a_push_secrets`|INDEX "a2a_push_secrets_owner")/.test(sql));
+}
+async function withoutPushSecretsTable(f){
+    await f.h.db.prepare('DROP INDEX a2a_push_secrets_owner').run();
+    await f.h.db.prepare('DROP TABLE a2a_push_secrets').run();
+}
+const pushSecretsObjects=f=>f.h.db.prepare("SELECT type,name FROM sqlite_master WHERE tbl_name='a2a_push_secrets' AND sql IS NOT NULL ORDER BY type DESC").all().then(r=>r.results.map(x=>x.type+':'+x.name));
+test('opted-in completed-only release applies exactly the approved a2a_push_secrets table and index on actual D1',async()=>{
+    const f=await completedFixture(),approved=await generatedPushSecretsStatements();
+    Object.assign(f.options.env,pushSecretsOptIn);await withoutPushSecretsTable(f);
+    try{
+        const result=await deploy(f.options);
+        assert.deepEqual(result.approvedSchemaApplied,approved);
+        assert.deepEqual(f.writes().slice(1),approved,'the approved statements, and nothing else, are written');
+        assert.deepEqual(await pushSecretsObjects(f),['table:a2a_push_secrets','index:a2a_push_secrets_owner']);
+        assert.deepEqual((await planLatestSchema(f.h.db)).statements,[]);
+    }finally{await f.h.close();}
+});
+for(const [name,env,pattern] of [
+    ['only the external_action_settlements opt-in while a2a_push_secrets is missing',settlementsOptIn,/approved external_action_settlements/i],
+    ['no opt-in while a2a_push_secrets is missing',{},/empty schema plan/i]
+])test('completed-only with '+name+' refuses before any deployment or writes',async()=>{
+    const f=await completedFixture();Object.assign(f.options.env,env);await withoutPushSecretsTable(f);
+    try{
+        await assert.rejects(deploy(f.options),pattern);
+        assert.equal(f.commands.length,0);assert.deepEqual(f.writes(),[]);
+    }finally{await f.h.close();}
+});
+test('opted-in release refuses an existing a2a_push_secrets table with an extra index before any deployment or writes',async()=>{
+    const f=await completedFixture();Object.assign(f.options.env,pushSecretsOptIn);
+    try{
+        await f.h.db.prepare('CREATE INDEX "a2a_push_secrets_extra" ON "a2a_push_secrets" ("created_at")').run();
+        await assert.rejects(deploy(f.options),/existing a2a_push_secrets table has an unapproved index/);
+        assert.equal(f.commands.length,0);assert.deepEqual(f.writes(),[]);
+    }finally{await f.h.close();}
+});
+for(const [name,extraEnv,pattern] of [
+    ['an ambiguous value',{WEAVE_APPROVED_A2A_PUSH_SECRETS_SCHEMA:'yes',WEAVE_DEPLOY_DATABASE_MODE:'completed-only'},/Invalid a2a_push_secrets schema opt-in/],
+    ['maintain mode',{WEAVE_APPROVED_A2A_PUSH_SECRETS_SCHEMA:'true',WEAVE_DEPLOY_DATABASE_MODE:'maintain'},/completed-only/i],
+    ['the OAuth bootstrap',{WEAVE_APPROVED_A2A_PUSH_SECRETS_SCHEMA:'true',WEAVE_DEPLOY_DATABASE_MODE:'completed-only',WEAVE_APPROVED_FIRST_PARTY_OAUTH_BINDING:'true'},/OAuth/i]
+])test('a2a_push_secrets opt-in with '+name+' stops before any external operation',async()=>{
+    const f=fixture({extraEnv});
+    await assert.rejects(deploy(f.options),pattern);assert.equal(f.requests.length,0);assert.equal(f.commands.length,0);
+});

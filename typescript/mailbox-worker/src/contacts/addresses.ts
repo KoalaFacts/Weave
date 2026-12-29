@@ -7,6 +7,7 @@ import { addressSnapshot } from '../storage/wire-snapshots';
 import { isoUtc } from '../core/time';
 import { agentLimits, agentTier } from '../accounts/agent-limits.ts';
 import { agentCards, removeAgentCard, withAgentCards } from './agent-cards.ts';
+import { removePushSecret } from '../a2a/a2a-push-secrets.ts';
 
 function profile(input: any): any {
     object(input,[],['label','isPublic','effectiveFrom','effectiveTo','directUri']);
@@ -75,13 +76,14 @@ export async function mutateAddress(env: Env,owner: string,id: string|null,input
             _publicSequence:previous?._publicSequence ?? (chosen.isPublic ? await publishSequence(tx) : null)};
         tx.put('card','',cardId,c);
         // A card exists only while its address is public; republishing never brings an old card back.
-        if(previous?._address.isPublic&&!chosen.isPublic)removeAgentCard(tx,cardId);
+        if(previous?._address.isPublic&&!chosen.isPublic){removeAgentCard(tx,cardId);removePushSecret(tx,cardId);}
         return addressView(c);
     });
 }
 function revokeLive(tx: Transaction,id: string,previous: any): void {
     tx.put('card','',id,{...previous,_deleted:true,revokedAt:nowText(tx),visibility:'unlisted',_address:{...previous._address,isPublic:false}});
     removeAgentCard(tx,id);
+    removePushSecret(tx,id);
 }
 /**
  * Revokes the owner's address as `DELETE /v1/addresses/{addressId}` does. False, with nothing changed, when the owner
