@@ -29,7 +29,8 @@ class E2eeTests(unittest.TestCase):
             self.assertEqual(encryption_thumbprint(created.public_jwk), created.kid)
             loaded = load_encryption_key(path)
             self.assertEqual(loaded.kid, created.kid)
-            self.assertNotIn('d', repr(loaded))
+            private_jwk = json.loads(path.read_text('utf-8'))
+            self.assertNotIn(private_jwk['d'], repr(loaded))
             with self.assertRaises(KeyFileError):
                 create_encryption_key(path)
 
