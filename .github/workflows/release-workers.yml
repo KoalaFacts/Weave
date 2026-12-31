@@ -17,7 +17,7 @@ concurrency:
 jobs:
   record:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     env:
@@ -26,7 +26,7 @@ jobs:
       - name: Require a full commit SHA
         run: '[[ "$WEAVE_RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]'
       # The release script comes from main; the version and notes come from the released commit.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
           ref: ${{ github.sha }}
           path: tool
@@ -34,14 +34,14 @@ jobs:
           persist-credentials: false
       - name: Verify the release commit is already on main
         run: git -C tool merge-base --is-ancestor "$WEAVE_RELEASE_SHA" origin/main
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
           ref: ${{ env.WEAVE_RELEASE_SHA }}
           path: release
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '24.22.1'
           package-manager-cache: false
       - name: Tag the release commit and publish its GitHub Release
         run: node tool/typescript/mailbox-worker/scripts/tag-release.ts

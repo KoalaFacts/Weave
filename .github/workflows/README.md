@@ -17,12 +17,16 @@ File names are `<kind>-<subject>.yml` and each workflow's `name:` is `<Kind> / <
 
 | Workflow | Triggers | Purpose and checks |
 | --- | --- | --- |
-| [ci-repo.yml](ci-repo.yml) | Main push, PR to main, merge queue, manual | Playwright sandbox helper tests, TypeScript & Python agent key helpers, documentation links and paths ([check-docs](../../scripts/docs/check-docs.ts)), and Dependency Review on PRs. |
+| [ci-repo.yml](ci-repo.yml) | Main push, PR to main, merge queue, manual | Playwright sandbox and version-pinning tests, TypeScript & Python agent key helpers, documentation links and paths ([check-docs](../../scripts/docs/check-docs.ts)), and Dependency Review on PRs. |
 | [ci-auth-worker.yml](ci-auth-worker.yml) | Main push and PR to main on authorization-Worker, mailbox-Worker source/scripts and OAuth example paths, manual | OAuth authorization Worker isolated verification without deployment credentials: remote MCP pair example typecheck, strict mailbox Worker typecheck and bundle, issuer and callback binding regressions, portable consent/sign-in tests and real workerd Durable Object tests, then anonymous read-only probe of the public demo's MCP endpoint. |
 | [ci-mailbox-worker.yml](ci-mailbox-worker.yml) | Main push (always), PR to main (ignores pure docs/rules/Claude skill paths), merge queue | Worker API, D1, MCP, compatibility and real Playwright browser checks with Chromium protection; retains browser evidence. |
 | [release-workers.yml](release-workers.yml) | Manual on main with a full commit SHA | Verify the selected SHA is an ancestor of `origin/main`, require both Workers' `package.json` versions to agree, then tag `workers-v<version>` at it and publish a GitHub Release from that version's [CHANGELOG](../../CHANGELOG.md) section ([script](../../typescript/mailbox-worker/scripts/tag-release.ts)). It never moves a tag that names another commit, so an unbumped version fails here; a tag and release already at that commit are left as they are. |
 
 Path-scoped workflows retain their original path filters. CI retains browser evidence for 14 days.
+
+## Version pinning
+
+All workflow jobs pin `ubuntu-24.04`, third-party GitHub Actions pin full 40-char commit SHAs, and Node.js / Python toolchains pin exact `X.Y.Z` versions. All npm packages with dependencies pin exact versions with committed lockfiles installed via `npm ci --ignore-scripts`, Python requirements are hash-locked and installed with `--require-hashes`, and any future container images must pin `@sha256:` digests. [test_version_pinning.py](../../scripts/tests/test_version_pinning.py) enforces these invariants in `CI / repo checks`.
 
 ## Retired workflows
 
