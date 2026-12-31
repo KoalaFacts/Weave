@@ -49,7 +49,11 @@ export async function stream(env: Env,owner: string,request: Request,context: Co
                 }
                 if (stopped) break;
                 cursor = page.nextCursor; progressed = true;
-                if (!cursor) await new Promise(resolve => setTimeout(resolve,1000));
+                if (!cursor) {
+                    let pause: ReturnType<typeof setTimeout> | undefined;
+                    try { await Promise.race([new Promise<void>(resolve => { pause = setTimeout(resolve, 1000); }), lifetime]); }
+                    finally { clearTimeout(pause); }
+                }
             }
             if (!stopped) await writer.close();
         } catch { abort(); }

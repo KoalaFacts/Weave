@@ -5,6 +5,11 @@ import { cleanup, type CleanupPolicy } from '../core/limits.ts';
 // D1 is also bounded by 48 statements/request: at most two 64-message transactions per scheduled round.
 const BATCH_SIZE = 64, MAX_BATCHES = 2;
 export async function sweep(env: Env,scheduled=false,policy: CleanupPolicy=cleanup): Promise<{messages:number;batches:number}> {
+    if(policy.maximum<=0||policy.milliseconds<=0)return {messages:0,batches:0};
+    if(!scheduled){
+        const last=await env.db.prepare("SELECT CAST(last_run_at AS TEXT) last_run_at FROM maintenance_state WHERE name='sweep'").first<string>('last_run_at');
+        if(last!==null&&Date.now()-Number(BigInt(last)/10000n)<60000)return {messages:0,batches:0};
+    }
     const deadline=performance.now()+policy.milliseconds;
     let messages=0,batches=0;
     while(messages<policy.maximum&&batches<(scheduled?MAX_BATCHES:1)&&performance.now()<deadline){
