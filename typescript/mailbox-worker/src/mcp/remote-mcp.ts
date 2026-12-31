@@ -1,4 +1,5 @@
 /** Stateless, public-only Streamable HTTP. No agent key or shared account. */
+import { shallowJson } from '../a2a/a2a-message.ts';
 // March 2025 requires receiving JSON-RPC batches; this single-message transport does not implement them.
 const versions = ['2025-11-25', '2025-06-18'];
 const requestLimit = 16 * 1024;
@@ -204,6 +205,7 @@ export async function remoteMcp(request: Request, read: DirectoryRead, privateAc
             }
             return false;
         } : undefined, authorizedWriteRequestLimit);
+        if (!shallowJson(text, 32)) throw new SyntaxError();
         message = JSON.parse(text);
     } catch (failure) {
         return failure instanceof BodyLimit ? error(null, -32600, 'Request is too large.', 413)

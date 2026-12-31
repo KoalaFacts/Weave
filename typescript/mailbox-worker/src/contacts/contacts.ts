@@ -7,6 +7,7 @@ import { agentLimits, agentTier, requireHourly } from '../accounts/agent-limits.
 import { blocked, channelView, current, fingerprint, MAX_GENERATION, nowText, pair, readChannel, relation, ticks, timestampMatches, validatePayload, writeChannel } from '../core/protocol';
 
 export async function requestContact(tx: Transaction,owner: string,input: any): Promise<any> {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) fail();
     const modern=input.requestVersion===2;
     if(modern){
         object(input,['requestVersion','requestId','requesterAccountId','requesterAddressId','recipientAccountId','recipientAddressId','payload']);

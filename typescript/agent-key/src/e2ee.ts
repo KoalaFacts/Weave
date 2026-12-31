@@ -81,8 +81,13 @@ function refuseKeyFile(path: string): never {
 }
 
 async function deriveSharedBits(privateKey: CryptoKey, peerPublicJwk: EncryptionPublicJwk): Promise<Uint8Array<ArrayBuffer>> {
-    const peerKey = await crypto.subtle.importKey('jwk', peerPublicJwk, x25519, false, []);
-    const bits = await crypto.subtle.deriveBits({name: 'X25519', public: peerKey}, privateKey, 256);
+    let bits: ArrayBuffer;
+    try {
+        const peerKey = await crypto.subtle.importKey('jwk', peerPublicJwk, x25519, false, []);
+        bits = await crypto.subtle.deriveBits({name: 'X25519', public: peerKey}, privateKey, 256);
+    } catch {
+        throw new E2eeError('X25519 key agreement produced an invalid shared secret.');
+    }
     const shared = new Uint8Array(new ArrayBuffer(32));
     shared.set(new Uint8Array(bits));
     if (shared.every(byte => byte === 0)) throw new E2eeError('X25519 key agreement produced an invalid shared secret.');

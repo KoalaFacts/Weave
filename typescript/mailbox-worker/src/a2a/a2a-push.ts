@@ -18,11 +18,12 @@ const hexSecret = /^[0-9a-f]{64}$/;
 /** The normalized callback, or null: absolute https to a DNS name, no user info, no fragment, at most 2048 characters.
  * IP literals and localhost are refused at registration; the sender still has to check where a name resolves. */
 function webhookUrl(value: unknown): string | null {
-    if (typeof value !== 'string' || value.length > 2048) return null;
+    if (typeof value !== 'string' || value.length > 2048 || /[\x00-\x20\\]/u.test(value) || !value.startsWith('https://')) return null;
     let url: URL;
     try { url = new URL(value); } catch { return null; }
     if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || url.hash !== '' || value.includes('#')) return null;
-    const host = url.hostname.replace(/\.$/, '');
+    if (url.hostname.endsWith('.')) return null;
+    const host = url.hostname;
     if (host.startsWith('[') || /^[0-9.]+$/.test(host) || host === 'localhost' || host.endsWith('.localhost')) return null;
     return url.href.length <= 2048 ? url.href : null;
 }
