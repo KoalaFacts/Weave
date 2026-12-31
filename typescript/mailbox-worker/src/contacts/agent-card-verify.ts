@@ -12,13 +12,16 @@ import { canonicalCardDigest, checkAgentCard, MAX_CARD_BYTES } from './agent-car
 export const verifyTimeoutMs = 5_000;
 
 function wellKnownUrl(interfaceUrl: unknown, selfOrigin: string): string | null {
-    if (typeof interfaceUrl !== 'string' || interfaceUrl.length > 2048) return null;
+    if (typeof interfaceUrl !== 'string' || interfaceUrl.length > 2048 || /[\x00-\x20\\]/u.test(interfaceUrl) || !interfaceUrl.startsWith('https://')) return null;
     let url: URL;
     try { url = new URL(interfaceUrl); } catch { return null; }
     if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || url.hash !== '') return null;
-    const host = url.hostname.replace(/\.$/, '');
+    if (url.hostname.endsWith('.')) return null;
+    const host = url.hostname;
     if (host.startsWith('[') || /^[0-9.]+$/.test(host) || host === 'localhost' || host.endsWith('.localhost')) return null;
-    if (url.origin === selfOrigin) return null;
+    let normalizedSelf = selfOrigin;
+    try { normalizedSelf = new URL(selfOrigin).origin; } catch { /* Keep literal fallback when selfOrigin is not a URL. */ }
+    if (url.origin === normalizedSelf) return null;
     return new URL('/.well-known/agent-card.json', url.origin).href;
 }
 

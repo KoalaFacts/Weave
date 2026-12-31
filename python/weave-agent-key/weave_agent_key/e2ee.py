@@ -72,7 +72,10 @@ class EncryptionKey:
 
     def derive_shared(self, ephemeral_public_jwk: Mapping[str, str]) -> bytes:
         _, peer_bytes = _validate_public_jwk(dict(ephemeral_public_jwk), 'Ephemeral public key')
-        shared = self._exchange(X25519PublicKey.from_public_bytes(peer_bytes))
+        try:
+            shared = self._exchange(X25519PublicKey.from_public_bytes(peer_bytes))
+        except ValueError:
+            raise E2eeError('X25519 key agreement produced an invalid shared secret.') from None
         if shared == b'\x00' * 32:
             raise E2eeError('X25519 key agreement produced an invalid shared secret.')
         return shared
@@ -150,7 +153,10 @@ def encrypt_payload(recipient_public_jwk: Mapping[str, str], plaintext: str | by
     ephemeral = X25519PrivateKey.generate()
     epk_x = base64url(ephemeral.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
     epk = {'kty': 'OKP', 'crv': 'X25519', 'x': epk_x}
-    shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(recipient_bytes))
+    try:
+        shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(recipient_bytes))
+    except ValueError:
+        raise E2eeError('X25519 key agreement produced an invalid shared secret.') from None
     if shared == b'\x00' * 32:
         raise E2eeError('X25519 key agreement produced an invalid shared secret.')
     aes_key = _derive_aes_key(shared, epk_x, recipient['x'], kid)

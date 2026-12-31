@@ -38,7 +38,7 @@ export function accountNames(value:any):any {
         for(const [key,child] of Object.entries(value)){
             // An Agent Card is agent-declared content served exactly as stored; no alias keys are added inside it.
             result[key]=key==='agentCard'?child:accountNames(child);
-            const canonical=key==='isBlockedByMailbox'?'isBlockedByAccount':identityNames[key];
+            const canonical=key==='isBlockedByMailbox'?'isBlockedByAccount':(Object.hasOwn(identityNames,key)?identityNames[key]:undefined);
             if(canonical)result[canonical]=child;
         }
         return result;
@@ -67,7 +67,7 @@ export function problem(error: unknown): Response {
     return response;
 }
 export function object(value: any, required: string[], optional: string[] = []): void {
-    if (!value || typeof value !== 'object' || Array.isArray(value) || required.some(k => !(k in value)) || Object.keys(value).some(k => !required.includes(k) && !optional.includes(k))) fail();
+    if (!value || typeof value !== 'object' || Array.isArray(value) || required.some(k => !Object.hasOwn(value, k)) || Object.keys(value).some(k => !required.includes(k) && !optional.includes(k))) fail();
 }
 export function identity(value: unknown): asserts value is string {
     if (typeof value !== 'string' || !value.trim() || value.length > 128) fail();
@@ -115,9 +115,9 @@ export async function body(request: Request): Promise<any> {
     const depth = (v: any, n: number) => { if (n > 16) fail(); if (v && typeof v === 'object') for (const child of Object.values(v)) depth(child, n + 1); };
     depth(value, 0);
     if(value&&typeof value==='object'&&!Array.isArray(value))for(const [legacy,canonical] of Object.entries(identityNames)){
-        if ((legacy in value) && (canonical in value) && value[legacy] !== value[canonical]) fail();
+        if (Object.hasOwn(value, legacy) && Object.hasOwn(value, canonical) && value[legacy] !== value[canonical]) fail();
         const from:string=value.requestVersion===2?legacy:canonical,to:string=value.requestVersion===2?canonical:legacy;
-        if(from in value){value[to]=value[from];delete value[from];}
+        if(Object.hasOwn(value, from)){value[to]=value[from];delete value[from];}
     }
     return value;
 }

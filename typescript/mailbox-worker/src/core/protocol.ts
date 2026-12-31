@@ -53,7 +53,7 @@ export const channelView = (c: any,owner: string) => ({ mailboxId:owner,peerMail
 export const readChannel = (tx: Transaction,a: string,b: string) => tx.get('channel','',channelKey(a,b));
 export function writeChannel(tx: Transaction,c: any): void { tx.put('channel','',channelKey(c.low,c.high),c); }
 export function validateEnvelope(e: any,sender: string): void {
-    object(e,['version','recipientMailboxId','contactGeneration','payload'],e.version===2?['connectionToken']:[]); identity(e.recipientMailboxId); generation(e.contactGeneration);
+    object(e,['version','recipientMailboxId','contactGeneration','payload'],e?.version===2?['connectionToken']:[]); identity(e.recipientMailboxId); generation(e.contactGeneration);
     if (![1,2].includes(e.version) || e.recipientMailboxId === sender) fail();
     if(e.version===2&&(typeof e.connectionToken!=='string'||!/^[0-9a-f]{64}$/.test(e.connectionToken)))fail();
     validatePayload(e.payload);

@@ -8,11 +8,12 @@ import { isoUtc } from '../core/time';
 import { agentLimits, agentTier } from '../accounts/agent-limits.ts';
 import { agentCards, removeAgentCard, withAgentCards } from './agent-cards.ts';
 import { removePushSecret } from '../a2a/a2a-push-secrets.ts';
+import { visibleName } from '../core/visible-text.ts';
 
 function profile(input: any): any {
     object(input,[],['label','isPublic','effectiveFrom','effectiveTo','directUri']);
     if (input.isPublic !== undefined && typeof input.isPublic !== 'boolean') fail();
-    if (input.label !== undefined && input.label !== null && (typeof input.label !== 'string' || input.label.length > 128 || /[\u0000-\u001f\u007f-\u009f]/u.test(input.label))) fail();
+    if (input.label !== undefined && input.label !== null && (typeof input.label !== 'string' || input.label.length > 128 || !visibleName(input.label))) fail();
     for (const key of ['effectiveFrom','effectiveTo']) if (input[key] !== undefined && input[key] !== null) {
         ticks(input[key]); if (!input[key].endsWith('Z')) fail();
     }
