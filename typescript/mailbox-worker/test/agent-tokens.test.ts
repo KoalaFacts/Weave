@@ -400,7 +400,7 @@ test('token_StorageError_503LogsErrorClassOnly', async t => {
     assert.equal(logged.mock.callCount(), 1);
     assert.match(text, /agent-token-unavailable/);
     assert.match(text, /TypeError/);
-    assert.match(text, /D1 unavailable/);
+    assert.equal((JSON.parse(text) as {message: unknown}).message, null);
     for (const secret of [assertion, proof, 'secret-jti-marker', cred.accountId, cred.key.privateJwk.d!]) assert.equal(text.includes(secret), false, secret);
 });
 

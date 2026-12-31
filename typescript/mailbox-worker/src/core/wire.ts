@@ -51,9 +51,11 @@ export function accountNames(value:any):any {
 // through its direct cause, whose own message is the D1 one.
 const ownD1Message = (error: unknown): string | null =>
     error instanceof Error && /^D1_(?!TYPE_ERROR)[A-Z_]+:/.test(error.message) ? error.message.slice(0, 300) : null;
-const d1Message = (error: unknown): string | null => ownD1Message(error) ?? (error instanceof Error ? ownD1Message(error.cause) : null);
+/** Returns a bounded D1 error message only (excluding D1_TYPE_ERROR, which can quote bound values); null for all other errors. */
+export const safeErrorMessage = (error: unknown): string | null =>
+    ownD1Message(error) ?? (error instanceof Error ? ownD1Message(error.cause) : null);
 function logUnexpected(error: unknown): void {
-    const message = d1Message(error);
+    const message = safeErrorMessage(error);
     console.error(JSON.stringify({event: 'storage-unavailable', errorClass: error instanceof Error ? error.name : typeof error, message}));
 }
 export function problem(error: unknown): Response {

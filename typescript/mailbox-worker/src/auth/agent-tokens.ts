@@ -5,7 +5,7 @@ import { atomic, type Env } from '../storage/database.ts';
 import { verifyDpop } from './dpop.ts';
 import { base64url, parseJws, verifyJws } from './jose.ts';
 import { epochSeconds, exactInt64, nowUtc } from '../core/time.ts';
-import { Problem, boundedBody, fail, hash } from '../core/wire.ts';
+import { Problem, boundedBody, fail, hash, safeErrorMessage } from '../core/wire.ts';
 
 export const accessTokenSeconds = 900;
 export const assertionMaxSeconds = 300;
@@ -116,7 +116,7 @@ export async function issueAgentToken(env: Env, request: Request, clock: () => b
         if (error instanceof TokenRefusal) return tokenResponse(error.status, {error: error.error}, error.retryAfter);
         // D1 failures fail closed: nothing was committed. Only the error class and message are logged, never request data.
         if (!(error instanceof Problem)) console.error(JSON.stringify({event: 'agent-token-unavailable', errorClass: error instanceof Error ? error.name : typeof error,
-            message: error instanceof Error ? error.message : null}));
+            message: safeErrorMessage(error)}));
         return tokenResponse(503, {error: 'temporarily_unavailable'});
     }
 }

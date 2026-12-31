@@ -68,13 +68,16 @@ const error = (id: RequestId, code: number, message: string, status = 200) => re
 const result = (id: RequestId, value: unknown) => reply({jsonrpc: '2.0', id, result: value});
 class BodyLimit extends Error {}
 async function boundedText(stream: ReadableStream<Uint8Array> | null, limit: number,
-    authorizeOverflow?: () => Promise<boolean>, largerLimit = limit): Promise<string> {
+    authorizeOverflow?: () => Promise<boolean>, largerLimit = limit, timeoutMs = 3500): Promise<string> {
     if (!stream) return '';
     const reader = stream.getReader(), decoder = new TextDecoder('utf-8', {fatal: true});
     let bytes = 0, text = '';
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), timeoutMs); });
     try {
         while (true) {
-            const item = await reader.read();
+            const item = await Promise.race([reader.read(), deadline]);
+            if (item === null) throw new Error('Stream stalled');
             if (item.done) return text + decoder.decode();
             bytes += item.value.byteLength;
             if (bytes > limit) {
@@ -86,10 +89,12 @@ async function boundedText(stream: ReadableStream<Uint8Array> | null, limit: num
             }
             text += decoder.decode(item.value, {stream: true});
         }
-    } catch (failure) {
-        try { await reader.cancel(); } catch { /* Preserve the original bounded-read failure. */ }
-        throw failure;
-    } finally { reader.releaseLock(); }
+    } finally {
+        if (timer !== undefined) clearTimeout(timer);
+        // A noncooperative stream may never settle cancel(); do not hold the rejected request open.
+        void reader.cancel().catch(() => {});
+        reader.releaseLock();
+    }
 }
 function accepts(header: string | null, media: string): boolean {
     return (header ?? '').split(',').some(entry => {
@@ -127,7 +132,7 @@ function structured(text: string, peerMessages = false): {structuredContent?: Ob
             ['generation', 'contactGeneration', 'expectedGeneration'].includes(key) && typeof value === 'number'
                 ? (context.source ?? String(value)) : value);
         if (!object(parsed)) return {};
-        if (peerMessages && Array.isArray(parsed.items)) {
+        if (peerMessages && Array.isArray(parsed.items) && parsed.items.some(item => object(item) && Object.hasOwn(item, 'message'))) {
             const plain = JSON.parse(text) as {items: unknown[]};
             parsed.items.forEach((item, index) => {
                 const original = plain.items[index];
@@ -180,7 +185,7 @@ const retryAdvice = (args: ObjectValue) => typeof args.idempotencyKey === 'strin
     ? 'The write outcome may be unknown; repeat the same call with the same idempotencyKey to get the original result.'
     : 'Do not blindly retry unknown write outcomes; reconcile the original ID before retrying.';
 /** The injected read can access only the canonical public directory; never forward client headers. */
-export async function remoteMcp(request: Request, read: DirectoryRead, privateAccess?: PrivateAccess): Promise<Response> {
+export async function remoteMcp(request: Request, read: DirectoryRead, privateAccess?: PrivateAccess, streamTimeoutMs = 3500): Promise<Response> {
     const url = new URL(request.url), origin = request.headers.get('origin');
     if (origin !== null && origin !== url.origin) return error(null, -32600, 'Origin is not allowed.', 403);
     if (request.method !== 'POST') return reply(undefined, 405, {Allow: 'POST'});
@@ -204,7 +209,7 @@ export async function remoteMcp(request: Request, read: DirectoryRead, privateAc
                 } catch { /* Try the other write scope; failing both keeps the 16 KiB limit. */ }
             }
             return false;
-        } : undefined, authorizedWriteRequestLimit);
+        } : undefined, authorizedWriteRequestLimit, streamTimeoutMs);
         if (!shallowJson(text, 32)) throw new SyntaxError();
         message = JSON.parse(text);
     } catch (failure) {
