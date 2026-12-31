@@ -37,6 +37,8 @@ release flags.
 - Reorganized `typescript/mailbox-worker/src/` into 9 domain folders (#671), refreshed canonical docs and removed stale
   `.NET` hooks/allowances (#672), and tightened `/agent-start.md` by 48% (#673).
 - Added pure-docs `paths-ignore` on PRs in `ci-mailbox-worker.yml` and refreshed roadmap #586 (#674).
+- Pinned transitive `ws` override to `8.23.4` in `mailbox-worker` and `auth-worker` to resolve high-severity `npm audit`
+  advisories (`GHSA-rx28-c24h-x234`, `GHSA-w7p6-25gg-jppr`, `GHSA-8862-65x6-997w`, `GHSA-25qv-j4h4-x525`).
 
 ### Removed
 
