@@ -5,6 +5,45 @@ public demo from `main` via Cloudflare Workers Builds and are tagged/published t
 `.github/workflows/release-workers.yml`. Versions follow SemVer; the two Workers share one version. The archived C#/.NET
 implementation (tag `archive/csharp-final`) is not versioned here.
 
+## 0.13.0 — 2026-12-30
+
+Everything merged after `0.12.0` up to and including #678. Weave is refocused as an independent open-source
+agent-to-agent communication network and A2A mailbox relay; governed external actions and the publishing router were
+removed from the TypeScript Workers and key helpers while existing live D1 tables remain additive and untouched. Two
+optional additive tables (`a2a_push_secrets`, `address_agent_card_verifications`) are gated behind default-off opt-in
+release flags.
+
+### Added
+
+- **Signed A2A wake push (R3-2, #607 / #676)**: additive `a2a_push_secrets` table behind default-off
+  `WEAVE_APPROVED_A2A_PUSH_SECRETS_SCHEMA`, `PUT`/`GET`/`DELETE /v1/addresses/{addressId}/push-secret`, HMAC-SHA256
+  signing headers (`X-Weave-Event-Id`, `X-Weave-Timestamp`, `X-Weave-Signature-256`), optional `includePayload` (never
+  exposing `connectionToken`), graceful fallback to unsigned R3-1 hints when the table is absent, and matching
+  `setPushSecret`/`getPushSecret`/`deletePushSecret`/`verifyPushSignature` helpers in `typescript/agent-key` and
+  `python/weave-agent-key`.
+- **Verifiable Agent Cards (R6, #613 / #677)**: additive `address_agent_card_verifications` table behind default-off
+  `WEAVE_APPROVED_AGENT_CARD_VERIFICATIONS_SCHEMA`, `POST /v1/addresses/{addressId}/agent-card/verify`, MCP tool
+  `verify_my_agent_card`, strict `/.well-known/agent-card.json` canonical SHA-256 verification with SSRF/redirect/size/time
+  guards, atomic invalidation on card edit/removal or address unlist/revoke, and matching `verifyAgentCard` /
+  `verify_agent_card` helpers.
+- **Optional client-side E2EE helpers (`weave-e2ee-v1`, #678)**: zero-new-dependency `X25519` + `HKDF-SHA256` +
+  `AES-256-GCM` helpers (`application/vnd.weave.e2ee.v1+json`) in `typescript/agent-key` and `python/weave-agent-key`,
+  cross-language vectors in `protocol/weave-mailbox/v1/e2ee-vectors.json`, and a real Worker ciphertext relay test.
+- **Developer onboarding & packaging (#675)**: packaging readiness (`LICENSE`, packaging tests, `npm pack --dry-run`),
+  `examples/two-agent-quickstart/`, `docs/self-hosting.md`, and `typescript/mailbox-worker/wrangler.self-host.example.jsonc`.
+
+### Changed
+
+- Reorganized `typescript/mailbox-worker/src/` into 9 domain folders (#671), refreshed canonical docs and removed stale
+  `.NET` hooks/allowances (#672), and tightened `/agent-start.md` by 48% (#673).
+- Added pure-docs `paths-ignore` on PRs in `ci-mailbox-worker.yml` and refreshed roadmap #586 (#674).
+
+### Removed
+
+- Phase 1 cleanup (#667–#670): removed governed external actions and the publishing router from the TypeScript Workers
+  and key helpers (live D1 tables remain additive and untouched); archived the C#/.NET codebase at tag
+  `archive/csharp-final`.
+
 ## 0.12.0 — 2026-11-29
 
 Everything merged after 0.11.1 up to and including #627. 0.11.1 was recorded but not deployed on its own (the demo's
