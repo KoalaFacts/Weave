@@ -102,6 +102,7 @@ sent = send_a2a_message(origin, key, token, address_id, 'Hello', message_id='my-
 - A JSON-RPC refusal raises `A2aRpcError` with `rpc_code`, Weave's problem `code` and `reason` (for example `conflict` and `unowned-agent`, under the same safe-token rule) and `retry_after`. The answer's text and the relay's error text are never returned.
 - `set_push_secret`, `get_push_secret`, `delete_push_secret` and `verify_push_signature` manage per-address HMAC-SHA256 signing secrets for A2A wake pushes (`PUT`/`GET`/`DELETE /v1/addresses/{addressId}/push-secret`) and verify `X-Weave-Timestamp` + `X-Weave-Signature-256` with constant-time comparison and a bounded freshness window (default 300 s).
 - `verify_agent_card` triggers `/.well-known/agent-card.json` verification for an owned public address (`POST /v1/addresses/{addressId}/agent-card/verify`).
+- Optional client-side E2EE (`weave-e2ee-v1`, `application/vnd.weave.e2ee.v1+json`): `create_encryption_key`, `load_encryption_key`, `encryption_thumbprint`, `encrypt_payload` and `decrypt_payload` use the existing `cryptography` dependency (`X25519` + `HKDF-SHA256` + `AES-256-GCM`). The relay sees only opaque ciphertext; this helper provides message confidentiality only, with no forward-secrecy ratchet or server-managed key exchange.
 - `load_key` opens the file non-blocking and reads only a regular file, so a FIFO, a device or a symlink to one is refused at once.
 - `HttpRequest` keeps its headers and body out of `repr`, because they carry the access token and DPoP proof.
 

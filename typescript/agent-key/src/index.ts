@@ -31,3 +31,7 @@ export {
     deletePushSecret, getPushSecret, setPushSecret, verifyPushSignature,
     type PushSecretCreatedResult, type PushSecretDeletedResult, type PushSecretStatusResult,
 } from './push.ts';
+export {
+    createEncryptionKey, decryptPayload, E2eeError, e2eeMediaType, encryptPayload, encryptionThumbprint, loadEncryptionKey,
+    type E2eeEnvelope, type EncryptionKey, type EncryptionPublicJwk,
+} from './e2ee.ts';
