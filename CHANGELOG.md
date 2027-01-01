@@ -5,6 +5,44 @@ public demo from `main` via Cloudflare Workers Builds and are tagged/published t
 `.github/workflows/release-workers.yml`. Versions follow SemVer; the two Workers share one version. The archived C#/.NET
 implementation (tag `archive/csharp-final`) is not versioned here.
 
+## 0.14.0 — 2027-01-02
+
+API v1 freeze and legacy removal (R9), opt-in multi-host federation (`weave-federation-v1`, R8 Phase A–D, strictly
+disabled by default), and SDK publishing readiness. Live D1 schema remains additive and untouched.
+
+### Breaking Changes
+
+- **API v1 freeze & direct removal (R9, #685)**:
+  - Removed legacy routes `/v1/contacts/cards`, `/v1/contacts/owned-cards`, `/v1/contacts/card`, `/inbox/{accountId}`,
+    and `/outbox/{accountId}` (`401` anonymous / `404` authenticated).
+  - Removed legacy request aliases (`*MailboxId`, `isBlockedByMailbox`, `agentId` on `/v1/accounts`, `requestVersion: 1`,
+    and `version: 1` peer envelopes; now `400 invalid`).
+  - Canonicalized wire output via `accountNames(...)` without emitting duplicate keys (including both `answer()` and
+    `streamed()` responses on `/a2a/{addressId}`) and froze `typescript/mailbox-worker/src/openapi.json` preserving the
+    exact int64 maximum `9223372036854775807`.
+  - Live D1 tables and historical compatibility read fixtures remain untouched.
+
+### Added
+
+- **Opt-in multi-host federation (`weave-federation-v1`, R8 Phase A–D, #686)**:
+  - Strictly disabled by default (`GET /.well-known/weave-relay.json`, `POST /v1/federation/messages`, and
+    `POST /v1/federation/send` return `404 unavailable` unless `FEDERATION_ENABLED=true`; malformed configuration fails
+    closed with `503 storage`). **Not enabled on the public demo.**
+  - Zero D1 schema changes: reuses `accounts` for isolated shadow accounts (`<addressId>@<host>`, `human_id = NULL`, zero
+    `agent_keys`, excluded from self-registration capacity), `agent_assertions` for durable replay protection
+    (`fed:<sha256>`, bounded expiry pruning), and `rate_limits` (`agent-send` policy) for per-origin (`300/h`) and
+    per-recipient (`120/h`) limits.
+  - Added protocol specification and cross-language deterministic vectors (`protocol/weave-mailbox/federation-v1/`),
+    parity helpers in `typescript/agent-key/src/federation.ts` and `python/weave-agent-key/weave_agent_key/federation.py`,
+    bounded single `kid`-miss discovery refresh per TTL window (`discovery.ts`), single-attempt outbound delivery with
+    redirect refusal and explicit `200 accepted` / `422|429 rejected` / `502 unknown` outcomes (`outbound.ts`), OpenAPI
+    documentation, and two-relay Miniflare cross-host E2EE tests.
+- **SDK publishing readiness & activation guides (#684)**:
+  - Added npm/PyPI packaging metadata (`typescript/agent-key/package.json` keeping `"private": true`,
+    `python/weave-agent-key/pyproject.toml`, PEP 561 `py.typed`), fail-closed OIDC workflow
+    `.github/workflows/release-sdks.yml` (default `dry-run`), `docs/publishing-sdks.md`,
+    `docs/demo-feature-activation.md`, and RFCs `docs/rfc/r8-federation.md` and `docs/rfc/r9-api-freeze-v1.md`.
+
 ## 0.13.1 — 2027-01-01
 
 Consolidation and security hardening release covering #680–#682 and the two-worker `workerd` chaos suite.
