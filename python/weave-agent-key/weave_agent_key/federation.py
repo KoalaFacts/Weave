@@ -1,23 +1,27 @@
 """Opt-in multi-host federation helpers (`weave-federation-v1`): canonical addressing and Ed25519 JWS signing/verification."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
 import re
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Mapping
 from urllib.parse import urlsplit
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from .client import (_SAFE_CODE, _UNSAFE_CODE, AccessToken, HelperOptions, WeaveHttpError,
+                     _error_code, fetch_with_key)
 from .key import AgentKey, _from_base64url, _json, base64url, sign_jws
 
-__all__ = ['FederatedAddress', 'FederationClaims', 'FederationError',
+__all__ = ['FederatedAddress', 'FederatedSendResult', 'FederationClaims', 'FederationError',
            'canonical_relay_origin', 'parse_federated_address',
-           'sign_federation_request', 'verify_federation_request']
+           'send_federated_message', 'sign_federation_request', 'verify_federation_request']
 
 _UUID_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 _DNS_LABEL_RE = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$')
@@ -240,3 +244,162 @@ def verify_federation_request(
         recipient=recipient.canonical,
         body_sha256=body_sha256,
     )
+
+
+_MAX_PAYLOAD_BYTES = 65_536
+_CONTROL_CHARS_RE = re.compile(r'[\u0000-\u001f\u007f-\u009f]')
+_POSITIVE_RETRY_AFTER_RE = re.compile(r'[1-9][0-9]{0,5}')
+
+
+@dataclass(frozen=True)
+class FederatedSendResult:
+    outcome: str
+    target: str
+    message_id: str
+    token: AccessToken
+    delivery: str | None = None
+    remote_status: int | None = None
+    code: str | None = None
+    reason: str | None = None
+    retry_after: int | None = None
+    receipt: Mapping[str, Any] | None = None
+    relation: Mapping[str, Any] | None = None
+
+    def view(self) -> dict[str, Any]:
+        result: dict[str, Any] = {
+            'outcome': self.outcome,
+            'target': self.target,
+            'messageId': self.message_id,
+        }
+        if self.delivery is not None:
+            result['delivery'] = self.delivery
+        if self.remote_status is not None:
+            result['remoteStatus'] = self.remote_status
+        if self.code is not None:
+            result['code'] = self.code
+        if self.reason is not None:
+            result['reason'] = self.reason
+        if self.retry_after is not None:
+            result['retryAfter'] = self.retry_after
+        if self.receipt is not None:
+            result['receipt'] = dict(self.receipt)
+        if self.relation is not None:
+            result['relation'] = dict(self.relation)
+        return result
+
+
+def _safe_token(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    return value if _SAFE_CODE.fullmatch(value) else _UNSAFE_CODE
+
+
+def _build_uuid_v7(now_ms: int) -> str:
+    time_hex = f'{now_ms:012x}'
+    rand = bytearray(os.urandom(10))
+    rand[0] = (rand[0] & 0x0F) | 0x70
+    rand[2] = (rand[2] & 0x3F) | 0x80
+    hex_rand = rand.hex()
+    return f'{time_hex[:8]}-{time_hex[8:12]}-{hex_rand[:4]}-{hex_rand[4:8]}-{hex_rand[8:20]}'
+
+
+def _iso_ms(ms: int) -> str:
+    return datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.') + f'{ms % 1000:03d}Z'
+
+
+def _read_optional_json(response: Any) -> dict[str, Any] | None:
+    try:
+        value = response.json()
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def send_federated_message(
+    origin: str,
+    key: AgentKey,
+    token: AccessToken,
+    sender_address_id: str,
+    target: str,
+    text: str | None = None,
+    *,
+    data: bytes | None = None,
+    payload_encoding: str = 'text/plain',
+    ttl_seconds: int = 3600,
+    options: HelperOptions | None = None,
+) -> FederatedSendResult:
+    """Sends one message via `POST /v1/federation/send` and maps accepted, rejected, and unknown outcomes."""
+    if not isinstance(sender_address_id, str) or not _UUID_RE.fullmatch(sender_address_id):
+        raise FederationError('Sender address ID must be a lowercase UUID.')
+    parsed_target = parse_federated_address(target)
+    if (text is None) == (data is None):
+        raise FederationError('Provide exactly one of text or data.')
+    raw_bytes = text.encode('utf-8') if text is not None else data
+    assert raw_bytes is not None
+    if len(raw_bytes) > _MAX_PAYLOAD_BYTES:
+        raise FederationError('Federation payload exceeds 65536 bytes.')
+    if not isinstance(payload_encoding, str) or not payload_encoding.strip() or len(payload_encoding) > 128 \
+            or _CONTROL_CHARS_RE.search(payload_encoding):
+        raise FederationError('Federation payload_encoding is invalid.')
+    if type(ttl_seconds) is not int or not 60 <= ttl_seconds <= 86_400:
+        raise FederationError('Federation ttl_seconds must be an integer between 60 and 86400.')
+    clock = options.now if options and options.now is not None else time.time
+    now_ms = int(clock() * 1000)
+    message_id = _build_uuid_v7(now_ms)
+    payload = {
+        'messageId': message_id,
+        'createdAt': _iso_ms(now_ms),
+        'expiresAt': _iso_ms(now_ms + ttl_seconds * 1000),
+        'payloadEncoding': payload_encoding,
+        'bytes': base64.b64encode(raw_bytes).decode('ascii'),
+    }
+    response, current = fetch_with_key(
+        origin,
+        key,
+        token,
+        'POST',
+        '/v1/federation/send',
+        {'senderAddressId': sender_address_id, 'target': parsed_target.canonical, 'payload': payload},
+        options,
+    )
+    if response.status == 200:
+        body = _read_optional_json(response)
+        if not body or body.get('outcome') != 'accepted' or body.get('delivery') not in ('queued', 'contact-requested'):
+            raise WeaveHttpError('Federation send', 200, 'unexpected-response')
+        return FederatedSendResult(
+            outcome='accepted',
+            target=parsed_target.canonical,
+            message_id=message_id,
+            delivery=body['delivery'],
+            remote_status=200,
+            receipt=body['receipt'] if isinstance(body.get('receipt'), dict) else None,
+            relation=body['relation'] if isinstance(body.get('relation'), dict) else None,
+            token=current,
+        )
+    if response.status in (422, 429):
+        body = _read_optional_json(response)
+        raw_remote = body.get('remoteStatus') if body else None
+        remote_status = raw_remote if type(raw_remote) is int else response.status
+        retry_header = response.headers.get('retry-after', '') if response.status == 429 else ''
+        retry_after = int(retry_header) if _POSITIVE_RETRY_AFTER_RE.fullmatch(retry_header) else None
+        return FederatedSendResult(
+            outcome='rejected',
+            target=parsed_target.canonical,
+            message_id=message_id,
+            remote_status=remote_status,
+            code=_safe_token(body.get('code')) if body else None,
+            retry_after=retry_after,
+            token=current,
+        )
+    if response.status == 502:
+        body = _read_optional_json(response)
+        raw_remote = body.get('remoteStatus') if body else None
+        return FederatedSendResult(
+            outcome='unknown',
+            target=parsed_target.canonical,
+            message_id=message_id,
+            remote_status=raw_remote if type(raw_remote) is int else None,
+            reason=_safe_token(body.get('reason')) if body else None,
+            token=current,
+        )
+    raise WeaveHttpError('Federation send', response.status, _error_code(response))

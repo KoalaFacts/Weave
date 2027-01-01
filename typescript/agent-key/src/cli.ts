@@ -7,6 +7,7 @@ import { cancelBindingRequest, getBindingRequest, requestBinding } from './bindi
 import { assertAgentCard, getAgentCard, maxAgentCardBytes, publishAgentCard, removeAgentCard } from './cards.ts';
 import { accessToken, fetchWithKey, register, responseJson, WeaveHttpError } from './client.ts';
 import { getChannel, getContact, getPublicAddress, listContacts, listDirectory, removeContact, setContactBlock } from './contacts.ts';
+import { FederationError, parseFederatedAddress, sendFederatedMessage } from './federation.ts';
 import { createKey, KeyFileError, loadKey } from './key.ts';
 import { addKey, assertKeyLabel, assertKid, assertRecoveryCode, listKeys, redeemRecoveryCode, revokeKey } from './keys.ts';
 import { parseMaxEvents, watchInbox } from './stream.ts';
@@ -53,6 +54,7 @@ const usage = `Usage:
   weave-agent-key outbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   weave-agent-key receipt <origin> <keyfile> <accountId> <messageId>
   weave-agent-key a2a-send <origin> <keyfile> <accountId> <addressId> <text> [--message-id <id>]
+  weave-agent-key federation-send <origin> <keyfile> <accountId> <senderAddressId> <target> <text>
 
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
 "directory" browses live public addresses anonymously without a key or token.
@@ -75,7 +77,7 @@ const arity: Record<string, number> = {
     binding: 4, 'cancel-binding': 4,
     'create-address': 3, 'update-address': 4, address: 4, addresses: 3, 'revoke-address': 4, 'publish-card': 5, 'remove-card': 4,
     request: 5, requests: 3, decide: 7, channel: 4, block: 5, unblock: 5,
-    contacts: 3, contact: 4, 'remove-contact': 4, inbox: 3, 'watch-inbox': 3, ack: 5, outbox: 3, receipt: 4, 'a2a-send': 5,
+    contacts: 3, contact: 4, 'remove-contact': 4, inbox: 3, 'watch-inbox': 3, ack: 5, outbox: 3, receipt: 4, 'a2a-send': 5, 'federation-send': 6,
 };
 
 async function readCardFile(path: string): Promise<Record<string, unknown>> {
@@ -222,6 +224,14 @@ async function main(argv: string[]): Promise<void> {
         messageId: assertUuid(args[3]!, 'message ID'), senderAccountId: assertAccountId(args[4]!, 'senderAccountId'),
     })) : undefined;
     const receiptId = command === 'receipt' ? usageCheck(() => assertUuid(args[3]!, 'message ID')) : undefined;
+    const fedInput = command === 'federation-send' ? usageCheck(() => {
+        assertAccountId(accountId, 'accountId');
+        const senderAddressId = assertUuid(args[3]!, 'senderAddressId');
+        let target: string;
+        try { target = parseFederatedAddress(args[4]!).canonical; }
+        catch (error) { throw new UsageError((error as Error).message); }
+        return {senderAddressId, target, text: args[5]!};
+    }) : undefined;
 
     const key = await loadKey(keyfile);
     if (command === 'register') return print({...await register(origin, key, name === undefined ? {} : {displayName: name}), kid: key.kid});
@@ -308,6 +318,23 @@ async function main(argv: string[]): Promise<void> {
         const sent = await sendA2aMessage(origin, key, token, addressId, {text, ...(messageId === undefined ? {} : {messageId})});
         return print({status: sent.status, messageId: sent.messageId, receipt: sent.receipt});
     }
+    if (command === 'federation-send') {
+        const sent = await sendFederatedMessage(origin, key, token, fedInput!);
+        print({
+            outcome: sent.outcome,
+            target: sent.target,
+            messageId: sent.messageId,
+            ...(sent.delivery !== undefined ? {delivery: sent.delivery} : {}),
+            ...(sent.remoteStatus !== undefined ? {remoteStatus: sent.remoteStatus} : {}),
+            ...(sent.code !== undefined ? {code: sent.code} : {}),
+            ...(sent.reason !== undefined ? {reason: sent.reason} : {}),
+            ...(sent.retryAfter !== undefined ? {retryAfter: sent.retryAfter} : {}),
+            ...(sent.receipt !== undefined ? {receipt: sent.receipt} : {}),
+            ...(sent.relation !== undefined ? {relation: sent.relation} : {}),
+        });
+        if (sent.outcome !== 'accepted') process.exitCode = 1;
+        return;
+    }
     const {response} = await fetchWithKey(origin, key, token, 'GET', '/v1/keys');
     if (!response.ok) throw new WeaveHttpError('Key list', response.status, null);
     const list = await responseJson('Key list', response) as {items?: unknown} | null;
@@ -323,7 +350,7 @@ try {
         process.stderr.write(`weave-agent-key: ${error.message}\n${usage}\n`);
         process.exitCode = 2;
     } else {
-        const known = error instanceof KeyFileError || error instanceof WeaveHttpError || error instanceof A2aRpcError;
+        const known = error instanceof KeyFileError || error instanceof WeaveHttpError || error instanceof A2aRpcError || error instanceof FederationError;
         process.stderr.write(`weave-agent-key: ${known ? error.message : error instanceof Error ? `${error.name}: ${error.message}` : 'unexpected failure'}\n`);
         process.exitCode = 1;
     }

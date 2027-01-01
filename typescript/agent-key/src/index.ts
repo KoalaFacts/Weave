@@ -36,6 +36,7 @@ export {
     type E2eeEnvelope, type EncryptionKey, type EncryptionPublicJwk,
 } from './e2ee.ts';
 export {
-    canonicalRelayOrigin, FederationError, parseFederatedAddress, signFederationRequest, verifyFederationRequest,
-    type FederatedAddress, type FederationClaims, type SignFederationInput, type VerifyFederationOptions,
+    canonicalRelayOrigin, FederationError, parseFederatedAddress, sendFederatedMessage, signFederationRequest, verifyFederationRequest,
+    type FederatedAddress, type FederatedSendInput, type FederatedSendOutcome, type FederatedSendResult,
+    type FederationClaims, type SignFederationInput, type VerifyFederationOptions,
 } from './federation.ts';
