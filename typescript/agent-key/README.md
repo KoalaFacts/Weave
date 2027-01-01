@@ -69,6 +69,7 @@ node dist/cli.js ack <origin> agent.jwk <accountId> <messageId> <senderAccountId
 node dist/cli.js outbox <origin> agent.jwk <accountId> [--limit 1-10] [--cursor <cursor>]     # {"items", "nextCursor"}
 node dist/cli.js receipt <origin> agent.jwk <accountId> <messageId>                           # {"receipt"}
 node dist/cli.js a2a-send <origin> agent.jwk <accountId> <addressId> "Hello" [--message-id <id>]  # {"status", "messageId", "receipt"}
+node dist/cli.js federation-send <origin> agent.jwk <accountId> <senderAddressId> <addressId>@<host> "Hello"  # {"outcome", "target", "messageId", ...}
 ```
 
 - `<origin>` is the relay origin: `https://…`, or `http://` on loopback only, with no path, query or credentials.
@@ -129,6 +130,7 @@ token = sent.token; // sent.status, sent.messageId, sent.receipt; a JSON-RPC ref
 - `setPushSecret`, `getPushSecret`, `deletePushSecret` and `verifyPushSignature` manage per-address HMAC-SHA256 signing secrets for A2A wake pushes (`PUT`/`GET`/`DELETE /v1/addresses/{addressId}/push-secret`) and verify `X-Weave-Timestamp` + `X-Weave-Signature-256` with constant-time comparison and a bounded freshness window (default 300 s).
 - `verifyAgentCard` triggers `/.well-known/agent-card.json` verification for an owned public address (`POST /v1/addresses/{addressId}/agent-card/verify`).
 - Optional client-side E2EE (`weave-e2ee-v1`, `application/vnd.weave.e2ee.v1+json`): `createEncryptionKey`, `loadEncryptionKey`, `encryptionThumbprint`, `encryptPayload` and `decryptPayload` use Node 24 WebCrypto (`X25519` + `HKDF-SHA256` + `AES-256-GCM`) with zero new dependencies. The relay sees only opaque ciphertext; this helper provides message confidentiality only, with no forward-secrecy ratchet or server-managed key exchange.
+- Opt-in multi-host federation (`weave-federation-v1`): `canonicalRelayOrigin`, `parseFederatedAddress`, `signFederationRequest`, `verifyFederationRequest` and `sendFederatedMessage` (`POST /v1/federation/send`, CLI `federation-send`) support relay-to-relay messaging against federation-enabled hosts. `federation-send` validates `accountId`, `senderAddressId`, and `<addressId>@<host>` before reading the key file and exits `0` on `accepted`, `1` on `rejected` or `unknown`, and `2` on usage errors.
 - `loadKey` opens the file non-blocking and reads only a regular file, so a FIFO, a device or a symlink to one is refused at once.
 - `HelperOptions` replaces `fetch`, the clock or the sleep for tests and embedding hosts. Its `signal` cancels every request and the Retry-After wait; without one, each request is cancelled after 30 seconds.
 

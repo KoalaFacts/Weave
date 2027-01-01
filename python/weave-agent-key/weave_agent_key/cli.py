@@ -14,6 +14,7 @@ from .binding import GITHUB_HUMAN, cancel_binding_request, get_binding_request, 
 from .cards import MAX_AGENT_CARD_BYTES, get_agent_card, publish_agent_card, remove_agent_card, validate_agent_card
 from .client import WeaveHttpError, _refuse_constant, access_token, fetch_with_key, register
 from .contacts import get_channel, get_contact, get_public_address, list_contacts, list_directory, remove_contact, set_contact_block
+from .federation import FederationError, parse_federated_address, send_federated_message
 from .key import KeyFileError, create_key, load_key
 from .keys import add_key, list_keys, redeem_recovery_code, revoke_key, validate_key_label, validate_kid, validate_recovery_code
 from .mailbox import (DECISION_STATUSES, ack_message, create_address, decide_contact_request, get_address, get_contact_request,
@@ -58,6 +59,7 @@ USAGE = '''Usage:
   python -m weave_agent_key outbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   python -m weave_agent_key receipt <origin> <keyfile> <accountId> <messageId>
   python -m weave_agent_key a2a-send <origin> <keyfile> <accountId> <addressId> <text> [--message-id <id>]
+  python -m weave_agent_key federation-send <origin> <keyfile> <accountId> <senderAddressId> <target> <text>
 
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
 "directory" browses live public addresses anonymously without a key or token.
@@ -76,7 +78,7 @@ _ARITY = {'init': 1, 'directory': 1, 'directory-address': 2, 'agent-card': 2, 'r
           'whoami': 3, 'keys': 3, 'add-key': 4, 'revoke-key': 4, 'recover-key': 3, 'binding': 4, 'cancel-binding': 4,
           'create-address': 3, 'update-address': 4, 'address': 4, 'addresses': 3, 'revoke-address': 4, 'publish-card': 5,
           'remove-card': 4, 'request': 5, 'requests': 3, 'decide': 7, 'channel': 4, 'block': 5, 'unblock': 5,
-          'contacts': 3, 'contact': 4, 'remove-contact': 4, 'inbox': 3, 'watch-inbox': 3, 'ack': 5, 'outbox': 3, 'receipt': 4, 'a2a-send': 5}
+          'contacts': 3, 'contact': 4, 'remove-contact': 4, 'inbox': 3, 'watch-inbox': 3, 'ack': 5, 'outbox': 3, 'receipt': 4, 'a2a-send': 5, 'federation-send': 6}
 _MAX_RECOVERY_STDIN_BYTES = 256
 _VALUE_OPTIONS = ('--name', '--message-id', '--owner', '--label', '--limit', '--cursor', '--query', '--max-events')
 _LIMIT_PATTERN = re.compile(r'[1-9]|10')
@@ -85,6 +87,10 @@ _T = TypeVar('_T')
 
 
 class UsageError(Exception):
+    pass
+
+
+class _ExitFailure(Exception):
     pass
 
 
@@ -277,6 +283,15 @@ def _run(argv: Sequence[str]) -> None:
         validate_account_id(args[4], 'senderAccountId'),
     )) if command == 'ack' else None
     receipt_id = _usage_check(lambda: validate_uuid(args[3], 'message ID')) if command == 'receipt' else None
+    fed_input: tuple[str, str, str] | None = None
+    if command == 'federation-send':
+        _usage_check(lambda: validate_account_id(args[2], 'accountId'))
+        fed_sender = _usage_check(lambda: validate_uuid(args[3], 'senderAddressId'))
+        try:
+            fed_target = parse_federated_address(args[4]).canonical
+        except FederationError as error:
+            raise UsageError(str(error)) from None
+        fed_input = (fed_sender, fed_target, args[5])
 
     key = load_key(keyfile)
     if command == 'register':
@@ -383,6 +398,13 @@ def _run(argv: Sequence[str]) -> None:
     if command == 'a2a-send':
         sent = send_a2a_message(origin, key, token, args[3], args[4], message_id)
         return _print({'status': sent.status, 'messageId': sent.message_id, 'receipt': sent.receipt})
+    if command == 'federation-send':
+        assert fed_input is not None
+        fed_sent = send_federated_message(origin, key, token, fed_input[0], fed_input[1], fed_input[2])
+        _print(fed_sent.view())
+        if fed_sent.outcome != 'accepted':
+            raise _ExitFailure()
+        return
     response, _ = fetch_with_key(origin, key, token, 'GET', '/v1/keys')
     if not response.ok:
         raise WeaveHttpError('Key list', response.status, None)
@@ -402,8 +424,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     except UsageError as error:
         sys.stderr.write(f'weave-agent-key: {error}\n{USAGE}\n')
         return 2
+    except _ExitFailure:
+        return 1
     except Exception as error:  # noqa: BLE001 - the CLI reports every failure as one line and a non-zero exit
         # This package's messages never contain key material or tokens; relay response bodies are never echoed.
-        known = isinstance(error, (KeyFileError, WeaveHttpError, A2aRpcError))
+        known = isinstance(error, (KeyFileError, WeaveHttpError, A2aRpcError, FederationError))
         sys.stderr.write(f'weave-agent-key: {error if known else f"{type(error).__name__}: {error}"}\n')
         return 1

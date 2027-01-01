@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { errorCode, fetchWithKey, safeCode, unsafeCode, WeaveHttpError, type AccessToken, type HelperOptions } from './client.ts';
 import { type AgentKey, base64url, type PublicJwk, signJws } from './key.ts';
 
 const encoder = new TextEncoder();
@@ -204,4 +205,140 @@ export async function verifyFederationRequest(token: string, publicJwk: PublicJw
         iss, aud, iat: claims.iat, nonce: claims.nonce,
         sender: sender.canonical, recipient: recipient.canonical, bodySha256: claims.bodySha256,
     });
+}
+
+export type FederatedSendOutcome = 'accepted' | 'rejected' | 'unknown';
+export type FederatedSendInput = {
+    readonly senderAddressId: string;
+    readonly target: string;
+    readonly text?: string;
+    readonly bytes?: Uint8Array;
+    readonly payloadEncoding?: string;
+    readonly ttlSeconds?: number;
+};
+export type FederatedSendResult = {
+    readonly outcome: FederatedSendOutcome;
+    readonly target: string;
+    readonly messageId: string;
+    readonly delivery?: 'queued' | 'contact-requested';
+    readonly remoteStatus?: number;
+    readonly code?: string;
+    readonly reason?: string;
+    readonly retryAfter?: number;
+    readonly receipt?: Record<string, unknown>;
+    readonly relation?: Record<string, unknown>;
+    readonly token: AccessToken;
+};
+
+const maxPayloadBytes = 65_536;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+const safeToken = (value: unknown): string | undefined =>
+    typeof value === 'string' ? (safeCode.test(value) ? value : unsafeCode) : undefined;
+
+function buildUuidV7(nowMs: number): string {
+    const timeHex = BigInt(nowMs).toString(16).padStart(12, '0');
+    const rand = randomBytes(10);
+    rand[0] = (rand[0]! & 0x0f) | 0x70;
+    rand[2] = (rand[2]! & 0x3f) | 0x80;
+    const hex = rand.toString('hex');
+    return `${timeHex.slice(0, 8)}-${timeHex.slice(8, 12)}-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 20)}`;
+}
+
+async function readOptionalJson(response: Response): Promise<Record<string, unknown> | null> {
+    try {
+        const value: unknown = await response.json();
+        return isRecord(value) ? value : null;
+    } catch { return null; }
+}
+
+/** Sends one message via `POST /v1/federation/send` and maps accepted, rejected, and unknown outcomes without echoing raw bodies. */
+export async function sendFederatedMessage(
+    origin: string,
+    key: AgentKey,
+    token: AccessToken,
+    input: FederatedSendInput,
+    options?: HelperOptions,
+): Promise<FederatedSendResult> {
+    if (!uuidPattern.test(input.senderAddressId)) throw new FederationError('Sender address ID must be a lowercase UUID.');
+    const target = parseFederatedAddress(input.target);
+    const hasText = input.text !== undefined;
+    const hasBytes = input.bytes !== undefined;
+    if (hasText === hasBytes) throw new FederationError('Provide exactly one of text or bytes.');
+    const rawBytes = hasText ? encoder.encode(input.text!) : input.bytes!;
+    if (rawBytes.byteLength > maxPayloadBytes) throw new FederationError('Federation payload exceeds 65536 bytes.');
+    const payloadEncoding = input.payloadEncoding ?? 'text/plain';
+    if (typeof payloadEncoding !== 'string' || !payloadEncoding.trim() || payloadEncoding.length > 128
+        || /[\u0000-\u001f\u007f-\u009f]/u.test(payloadEncoding)) {
+        throw new FederationError('Federation payloadEncoding is invalid.');
+    }
+    const ttlSeconds = input.ttlSeconds ?? 3600;
+    if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 60 || ttlSeconds > 86_400) {
+        throw new FederationError('Federation ttlSeconds must be an integer between 60 and 86400.');
+    }
+    const nowMs = Math.floor((options?.now ?? Date.now)());
+    const messageId = buildUuidV7(nowMs);
+    const payload = {
+        messageId,
+        createdAt: new Date(nowMs).toISOString(),
+        expiresAt: new Date(nowMs + ttlSeconds * 1000).toISOString(),
+        payloadEncoding,
+        bytes: Buffer.from(rawBytes).toString('base64'),
+    };
+    const {response, token: current} = await fetchWithKey(
+        origin,
+        key,
+        token,
+        'POST',
+        '/v1/federation/send',
+        {senderAddressId: input.senderAddressId, target: target.canonical, payload},
+        options,
+    );
+    if (response.status === 200) {
+        const body = await readOptionalJson(response);
+        if (!body || body.outcome !== 'accepted' || (body.delivery !== 'queued' && body.delivery !== 'contact-requested')) {
+            throw new WeaveHttpError('Federation send', 200, 'unexpected-response');
+        }
+        return {
+            outcome: 'accepted',
+            target: target.canonical,
+            messageId,
+            delivery: body.delivery,
+            remoteStatus: 200,
+            ...(isRecord(body.receipt) ? {receipt: body.receipt} : {}),
+            ...(isRecord(body.relation) ? {relation: body.relation} : {}),
+            token: current,
+        };
+    }
+    if (response.status === 422 || response.status === 429) {
+        const body = await readOptionalJson(response);
+        const code = body ? safeToken(body.code) : undefined;
+        const remoteStatus = body && typeof body.remoteStatus === 'number' && Number.isInteger(body.remoteStatus)
+            ? body.remoteStatus : response.status;
+        const retryHeader = response.status === 429 ? /^[1-9]\d{0,5}$/.exec(response.headers.get('Retry-After') ?? '')?.[0] : undefined;
+        return {
+            outcome: 'rejected',
+            target: target.canonical,
+            messageId,
+            remoteStatus,
+            ...(code !== undefined ? {code} : {}),
+            ...(retryHeader !== undefined ? {retryAfter: Number(retryHeader)} : {}),
+            token: current,
+        };
+    }
+    if (response.status === 502) {
+        const body = await readOptionalJson(response);
+        const reason = body ? safeToken(body.reason) : undefined;
+        const remoteStatus = body && typeof body.remoteStatus === 'number' && Number.isInteger(body.remoteStatus)
+            ? body.remoteStatus : undefined;
+        return {
+            outcome: 'unknown',
+            target: target.canonical,
+            messageId,
+            ...(remoteStatus !== undefined ? {remoteStatus} : {}),
+            ...(reason !== undefined ? {reason} : {}),
+            token: current,
+        };
+    }
+    throw new WeaveHttpError('Federation send', response.status, await errorCode(response));
 }
