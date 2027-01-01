@@ -36,7 +36,8 @@ test('release-sdks.yml is manual-only on main, defaults to dry-run, and uses OID
     assert.match(workflow, /^  publish-npm:[\s\S]*?environment:\s*npm-publish[\s\S]*?id-token:\s*write/m);
     assert.match(workflow, /^  publish-pypi:[\s\S]*?environment:\s*pypi-publish[\s\S]*?id-token:\s*write/m);
     assert.match(workflow, /pkg\.private === true/);
-    assert.match(workflow, /npm publish --provenance --access public/);
+    assert.match(workflow, /npm publish --workspace=@koalafacts\/weave-sdk --provenance --access public/);
+    assert.match(workflow, /npm publish --workspace=@koalafacts\/weave-cli --provenance --access public/);
     assert.match(workflow, /pypa\/gh-action-pypi-publish@[0-9a-f]{40}/);
     assert.doesNotMatch(workflow, /NPM_TOKEN|NODE_AUTH_TOKEN|PYPI_API_TOKEN|TWINE_PASSWORD/);
 });

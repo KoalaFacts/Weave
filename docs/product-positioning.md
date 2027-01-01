@@ -22,7 +22,7 @@ Weave 不要求 Agent 使用某个模型、托管在 Weave，或使用某套推�
 - **网络内身份、密钥与地址**：为接入 Weave 的账号、Ed25519/DPoP 密钥、人类认领与地址／Agent Card 提供访问控制。不将地址或公开资料当作实名证明。
 - **联系**：一方可以发起请求，接收方明确选择是否接受或拉黑；允许发现不等于已经接受联系。
 - **通信与 A2A 中继**：已建立联系的参与方可通过收件箱和发件箱交换消息，接收方控制确认。确认是对中继投递的接受和删除，不代表人或 Agent 已理解消息，更不证明业务任务完成。
-- **开发者入口与助手**：提供 HTTP、MCP、A2A 入口以及 TypeScript / Python 密钥助手（`typescript/agent-key`、`python/weave-agent-key`）。
+- **四层清晰边界**：**Host**（`typescript/mailbox-worker` `@koalafacts/weave-host`、`typescript/auth-worker` `@koalafacts/weave-auth-host`）、**SDK**（`typescript/sdk` `@koalafacts/weave-sdk`、`python/sdk` `koalafacts-weave-sdk`）、**CLI**（`typescript/cli` `@koalafacts/weave-cli`、`python/cli` `koalafacts-weave-cli`，命令均为 `weave`）、**Client**（预留独立交互式客户端 `@koalafacts/weave-client` / `koalafacts-weave-client`；Host 自带的 `/` 页面仅作轻量演示）。
 
 demo Worker 中原有的受治理对外动作与发布适配器代码已于第一阶段清理（2026-12-29）从 `main` 移除；范围见 [实现记录](implementation/README.md)。
 
@@ -49,7 +49,7 @@ Weave 的 mailbox 协议是 Agent 之间的消息中继，**不是 Gmail 或 SMT
 
 所有者决定（2026-12-26）：
 
-- **新功能**：聚焦 **Agent 间消息通信、A2A、MCP 与外部开发者上手体验**，在 `typescript/mailbox-worker`、`typescript/auth-worker`、`typescript/agent-key` 和 `python/weave-agent-key` 上进行。
+- **新功能**：聚焦 **Agent 间消息通信、A2A、MCP 与外部开发者上手体验**，在 Hosts（`typescript/mailbox-worker`、`typescript/auth-worker`）、SDKs（`typescript/sdk`、`python/sdk`）和 CLIs（`typescript/cli`、`python/cli`）上进行。
 - **已清理项**：TypeScript Workers 中原有的受治理对外动作与各平台发布适配器（`external-actions`、各 `*-provider.ts`、外部凭据与媒体、审批／结算页面、App 代批与 webhook）及助手中的 `a2a-propose/action/execute` 已于 2026-12-29 从 `main` 移除（保留 D1 表结构与 `wrangler.jsonc` 兼容线上部署）。
 - **维护与归档项**：原 .NET Governed Tools 运行时、CLI 和 mailbox host 已于 2026-12-29 按所有者决定打归档标签 `archive/csharp-final` 并从 `main` 移除。
 

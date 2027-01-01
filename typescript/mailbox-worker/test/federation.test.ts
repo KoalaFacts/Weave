@@ -10,7 +10,7 @@ import {
     e2eeMediaType,
     encryptPayload,
     loadEncryptionKey,
-} from '../../agent-key/src/e2ee.ts';
+} from '../../sdk/src/e2ee.ts';
 import { clearRelayMetadataCache, fetchRelayMetadata } from '../src/federation/discovery.ts';
 import {
     canonicalRelayOrigin,

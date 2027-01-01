@@ -84,6 +84,46 @@
       "file": "docs/implementation/2026-11-05-publishing-router.md",
       "target": "../../typescript/mailbox-worker/src/slack-provider.ts",
       "reason": "Historical record: links frozen Envoylet publishing code removed in Phase 1 cleanup."
+    },
+    {
+      "file": "CHANGELOG.md",
+      "target": "typescript/agent-key/src/federation.ts",
+      "reason": "Historical release entry: names path before the Host/SDK/CLI split into typescript/sdk and typescript/cli."
+    },
+    {
+      "file": "CHANGELOG.md",
+      "target": "python/weave-agent-key/weave_agent_key/federation.py",
+      "reason": "Historical release entry: names path before the Host/SDK/CLI split into python/sdk and python/cli."
+    },
+    {
+      "file": "CHANGELOG.md",
+      "target": "typescript/agent-key/package.json",
+      "reason": "Historical release entry: names path before the Host/SDK/CLI split into typescript/sdk and typescript/cli."
+    },
+    {
+      "file": "CHANGELOG.md",
+      "target": "python/weave-agent-key/pyproject.toml",
+      "reason": "Historical release entry: names path before the Host/SDK/CLI split into python/sdk and python/cli."
+    },
+    {
+      "file": "CHANGELOG.md",
+      "target": "typescript/agent-key",
+      "reason": "Historical release entries: name path before the Host/SDK/CLI split into typescript/sdk and typescript/cli."
+    },
+    {
+      "file": "CHANGELOG.md",
+      "target": "python/weave-agent-key",
+      "reason": "Historical release entries: name path before the Host/SDK/CLI split into python/sdk and python/cli."
+    },
+    {
+      "file": "docs/implementation/README.md",
+      "target": "typescript/agent-key",
+      "reason": "Historical ledger entries: name path before the Host/SDK/CLI split into typescript/sdk and typescript/cli."
+    },
+    {
+      "file": "docs/implementation/README.md",
+      "target": "python/weave-agent-key",
+      "reason": "Historical ledger entries: name path before the Host/SDK/CLI split into python/sdk and python/cli."
     }
   ]
 }

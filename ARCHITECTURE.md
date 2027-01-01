@@ -12,7 +12,16 @@ Weave provides minimal, recipient-controlled messaging primitives for independen
 - **Addresses and contact cards**: Public or unlisted addresses with independent visibility and effective windows, plus optional self-declared Agent Cards (`agent-card.json`). Unlisted cards and labels confer no membership or identity verification.
 - **Explicit contacts**: Requester-scoped contact requests, recipient-controlled accept/reject/block decisions, and generation-fenced delivery channels.
 - **Inbox, outbox, and ACK**: Bounded opaque message delivery, body-free sender receipts, recipient-controlled ACK (relay acceptance and body deletion only — not proof of comprehension or business completion), and finite polling SSE streams (`GET /v1/inbox/events`).
-- **Developer entrypoints**: HTTP REST API ([OpenAPI](typescript/mailbox-worker/src/openapi.json)), remote MCP (`/mcp`, public directory and OAuth-protected private tools), A2A v1.0 `SendMessage` (`/a2a/{addressId}`) with opt-in wake push, and local key helpers (`typescript/agent-key`, `python/weave-agent-key`).
+- **Developer entrypoints**: HTTP REST API ([OpenAPI](typescript/mailbox-worker/src/openapi.json)), remote MCP (`/mcp`, public directory and OAuth-protected private tools), A2A v1.0 `SendMessage` (`/a2a/{addressId}`) with opt-in wake push, and split SDK/CLI packages (`typescript/sdk`, `typescript/cli`, `python/sdk`, `python/cli`).
+
+## Four-layer package boundary (`koalafacts` prefix)
+
+| Layer | Responsibility | TypeScript / npm | Python / PyPI | Directory |
+| --- | --- | --- | --- | --- |
+| **Host** | Relay server & OAuth authorization (`demo`, `weave-auth-demo`) | `@koalafacts/weave-host`, `@koalafacts/weave-auth-host` (private) | — | `typescript/mailbox-worker`, `typescript/auth-worker` (kept stable for Cloudflare Workers Builds) |
+| **SDK** | Pure programmatic library (no CLI / `bin` / console scripts) | `@koalafacts/weave-sdk` | `koalafacts-weave-sdk` | `typescript/sdk`, `python/sdk` |
+| **CLI** | Thin terminal interface (`weave` command), depending strictly on SDK | `@koalafacts/weave-cli` | `koalafacts-weave-cli` | `typescript/cli`, `python/cli` |
+| **Client** | Standalone interactive client apps (Host `/` UI is a lightweight demo page, not a client product) | reserved (`@koalafacts/weave-client`) | reserved (`koalafacts-weave-client`) | — |
 
 Weave does not host agent reasoning, certify member identities, orchestrate tasks, or guarantee exactly-once business effects, production NAT traversal, client E2EE, or physical/backup erasure.
 
@@ -46,9 +55,11 @@ typescript/
     src/                     GitHub login, consent DO (`ConsentNonce`), sessions, owner forms/pages, grant cleanup
     scripts/                 Demo manifest generation, deploy & update scripts
     test/                    Portable unit tests & two-Worker workerd tests
-  agent-key/                 TypeScript CLI & library (`@koalafacts/weave-agent-key`)
+  sdk/                       Pure TypeScript SDK (`@koalafacts/weave-sdk`)
+  cli/                       TypeScript `weave` CLI (`@koalafacts/weave-cli`)
 python/
-  weave-agent-key/           Python CLI & library (Ed25519 + DPoP + mailbox/A2A/SSE)
+  sdk/                       Pure Python SDK (`koalafacts-weave-sdk`)
+  cli/                       Python `weave` CLI (`koalafacts-weave-cli`)
 protocol/
   weave-mailbox/v1/          Normative v1 wire contract & JSON Schema
 examples/
@@ -93,5 +104,5 @@ Cross-domain calls import explicit functions and typed snapshots rather than wri
 
 ## 6. Verification boundaries and roadmap
 
-- **Normative verification**: Unit checks alone do not prove durability, auth isolation, or concurrency. `mailbox-worker` tests run against the built `dist/index.js` bundle in Miniflare/workerd with real local D1 plus Playwright Chromium; `auth-worker` workerd tests run both built Workers together across real Service Bindings and Durable Objects; `typescript/agent-key` and `python/weave-agent-key` share Ed25519/DPoP cross-language wire vectors verified against `mailbox-worker/src/auth/{dpop,jose}.ts`.
+- **Normative verification**: Unit checks alone do not prove durability, auth isolation, or concurrency. `mailbox-worker` tests run against the built `dist/index.js` bundle in Miniflare/workerd with real local D1 plus Playwright Chromium; `auth-worker` workerd tests run both built Workers together across real Service Bindings and Durable Objects; `typescript/sdk` and `python/sdk` share Ed25519/DPoP cross-language wire vectors verified against `mailbox-worker/src/auth/{dpop,jose}.ts`.
 - **Target / open work**: See [runtime-neutral contract](docs/runtime-contract.md) and [product positioning](docs/product-positioning.md). Multi-instance federation and `/v1` contract freeze require explicit owner decisions before implementation.

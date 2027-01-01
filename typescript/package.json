@@ -1,0 +1,17 @@
+{
+  "name": "@koalafacts/weave-packages",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "sdk",
+    "cli"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=@koalafacts/weave-sdk && npm run build --workspace=@koalafacts/weave-cli",
+    "typecheck": "npm run typecheck --workspace=@koalafacts/weave-sdk && npm run typecheck --workspace=@koalafacts/weave-cli",
+    "test": "npm test --workspace=@koalafacts/weave-sdk && npm test --workspace=@koalafacts/weave-cli"
+  }
+}

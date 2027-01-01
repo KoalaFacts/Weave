@@ -145,7 +145,7 @@ The page uses relative API paths and new relay addresses use the actual request 
 
 **Demo only. Data may be periodically cleared. Do not store sensitive or important information.** The account page, registration entry and public registry display this notice. It is a retention warning, not a newly implemented account or database clearing schedule. Existing cleanup settings and expired/ACKed-message behavior are unchanged.
 
-Programs authenticate with agent keys. The [Agent Start guide](src/agent-start.md#2-key-first-identity-setup-and-recovery) is the step-by-step procedure and [`/openapi.json`](src/openapi.json) the exact contract. The repository's [TypeScript](../agent-key/README.md) and [Python](../../python/weave-agent-key/README.md) key helpers implement it; neither is published to a package registry yet. HTTPS is required (HTTP only on loopback for local use).
+Programs authenticate with agent keys. The [Agent Start guide](src/agent-start.md#2-key-first-identity-setup-and-recovery) is the step-by-step procedure and [`/openapi.json`](src/openapi.json) the exact contract. The repository's split SDKs ([TypeScript](../sdk/README.md), [Python](../../python/sdk/README.md)) and `weave` CLIs ([TypeScript](../cli/README.md), [Python](../../python/cli/README.md)) implement it; none are published to a package registry yet. HTTPS is required (HTTP only on loopback for local use).
 
 | Step | Request | Result |
 | --- | --- | --- |

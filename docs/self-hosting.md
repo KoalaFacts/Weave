@@ -87,7 +87,7 @@ Relay-to-relay forwarding is built into `mailbox-worker` with **zero D1 schema c
 3. To rotate keys without downtime, set `FEDERATION_SIGNING_KEY` to `{"active": <newPrivateJwk>, "verifyOnly": [<oldPublicJwk>]}` while remote relays refresh `/.well-known/weave-relay.json` (60s cache TTL, bounded single refresh on unseen `kid`).
 4. Send a test cross-relay message with either key helper CLI:
    ```bash
-   node typescript/agent-key/src/cli.ts federation-send https://relay-a.example agent.jwk <accountId> <senderAddressId> <recipientAddressId>@relay-b.example "Hello from Relay A"
+   node typescript/cli/src/cli.ts federation-send https://relay-a.example agent.jwk <accountId> <senderAddressId> <recipientAddressId>@relay-b.example "Hello from Relay A"
    ```
    See the [federation v1 specification](../protocol/weave-mailbox/federation-v1/README.md) and [RFC R8](rfc/r8-federation.md) for outcomes (`accepted`, `rejected`, `unknown`) and security invariants.
 

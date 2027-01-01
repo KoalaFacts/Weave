@@ -1,6 +1,7 @@
 name: Release / SDKs
-# Builds, tests and optionally publishes @koalafacts/weave-agent-key (npm) and weave-agent-key (PyPI)
-# via OIDC Trusted Publishing only (no long-lived registry tokens). Defaults to dry-run.
+# Builds, tests and optionally publishes @koalafacts/weave-sdk, @koalafacts/weave-cli (npm)
+# and koalafacts-weave-sdk, koalafacts-weave-cli (PyPI) via OIDC Trusted Publishing only.
+# Defaults to dry-run.
 on:
   workflow_dispatch:
     inputs:
@@ -25,7 +26,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    name: Verify and pack SDKs
+    name: Verify and pack SDKs and CLIs
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -51,30 +52,33 @@ jobs:
         with:
           node-version: '24.22.1'
           package-manager-cache: false
-      - name: Verify and pack TypeScript agent key helper
-        working-directory: release/typescript/agent-key
+      - name: Verify and pack TypeScript SDK and CLI
+        working-directory: release/typescript
         run: |
           npm ci --ignore-scripts
+          npm run build
           npm run typecheck
           npm test
-          npm run build
           mkdir -p "$RUNNER_TEMP/npm-dist"
-          npm pack --pack-destination "$RUNNER_TEMP/npm-dist"
+          npm pack --workspace=@koalafacts/weave-sdk --pack-destination "$RUNNER_TEMP/npm-dist"
+          npm pack --workspace=@koalafacts/weave-cli --pack-destination "$RUNNER_TEMP/npm-dist"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12.16'
-      - name: Install hash-locked Python requirements and pinned build tools
+      - name: Install hash-locked Python SDK requirements and pinned build tools
         run: |
-          python -m pip install --require-hashes -r release/python/weave-agent-key/requirements.txt
+          python -m pip install --require-hashes -r release/python/sdk/requirements.txt
           python -m pip install build==1.6.1 setuptools==84.2.1
-      - name: Verify and build Python agent key helper
+      - name: Verify and build Python SDK and CLI
         env:
           WEAVE_REQUIRE_CRYPTOGRAPHY: '1'
         run: |
-          python -m unittest discover -s release/python/weave-agent-key/tests -v
+          PYTHONPATH=release/python/sdk python -m unittest discover -s release/python/sdk/tests -v
+          PYTHONPATH=release/python/sdk:release/python/cli python -m unittest discover -s release/python/cli/tests -v
           mkdir -p "$RUNNER_TEMP/pypi-dist"
-          python -m build --no-isolation --outdir "$RUNNER_TEMP/pypi-dist" release/python/weave-agent-key
-      - name: Upload dry-run SDK artifacts
+          python -m build --no-isolation --outdir "$RUNNER_TEMP/pypi-dist" release/python/sdk
+          python -m build --no-isolation --outdir "$RUNNER_TEMP/pypi-dist" release/python/cli
+      - name: Upload dry-run SDK and CLI artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: weave-sdk-artifacts-${{ inputs.commit }}
@@ -85,7 +89,7 @@ jobs:
           retention-days: 14
 
   publish-npm:
-    name: Publish npm package (OIDC)
+    name: Publish npm packages (OIDC)
     needs: verify
     if: github.ref == 'refs/heads/main' && (inputs.target == 'npm' || inputs.target == 'both')
     runs-on: ubuntu-24.04
@@ -106,19 +110,20 @@ jobs:
           node-version: '24.22.1'
           registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
-      - name: Refuse to publish while package.json is marked private
-        working-directory: typescript/agent-key
+      - name: Refuse to publish while either package.json is marked private
+        working-directory: typescript
         run: |
-          node -e "const fs = require('node:fs'); const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')); if (pkg.private === true) { console.error('Refusing to publish: package.json still has private: true'); process.exit(1); }"
-      - name: Build and publish with npm provenance
-        working-directory: typescript/agent-key
+          node -e "const fs = require('node:fs'); for (const p of ['sdk/package.json', 'cli/package.json']) { const pkg = JSON.parse(fs.readFileSync(p, 'utf8')); if (pkg.private === true) { console.error('Refusing to publish: ' + p + ' still has private: true'); process.exit(1); } }"
+      - name: Build and publish SDK then CLI with npm provenance
+        working-directory: typescript
         run: |
           npm ci --ignore-scripts
           npm run build
-          npm publish --provenance --access public
+          npm publish --workspace=@koalafacts/weave-sdk --provenance --access public
+          npm publish --workspace=@koalafacts/weave-cli --provenance --access public
 
   publish-pypi:
-    name: Publish PyPI package (OIDC)
+    name: Publish PyPI packages (OIDC)
     needs: verify
     if: github.ref == 'refs/heads/main' && (inputs.target == 'pypi' || inputs.target == 'both')
     runs-on: ubuntu-24.04
@@ -137,10 +142,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12.16'
-      - name: Build Python sdist and wheel
+      - name: Build Python SDK and CLI sdists and wheels
         run: |
           python -m pip install build==1.6.1 setuptools==84.2.1
-          python -m build --no-isolation --outdir dist python/weave-agent-key
+          python -m build --no-isolation --outdir dist python/sdk
+          python -m build --no-isolation --outdir dist python/cli
       - name: Publish to PyPI via Trusted Publishing
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:

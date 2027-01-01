@@ -1,5 +1,5 @@
 {
-  "name": "weave-auth-worker",
+  "name": "@koalafacts/weave-auth-host",
   "version": "0.14.0",
   "private": true,
   "license": "Apache-2.0",

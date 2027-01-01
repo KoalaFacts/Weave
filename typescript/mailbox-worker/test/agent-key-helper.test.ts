@@ -1,11 +1,11 @@
-// Drives the dependency-free TypeScript agent key helper (typescript/agent-key) against the real Worker in Miniflare.
+// Drives the dependency-free TypeScript agent key helper (typescript/sdk) against the real Worker in Miniflare.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { start } from './harness.ts';
-import { accessToken, createKey, dpopProof, fetchWithKey, loadKey, RateLimitedError, register, WeaveHttpError, type AgentKey, type HelperOptions } from '../../agent-key/src/index.ts';
+import { accessToken, createKey, dpopProof, fetchWithKey, loadKey, RateLimitedError, register, WeaveHttpError, type AgentKey, type HelperOptions } from '../../sdk/src/index.ts';
 import { accessTokenHash, verifyDpop } from '../src/auth/dpop.ts';
 import { agentLimits } from '../src/accounts/agent-limits.ts';
 

@@ -1,5 +1,5 @@
 {
-  "name": "weave-mailbox-worker",
+  "name": "@koalafacts/weave-host",
   "version": "0.14.0",
   "private": true,
   "license": "Apache-2.0",

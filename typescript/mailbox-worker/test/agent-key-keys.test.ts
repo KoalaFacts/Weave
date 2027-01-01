@@ -1,4 +1,4 @@
-// Drives typescript/agent-key key backup, rotation, revocation and recovery helpers against the real Worker in Miniflare.
+// Drives typescript/sdk key backup, rotation, revocation and recovery helpers against the real Worker in Miniflare.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,7 +8,7 @@ import { start } from './harness.ts';
 import {
     accessToken, addKey, createKey, listKeys, loadKey, redeemRecoveryCode, register, revokeKey, WeaveHttpError,
     type HelperOptions,
-} from '../../agent-key/src/index.ts';
+} from '../../sdk/src/index.ts';
 import { ownerAction, type OwnerAction } from '../src/accounts/owner-actions.ts';
 import type { Env } from '../src/storage/database.ts';
 

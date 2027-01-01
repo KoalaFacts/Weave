@@ -322,6 +322,11 @@ class VersionPinningUnitTests(unittest.TestCase):
             check_package_json("pkg/package.json", good_pkg, has_lockfile=True), []
         )
 
+        # Workspace members are covered by their parent workspace's lockfile.
+        self.assertEqual(
+            check_package_json("ws/cli/package.json", good_pkg, has_lockfile=True), []
+        )
+
         zero_dep_pkg = {"name": "tool", "engines": {"node": ">=24"}}
         self.assertEqual(
             check_package_json("tool/package.json", zero_dep_pkg, has_lockfile=False),
@@ -381,13 +386,25 @@ class RepoVersionPinningTests(unittest.TestCase):
         all_files = set(_git_ls_files("**/package-lock.json", "package-lock.json"))
         pkg_paths = _git_ls_files("**/package.json", "package.json")
         self.assertGreater(len(pkg_paths), 0, "expected tracked package.json files")
+        workspace_members: set[str] = set()
+        for rel in pkg_paths:
+            data = json.loads((REPO_ROOT / rel).read_text(encoding="utf-8"))
+            workspaces = data.get("workspaces")
+            if isinstance(workspaces, list):
+                parent = str(Path(rel).parent).replace("\\", "/")
+                lock_rel = f"{parent}/package-lock.json" if parent != "." else "package-lock.json"
+                if lock_rel in all_files:
+                    for member in workspaces:
+                        member_rel = f"{parent}/{member}/package.json" if parent != "." else f"{member}/package.json"
+                        workspace_members.add(member_rel)
         errors: list[str] = []
         for rel in pkg_paths:
             data = json.loads((REPO_ROOT / rel).read_text(encoding="utf-8"))
             lock_rel = str(Path(rel).parent / "package-lock.json").replace("\\", "/")
             if lock_rel.startswith("./"):
                 lock_rel = lock_rel[2:]
-            errors.extend(check_package_json(rel, data, has_lockfile=lock_rel in all_files))
+            covered = (lock_rel in all_files) or (rel in workspace_members)
+            errors.extend(check_package_json(rel, data, has_lockfile=covered))
         self.assertEqual(errors, [], "\n".join(errors))
 
     def test_repo_python_requirements_are_pinned(self) -> None:

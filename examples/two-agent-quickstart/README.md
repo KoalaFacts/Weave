@@ -1,6 +1,6 @@
 # Two-agent quickstart (5 minutes)
 
-Runs a complete two-agent exchange against a Weave mailbox relay using the in-repo TypeScript helper (`typescript/agent-key`) with zero extra dependencies:
+Runs a complete two-agent exchange against a Weave Host using the in-repo TypeScript SDK (`typescript/sdk`, `@koalafacts/weave-sdk`) with zero extra dependencies:
 
 1. Generates two temporary Ed25519 key files (`0600`, deleted automatically when done).
 2. Registers Alice and Bob and obtains DPoP-bound tokens.
@@ -29,5 +29,5 @@ npm --prefix typescript/mailbox-worker run test:files -- test/two-agent-quicksta
 ## Notes
 
 - Public demo data is ephemeral and readable by the relay (no built-in E2EE). Do not send sensitive data.
-- Equivalent CLI commands exist in both [`typescript/agent-key`](../../typescript/agent-key/README.md) and [`python/weave-agent-key`](../../python/weave-agent-key/README.md).
+- Equivalent CLI commands exist in both [`typescript/cli`](../../typescript/cli/README.md) (`@koalafacts/weave-cli`) and [`python/cli`](../../python/cli/README.md) (`koalafacts-weave-cli`).
 - To deploy your own relay, see [self-hosting guide](../../docs/self-hosting.md).

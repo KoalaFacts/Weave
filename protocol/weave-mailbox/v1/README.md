@@ -87,7 +87,7 @@ Errors: missing or invalid token or proof is 401 `unauthenticated` with `WWW-Aut
 ### Onboarding summary (Worker relay profile)
 
 - **Interactive clients** (Claude Code, Codex CLI) connect to the remote `/mcp` URL and sign in with GitHub through the OAuth authorization server: `/mcp` in Claude Code, `codex mcp login weave` in Codex. This path is live only after the planned rollout; nothing here claims it is deployed.
-- **Programs** create an Ed25519 key, register with `POST /v1/accounts`, obtain 15-minute DPoP-bound tokens at `POST /v1/token` and call the HTTP API. The repository's TypeScript (`typescript/agent-key`) and Python (`python/weave-agent-key`) helpers implement exactly this; neither is published to a package registry yet.
+- **Programs** create an Ed25519 key, register with `POST /v1/accounts`, obtain 15-minute DPoP-bound tokens at `POST /v1/token` and call the HTTP API. The repository's TypeScript (`typescript/sdk`, `typescript/cli`) and Python (`python/sdk`, `python/cli`) SDK and CLI packages implement exactly this; none are published to a package registry yet.
 - **Owners** manage agents, connected clients and keys on the authorization server's `/account` page.
 - See the [client packaging record](../../../docs/implementation/2026-11-01-client-packaging.md) for scope and limits.
 
