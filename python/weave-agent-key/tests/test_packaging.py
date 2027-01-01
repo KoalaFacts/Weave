@@ -15,7 +15,17 @@ class PackagingTests(unittest.TestCase):
         project = pyproject["project"]
         self.assertEqual(project["name"], "weave-agent-key")
         self.assertEqual(project["license"], "Apache-2.0")
+        self.assertEqual(project["license-files"], ["LICENSE"])
         self.assertEqual(project["requires-python"], ">=3.12")
+        self.assertIn("Typing :: Typed", project["classifiers"])
+        self.assertIn("weave", project["keywords"])
+        self.assertEqual(project["urls"]["Homepage"], "https://github.com/KoalaFacts/Weave")
+        self.assertEqual(project["urls"]["Issues"], "https://github.com/KoalaFacts/Weave/issues")
+        self.assertEqual(
+            pyproject["tool"]["setuptools"]["package-data"]["weave_agent_key"],
+            ["py.typed"],
+        )
+        self.assertTrue((PACKAGE_ROOT / "weave_agent_key" / "py.typed").is_file())
         self.assertEqual(project["scripts"]["weave-agent-key"], "weave_agent_key.cli:main")
         self.assertTrue(callable(cli.main))
         self.assertTrue((PACKAGE_ROOT / "README.md").is_file())

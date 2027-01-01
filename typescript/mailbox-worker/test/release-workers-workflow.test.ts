@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 const deployWorkflowPath = new URL('../../../.github/workflows/deploy-demo.yml', import.meta.url);
 const releaseWorkflowPath = new URL('../../../.github/workflows/release-workers.yml', import.meta.url);
+const releaseSdksWorkflowPath = new URL('../../../.github/workflows/release-sdks.yml', import.meta.url);
 const ciMailboxWorkflowPath = new URL('../../../.github/workflows/ci-mailbox-worker.yml', import.meta.url);
 
 test('deploy-demo.yml is retired and release-workers.yml is manual-only on main', () => {
@@ -21,6 +22,23 @@ test('deploy-demo.yml is retired and release-workers.yml is manual-only on main'
     assert.doesNotMatch(release, /deployments: read/);
     assert.doesNotMatch(release, /WEAVE_RELEASE_IF_DEPLOYED/);
     assert.match(release, /node tool\/typescript\/mailbox-worker\/scripts\/tag-release\.ts/);
+});
+
+test('release-sdks.yml is manual-only on main, defaults to dry-run, and uses OIDC without static tokens', () => {
+    assert.ok(existsSync(releaseSdksWorkflowPath), 'release-sdks.yml must exist');
+    const workflow = readFileSync(releaseSdksWorkflowPath, 'utf8');
+    assert.match(workflow, /\bworkflow_dispatch:/);
+    assert.doesNotMatch(workflow, /\b(push|pull_request|workflow_run|schedule):/);
+    assert.match(workflow, /if:\s*github\.ref == 'refs\/heads\/main'/);
+    assert.match(workflow, /default:\s*dry-run/);
+    assert.match(workflow, /git -C tool merge-base --is-ancestor "\$WEAVE_RELEASE_SHA" origin\/main/);
+    assert.match(workflow, /^permissions:\s*\n\s*contents: read/m);
+    assert.match(workflow, /^  publish-npm:[\s\S]*?environment:\s*npm-publish[\s\S]*?id-token:\s*write/m);
+    assert.match(workflow, /^  publish-pypi:[\s\S]*?environment:\s*pypi-publish[\s\S]*?id-token:\s*write/m);
+    assert.match(workflow, /pkg\.private === true/);
+    assert.match(workflow, /npm publish --provenance --access public/);
+    assert.match(workflow, /pypa\/gh-action-pypi-publish@[0-9a-f]{40}/);
+    assert.doesNotMatch(workflow, /NPM_TOKEN|NODE_AUTH_TOKEN|PYPI_API_TOKEN|TWINE_PASSWORD/);
 });
 
 test('ci-mailbox-worker.yml runs npm test on push to main and ignores pure-docs PRs only', () => {

@@ -1,0 +1,147 @@
+name: Release / SDKs
+# Builds, tests and optionally publishes @koalafacts/weave-agent-key (npm) and weave-agent-key (PyPI)
+# via OIDC Trusted Publishing only (no long-lived registry tokens). Defaults to dry-run.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full 40-char SHA of a commit on main to verify and pack/publish
+        required: true
+        type: string
+      target:
+        description: Publication target (defaults to dry-run build and verification only)
+        required: true
+        type: choice
+        default: dry-run
+        options:
+          - dry-run
+          - npm
+          - pypi
+          - both
+permissions:
+  contents: read
+concurrency:
+  group: release-sdks
+  cancel-in-progress: false
+jobs:
+  verify:
+    name: Verify and pack SDKs
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      WEAVE_RELEASE_SHA: ${{ inputs.commit }}
+    steps:
+      - name: Require a full commit SHA
+        run: '[[ "$WEAVE_RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          ref: ${{ github.sha }}
+          path: tool
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the release commit is already on main
+        run: git -C tool merge-base --is-ancestor "$WEAVE_RELEASE_SHA" origin/main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          ref: ${{ env.WEAVE_RELEASE_SHA }}
+          path: release
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+      - name: Verify and pack TypeScript agent key helper
+        working-directory: release/typescript/agent-key
+        run: |
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm test
+          npm run build
+          mkdir -p "$RUNNER_TEMP/npm-dist"
+          npm pack --pack-destination "$RUNNER_TEMP/npm-dist"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.16'
+      - name: Install hash-locked Python requirements and pinned build tools
+        run: |
+          python -m pip install --require-hashes -r release/python/weave-agent-key/requirements.txt
+          python -m pip install build==1.6.1 setuptools==84.2.1
+      - name: Verify and build Python agent key helper
+        env:
+          WEAVE_REQUIRE_CRYPTOGRAPHY: '1'
+        run: |
+          python -m unittest discover -s release/python/weave-agent-key/tests -v
+          mkdir -p "$RUNNER_TEMP/pypi-dist"
+          python -m build --no-isolation --outdir "$RUNNER_TEMP/pypi-dist" release/python/weave-agent-key
+      - name: Upload dry-run SDK artifacts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: weave-sdk-artifacts-${{ inputs.commit }}
+          path: |
+            ${{ runner.temp }}/npm-dist/*
+            ${{ runner.temp }}/pypi-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-npm:
+    name: Publish npm package (OIDC)
+    needs: verify
+    if: github.ref == 'refs/heads/main' && (inputs.target == 'npm' || inputs.target == 'both')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      WEAVE_RELEASE_SHA: ${{ inputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          ref: ${{ env.WEAVE_RELEASE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - name: Refuse to publish while package.json is marked private
+        working-directory: typescript/agent-key
+        run: |
+          node -e "const fs = require('node:fs'); const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')); if (pkg.private === true) { console.error('Refusing to publish: package.json still has private: true'); process.exit(1); }"
+      - name: Build and publish with npm provenance
+        working-directory: typescript/agent-key
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm publish --provenance --access public
+
+  publish-pypi:
+    name: Publish PyPI package (OIDC)
+    needs: verify
+    if: github.ref == 'refs/heads/main' && (inputs.target == 'pypi' || inputs.target == 'both')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: pypi-publish
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      WEAVE_RELEASE_SHA: ${{ inputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          ref: ${{ env.WEAVE_RELEASE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.16'
+      - name: Build Python sdist and wheel
+        run: |
+          python -m pip install build==1.6.1 setuptools==84.2.1
+          python -m build --no-isolation --outdir dist python/weave-agent-key
+      - name: Publish to PyPI via Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist

@@ -1,6 +1,6 @@
 # GitHub Actions workflows
 
-The repository has 4 current workflow YAML files (plus this README). Ordinary verification keeps its existing check identities where practical. Release and deployment workflows retain separate permissions and configured environment protections.
+The repository has 5 current workflow YAML files (plus this README). Ordinary verification keeps its existing check identities where practical. Release and deployment workflows retain separate permissions and configured environment protections.
 
 ## Naming
 
@@ -12,6 +12,7 @@ File names are `<kind>-<subject>.yml` and each workflow's `name:` is `<Kind> / <
 | `ci-mailbox-worker.yml` | CI / mailbox-worker |
 | `ci-auth-worker.yml` | CI / auth-worker |
 | `release-workers.yml` | Release / Workers |
+| `release-sdks.yml` | Release / SDKs |
 
 ## Current workflows
 
@@ -21,6 +22,7 @@ File names are `<kind>-<subject>.yml` and each workflow's `name:` is `<Kind> / <
 | [ci-auth-worker.yml](ci-auth-worker.yml) | Main push and PR to main on authorization-Worker, mailbox-Worker source/scripts and OAuth example paths, manual | OAuth authorization Worker isolated verification without deployment credentials: remote MCP pair example typecheck, strict mailbox Worker typecheck and bundle, issuer and callback binding regressions, portable consent/sign-in tests and real workerd Durable Object tests, then anonymous read-only probe of the public demo's MCP endpoint. |
 | [ci-mailbox-worker.yml](ci-mailbox-worker.yml) | Main push (always), PR to main (ignores pure docs/rules/Claude skill paths), merge queue | Worker API, D1, MCP, compatibility and real Playwright browser checks with Chromium protection; retains browser evidence. |
 | [release-workers.yml](release-workers.yml) | Manual on main with a full commit SHA | Verify the selected SHA is an ancestor of `origin/main`, require both Workers' `package.json` versions to agree, then tag `workers-v<version>` at it and publish a GitHub Release from that version's [CHANGELOG](../../CHANGELOG.md) section ([script](../../typescript/mailbox-worker/scripts/tag-release.ts)). It never moves a tag that names another commit, so an unbumped version fails here; a tag and release already at that commit are left as they are. |
+| [release-sdks.yml](release-sdks.yml) | Manual on main with a full commit SHA and target (`dry-run` default) | Verify the selected SHA is an ancestor of `origin/main`, build/test/pack both `@koalafacts/weave-agent-key` and `weave-agent-key` and upload dry-run artifacts. When `target` is `npm`, `pypi`, or `both`, publish via OIDC Trusted Publishing (`npm-publish` / `pypi-publish` environments, no static tokens) and refuse npm publish while `private: true` is set. See [publishing-sdks.md](../../docs/publishing-sdks.md). |
 
 Path-scoped workflows retain their original path filters. CI retains browser evidence for 14 days.
 
