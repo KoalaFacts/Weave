@@ -15,14 +15,14 @@ test('SSE replays pending across reconnect, bounds per-account slots, ACK remove
     const h = await start(); let first, second;
     try {
         const a = await h.participant(), b = await h.participant(), p = payload();
-        await h.ok('/v1/contacts/requests',a,'POST',{requestId:p.messageId,cardId:b.cardId,methodId:'relay',payload:p});
+        await h.ok('/v1/contacts/requests',a,'POST',{requestVersion:2,requestId:p.messageId,requesterAccountId:a.accountId,requesterAddressId:a.cardId,recipientAccountId:b.accountId,recipientAddressId:b.cardId,payload:p});
         const r1 = await h.request('/v1/inbox/events',b); assert.equal(r1.status,200,await (r1.status===200 ? Promise.resolve('') : r1.text()));
         assert.equal(r1.headers.get('content-type'),'text/event-stream'); first = r1.body.getReader();
         assert.equal((await nextMessage(first)).envelope.payload.messageId,p.messageId);
         const r2 = await h.fetchAs(b,'http://localhost/v1/inbox/events',{headers:{'Last-Event-ID':p.messageId}});
         assert.equal(r2.status,200); second = r2.body.getReader(); assert.equal((await nextMessage(second)).envelope.payload.messageId,p.messageId);
         assert.equal((await h.request('/v1/inbox/events',b)).status,429);
-        await h.ok('/v1/inbox/'+p.messageId+'/ack',b,'POST',{senderMailboxId:a.accountId});
+        await h.ok('/v1/inbox/'+p.messageId+'/ack',b,'POST',{senderAccountId:a.accountId});
         assert.deepEqual(await h.ok('/v1/inbox',b),{items:[],nextCursor:null,notices:[]});
         let rest=''; for (;;) { const v=await first.read(); if(v.done) break; rest+=new TextDecoder().decode(v.value); }
         assert.equal(rest.includes('event: message'),false);
@@ -33,7 +33,7 @@ test('SSE account isolation holds while another account has a pending message an
     const h=await start(); let first,second;
     try {
         const a=await h.participant(),b=await h.participant(),p=payload();
-        await h.ok('/v1/contacts/requests',a,'POST',{requestId:p.messageId,cardId:b.cardId,methodId:'relay',payload:p});
+        await h.ok('/v1/contacts/requests',a,'POST',{requestVersion:2,requestId:p.messageId,requesterAccountId:a.accountId,requesterAddressId:a.cardId,recipientAccountId:b.accountId,recipientAddressId:b.cardId,payload:p});
         first=(await h.request('/v1/inbox/events',b)).body.getReader();
         second=(await h.request('/v1/inbox/events',b)).body.getReader();
         assert.equal((await h.request('/v1/inbox/events',b)).status,429);
@@ -68,11 +68,12 @@ for(const count of [9,64])test('SSE traverses all '+count+' pending messages wit
         // Up to 63 sends in one hour exceed the unclaimed-agent limit of 30; delivery, not limits, is under test.
         await h.claim(a);
         const first={...payload('contact'),expiresAt},ids=[first.messageId];
-        await h.ok('/v1/contacts/requests',a,'POST',{requestId:first.messageId,cardId:b.cardId,methodId:'relay',payload:first});
-        await h.ok('/v1/contacts/requests/'+first.messageId+'/decision',b,'POST',{requesterMailboxId:a.accountId,expectedGeneration:1,status:'accepted',reply:null});
+        await h.ok('/v1/contacts/requests',a,'POST',{requestVersion:2,requestId:first.messageId,requesterAccountId:a.accountId,requesterAddressId:a.cardId,recipientAccountId:b.accountId,recipientAddressId:b.cardId,payload:first});
+        await h.ok('/v1/contacts/requests/'+first.messageId+'/decision',b,'POST',{requesterAccountId:a.accountId,expectedGeneration:1,status:'accepted',reply:null});
+        const token=(await h.ok('/v1/contacts/accounts/'+b.accountId,a)).connectionToken;
         for(let i=1;i<count;i++){
             const p={...payload('pending '+i),expiresAt};ids.push(p.messageId);
-            await h.ok('/v1/messages',a,'POST',{version:1,recipientMailboxId:b.accountId,contactGeneration:1,payload:p});
+            await h.ok('/v1/messages',a,'POST',{version:2,recipientAccountId:b.accountId,contactGeneration:1,connectionToken:token,payload:p});
         }
         for(let traversal=0;traversal<2;traversal++){
             const delivered=new Set();
@@ -93,9 +94,10 @@ for(const count of [9,64])test('SSE traverses all '+count+' pending messages wit
 });
 async function pendingPair(h,count){
     const a=await h.participant(),b=await h.participant(),p=payload('contact'),ids=[p.messageId];
-    await h.ok('/v1/contacts/requests',a,'POST',{requestId:p.messageId,cardId:b.cardId,methodId:'relay',payload:p});
-    await h.ok('/v1/contacts/requests/'+p.messageId+'/decision',b,'POST',{requesterMailboxId:a.accountId,expectedGeneration:1,status:'accepted',reply:null});
-    for(let i=1;i<count;i++){const next=payload('message '+i);ids.push(next.messageId);await h.ok('/v1/messages',a,'POST',{version:1,recipientMailboxId:b.accountId,contactGeneration:1,payload:next});}
+    await h.ok('/v1/contacts/requests',a,'POST',{requestVersion:2,requestId:p.messageId,requesterAccountId:a.accountId,requesterAddressId:a.cardId,recipientAccountId:b.accountId,recipientAddressId:b.cardId,payload:p});
+    await h.ok('/v1/contacts/requests/'+p.messageId+'/decision',b,'POST',{requesterAccountId:a.accountId,expectedGeneration:1,status:'accepted',reply:null});
+    const token=(await h.ok('/v1/contacts/accounts/'+b.accountId,a)).connectionToken;
+    for(let i=1;i<count;i++){const next=payload('message '+i);ids.push(next.messageId);await h.ok('/v1/messages',a,'POST',{version:2,recipientAccountId:b.accountId,contactGeneration:1,connectionToken:token,payload:next});}
     return {a,b,ids};
 }
 async function controlledStream(h,owner,write){
@@ -116,8 +118,8 @@ for(const transition of ['ACK','block'])test('SSE takes a fresh D1 snapshot afte
             frames.push(frame);
             if(!changed&&frame.includes('id: '+ids[0])){
                 changed=true;
-                if(transition==='ACK')await h.ok('/v1/inbox/'+ids[1]+'/ack',b,'POST',{senderMailboxId:a.accountId});
-                else await h.ok('/v1/contacts/blocks',b,'PUT',{peerMailboxId:a.accountId,expectedGeneration:1});
+                if(transition==='ACK')await h.ok('/v1/inbox/'+ids[1]+'/ack',b,'POST',{senderAccountId:a.accountId});
+                else await h.ok('/v1/contacts/blocks',b,'PUT',{peerAccountId:a.accountId,expectedGeneration:1});
             }
         });
         await completion;assert.equal(changed,true);

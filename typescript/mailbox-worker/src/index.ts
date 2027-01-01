@@ -27,7 +27,6 @@ import { ownerAction, ownerOverview, type OwnerAction, type OwnerActionResult, t
 import { directory, directoryAgentCard, mutateAddress, ownedAddresses } from './contacts/addresses';
 import { checkAgentCard, publishAgentCard } from './contacts/agent-cards.ts';
 import { verifyAgentCard } from './contacts/agent-card-verify.ts';
-import { putCard } from './contacts/cards';
 import { deleteContact, ownContacts } from './contacts/contact-links';
 import { decide, requestContact, setBlocked } from './contacts/contacts';
 
@@ -125,7 +124,7 @@ async function handle(request: Request, env: Env, context: Context): Promise<Res
             if (method === 'POST' && url.pathname === '/v1/token') return await issueAgentToken(env,request);
             // Owner recovery authenticates with the owner-issued code plus the new key's DPoP proof; the agent may have no usable key.
             if (method === 'POST' && url.pathname === '/v1/key-requests') return json(await recoverAgentKey(env,request,await body(request)));
-            if(env.RECOVERY_READ_ONLY!=='true'&&method==='GET'&&['/v1/directory','/v1/directory/address','/v1/contacts/cards','/v1/contacts/card'].includes(url.pathname))await publicReadRate(env,request);
+            if(env.RECOVERY_READ_ONLY!=='true'&&method==='GET'&&['/v1/directory','/v1/directory/address'].includes(url.pathname))await publicReadRate(env,request);
             // The Agent Card is public, anonymous and agent-declared; it is served as stored, never as verified.
             const cardRoute = method === 'GET' ? /^\/v1\/directory\/address\/([^/]+)\/agent-card\.json$/.exec(url.pathname) : null;
             if (cardRoute) {
@@ -135,7 +134,6 @@ async function handle(request: Request, env: Env, context: Context): Promise<Res
             }
             const account = await authenticateAgent(env,request);
             if (method === 'GET' && ['/v1/directory','/v1/directory/address'].includes(url.pathname)) return json(await atomic(env.db,tx => directory(tx,url)));
-            if (method === 'GET' && ['/v1/contacts/cards','/v1/contacts/card'].includes(url.pathname)) return json(await atomic(env.db,tx => read(tx,url,account?.accountId ?? null)));
             if (!account) fail(401,'unauthenticated');
             // A2A v1.0 SendMessage (JSON-RPC) to a public address, from an accepted contact of its owner.
             const a2aRoute = /^\/a2a\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(url.pathname);
@@ -181,11 +179,6 @@ async function handle(request: Request, env: Env, context: Context): Promise<Res
                 if (method === 'DELETE') return json(await deletePushSecret(env,account.accountId,pushSecret[1]));
                 fail(404,'unavailable');
             }
-            const match = url.pathname.match(/^\/(inbox|outbox)\/([^/]+)$/);
-            if (match) {
-                if (decodeURIComponent(match[2]) !== account.accountId) fail(404,'unavailable');
-                url.pathname = match[1] === 'outbox' && method === 'POST' ? '/v1/messages' : '/v1/'+match[1];
-            }
             const owner = account.accountId;
             if(method==='GET'&&url.pathname==='/v1/contacts')return json(await atomic(env.db,tx=>ownContacts(tx,owner,url)));
             const contact=url.pathname.match(/^\/v1\/contacts\/accounts\/([^/]+)$/);
@@ -203,7 +196,6 @@ async function handle(request: Request, env: Env, context: Context): Promise<Res
             if(input?.reply!==undefined&&input.reply!==null)validatePayload(input.reply);
             await sweep(env);
             return json(await atomic(env.db,async tx => {
-                if (method === 'PUT' && url.pathname === '/v1/contacts/cards') return putCard(tx,owner,input);
                 if (method === 'POST' && url.pathname === '/v1/contacts/requests') return requestContact(tx,owner,input);
                 const decision = url.pathname.match(/^\/v1\/contacts\/requests\/([^/]+)\/decision$/);
                 if (method === 'POST' && decision) return decide(tx,owner,decision[1],input);

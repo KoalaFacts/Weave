@@ -52,7 +52,7 @@ export class BrowserFixture {
             }
             let response;
             try {
-                const send = request.method() === 'POST' && url.pathname.startsWith('/outbox/');
+                const send = request.method() === 'POST' && url.pathname === '/v1/messages';
                 if (send) {
                     assert.ok(messages.length < 10, 'Unexpected send loop.');
                     messages.push(request.postDataJSON());

@@ -37,7 +37,7 @@ test('two isolated real HTTP MCP clients preserve two pending messages over both
             introduction={...args,requestId:serverId(),requesterAccountId:owner,status:'pending'};value={request:{requestId:introduction.requestId},generation:exactGeneration};}
         else if(name==='list_my_contact_requests')value={items:owner===bob&&introduction?[{requestId:introduction.requestId,status:introduction.status}]:[],nextCursor:null};
         else if(name==='decide_contact'){assert.equal(owner,bob);accepted=true;introduction.status='accepted';value={status:'accepted'};}
-        else if(name==='get_my_channel'){assert.ok(accepted);value={generation:exactGeneration,isBlockedByMailbox:false,isBlockedByPeer:false};}
+        else if(name==='get_my_channel'){assert.ok(accepted);value={generation:exactGeneration,isBlockedByAccount:false,isBlockedByPeer:false};}
         else if(name==='list_my_contacts')value={items:accepted?[{accountId:owner===alice?bob:alice,canSend:true}]:[],nextCursor:null};
         else if(name==='send_message'){
             assert.ok(accepted);assert.equal(args.contactGeneration,exactGeneration);

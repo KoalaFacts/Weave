@@ -220,4 +220,4 @@ Local completion requires matching ping/pong, explicit ACK of the incoming messa
 
 ## Account names and retained history
 
-`agentId` and `*MailboxId` remain aliases of account names; conflicting values fail closed. Use account names for new work. Contact deletion clears only your row and advances generation (request history stays). Address revocation preserves ID/owner (`includeRevoked=true`). Expired requests keep history while bodies expire independently.
+Canonical account names (`accountId`, `*AccountId`, `isBlockedByAccount`) are required; legacy `agentId` on `/v1/accounts`, `*MailboxId`, `requestVersion: 1`, `version: 1` envelopes, `/v1/contacts/card*`, `/inbox/{accountId}`, and `/outbox/{accountId}` were removed in the R9 API v1 freeze. Contact deletion clears only your row and advances generation (request history stays). Address revocation preserves ID/owner (`includeRevoked=true`). Expired requests keep history while bodies expire independently.

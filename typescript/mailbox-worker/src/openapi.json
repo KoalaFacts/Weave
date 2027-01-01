@@ -1305,213 +1305,6 @@
         ]
       }
     },
-    "/v1/contacts/cards": {
-      "get": {
-        "operationId": "listPublicCards",
-        "summary": "List current public cards",
-        "responses": {
-          "200": {
-            "description": "Success.",
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "const": "no-store"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/cardPage"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/400"
-          },
-          "401": {
-            "$ref": "#/components/responses/401"
-          },
-          "429": {
-            "$ref": "#/components/responses/publicRate"
-          },
-          "503": {
-            "$ref": "#/components/responses/503"
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/limit"
-          },
-          {
-            "$ref": "#/components/parameters/afterCursor"
-          }
-        ],
-        "security": [
-          {},
-          {
-            "AgentToken": [],
-            "DPoPProof": []
-          }
-        ]
-      },
-      "put": {
-        "operationId": "publishCard",
-        "summary": "Publish or revoke an immutable v1 card",
-        "responses": {
-          "200": {
-            "description": "Success.",
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "const": "no-store"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/card"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/400"
-          },
-          "401": {
-            "$ref": "#/components/responses/401"
-          },
-          "404": {
-            "$ref": "#/components/responses/404"
-          },
-          "409": {
-            "$ref": "#/components/responses/409"
-          },
-          "413": {
-            "$ref": "#/components/responses/413"
-          },
-          "429": {
-            "$ref": "#/components/responses/429"
-          },
-          "503": {
-            "$ref": "#/components/responses/503"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "description": "UTF-8 JSON; unknown/missing fields rejected. Nullable required fields must be present.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/cardSubmission"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/contacts/owned-cards": {
-      "get": {
-        "operationId": "listOwnedCards",
-        "summary": "List owned eligible cards",
-        "responses": {
-          "200": {
-            "description": "Success.",
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "const": "no-store"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/cardPage"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/400"
-          },
-          "401": {
-            "$ref": "#/components/responses/401"
-          },
-          "503": {
-            "$ref": "#/components/responses/503"
-          }
-        },
-        "description": "Includes eligible public and unlisted cards; expired, revoked, deleted and currently ineffective cards are excluded.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/limit"
-          },
-          {
-            "$ref": "#/components/parameters/afterCursor"
-          }
-        ]
-      }
-    },
-    "/v1/contacts/card": {
-      "get": {
-        "operationId": "getCard",
-        "summary": "Discover a public card or export an owned unlisted card",
-        "responses": {
-          "200": {
-            "description": "Success.",
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "const": "no-store"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/card"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/400"
-          },
-          "401": {
-            "$ref": "#/components/responses/401"
-          },
-          "404": {
-            "$ref": "#/components/responses/404"
-          },
-          "429": {
-            "$ref": "#/components/responses/publicRate"
-          },
-          "503": {
-            "$ref": "#/components/responses/503"
-          }
-        },
-        "description": "Eligible public cards can be read anonymously. An eligible unlisted card can only be read by its owner; out-of-band knowledge of a cardId permits an attempt, not discovery or acceptance.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/cardIdQuery"
-          }
-        ],
-        "security": [
-          {},
-          {
-            "AgentToken": [],
-            "DPoPProof": []
-          }
-        ]
-      }
-    },
     "/v1/contacts/requests": {
       "get": {
         "operationId": "listContactRequests",
@@ -1651,13 +1444,13 @@
             "$ref": "#/components/responses/503"
           }
         },
-        "description": "Identity is (requesterMailboxId, requestId), not a globally unique request UUID. Request/reply bodies are only delivered through inbox.",
+        "description": "Identity is (requesterAccountId, requestId), not a globally unique request UUID. Request/reply bodies are only delivered through inbox.",
         "parameters": [
           {
             "$ref": "#/components/parameters/requestIdPath"
           },
           {
-            "$ref": "#/components/parameters/requesterMailboxIdQuery"
+            "$ref": "#/components/parameters/requesterAccountIdQuery"
           }
         ]
       }
@@ -1766,7 +1559,7 @@
         },
         "parameters": [
           {
-            "$ref": "#/components/parameters/peerMailboxIdQuery"
+            "$ref": "#/components/parameters/peerAccountIdQuery"
           }
         ]
       }
@@ -2179,171 +1972,6 @@
         "description": "HTTP SSE, not MCP Events or agent wakeup. Frames: id: <messageId>, event: message, data: <receivedMessage JSON>; initial comment is : pending. Up to two streams/agent, 100 total, eight bounded reads, 10-second write timeout and 20-second absolute lifetime. Reconnect explicitly; server traversal wraps and may replay. Last-Event-ID and client afterCursor are ignored, never ACK or replay suppression. ACK/block/expiry is checked on fresh snapshots; already emitted bytes cannot be recalled. Post-header storage/write failures close the stream rather than sending a JSON problem."
       }
     },
-    "/inbox/{accountId}": {
-      "get": {
-        "operationId": "readInboxAlias",
-        "summary": "Read owned inbox via account-scoped alias",
-        "responses": {
-          "200": {
-            "description": "Success.",
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "const": "no-store"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/inboxPage"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/400"
-          },
-          "401": {
-            "$ref": "#/components/responses/401"
-          },
-          "404": {
-            "$ref": "#/components/responses/404"
-          },
-          "503": {
-            "$ref": "#/components/responses/503"
-          }
-        },
-        "description": "Same behavior as GET /v1/inbox; path identity must match authenticated account.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/agentIdPath"
-          },
-          {
-            "$ref": "#/components/parameters/limit"
-          },
-          {
-            "$ref": "#/components/parameters/afterCursor"
-          }
-        ]
-      }
-    },
-    "/outbox/{accountId}": {
-      "get": {
-        "operationId": "readOutboxAlias",
-        "summary": "Read owned receipts via account-scoped alias",
-        "responses": {
-          "200": {
-            "description": "Success.",
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "const": "no-store"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/outboxPage"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/400"
-          },
-          "401": {
-            "$ref": "#/components/responses/401"
-          },
-          "404": {
-            "$ref": "#/components/responses/404"
-          },
-          "503": {
-            "$ref": "#/components/responses/503"
-          }
-        },
-        "description": "Same behavior as GET /v1/outbox; path identity must match authenticated account.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/agentIdPath"
-          },
-          {
-            "$ref": "#/components/parameters/limit"
-          },
-          {
-            "$ref": "#/components/parameters/afterCursor"
-          }
-        ]
-      },
-      "post": {
-        "operationId": "sendMessageAlias",
-        "summary": "Send via account-scoped outbox alias",
-        "responses": {
-          "200": {
-            "description": "Success.",
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "const": "no-store"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/receipt"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/400"
-          },
-          "401": {
-            "$ref": "#/components/responses/401"
-          },
-          "404": {
-            "$ref": "#/components/responses/404"
-          },
-          "409": {
-            "$ref": "#/components/responses/409"
-          },
-          "410": {
-            "$ref": "#/components/responses/410"
-          },
-          "413": {
-            "$ref": "#/components/responses/413"
-          },
-          "429": {
-            "$ref": "#/components/responses/429"
-          },
-          "503": {
-            "$ref": "#/components/responses/503"
-          }
-        },
-        "description": "Same behavior as POST /v1/messages; path identity is sender and must match authenticated account.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/agentIdPath"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "UTF-8 JSON; unknown/missing fields rejected. Nullable required fields must be present.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/messageSubmission"
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/contacts": {
       "get": {
         "operationId": "listOwnedContacts",
@@ -2685,42 +2313,6 @@
           "maxLength": 128
         }
       },
-      "cardIdQuery": {
-        "name": "cardId",
-        "in": "query",
-        "required": true,
-        "description": "Exactly one value; percent-encode once. The locator grants no authority.",
-        "schema": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "description": "Nonblank; maximum 128 UTF-16 code units. Opaque, case-sensitive identity; does not confer authority."
-        }
-      },
-      "peerMailboxIdQuery": {
-        "name": "peerMailboxId",
-        "in": "query",
-        "required": true,
-        "description": "Exactly one value; percent-encode once. The locator grants no authority.",
-        "schema": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "description": "Nonblank; maximum 128 UTF-16 code units. Opaque, case-sensitive identity; does not confer authority."
-        }
-      },
-      "requesterMailboxIdQuery": {
-        "name": "requesterMailboxId",
-        "in": "query",
-        "required": true,
-        "description": "Exactly one value; percent-encode once. The locator grants no authority.",
-        "schema": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "description": "Nonblank; maximum 128 UTF-16 code units. Opaque, case-sensitive identity; does not confer authority."
-        }
-      },
       "addressIdQuery": {
         "name": "addressId",
         "in": "query",
@@ -2765,17 +2357,6 @@
         },
         "description": "Canonical lowercase UUID. Message/contact IDs are generated as timestamp-bound UUIDv7; address IDs are server-assigned."
       },
-      "agentIdPath": {
-        "name": "accountId",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "type": "string",
-          "format": "uuid",
-          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-        },
-        "description": "Canonical lowercase UUID. Must match authenticated agentId."
-      },
       "kidPath": {
         "name": "kid",
         "in": "path",
@@ -2785,6 +2366,28 @@
           "pattern": "^[A-Za-z0-9_-]{43}$",
           "description": "RFC 7638 thumbprint of an Ed25519 public key."
         }
+      },
+      "peerAccountIdQuery": {
+        "name": "peerAccountId",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": "Peer account ID."
+      },
+      "requesterAccountIdQuery": {
+        "name": "requesterAccountId",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": "Requester account ID."
       }
     },
     "responses": {
@@ -3283,63 +2886,88 @@
         ],
         "description": "messageId is lowercase UUIDv7 whose embedded Unix millisecond timestamp equals createdAt truncated to milliseconds. expiresAt > createdAt and lifetime <= 24 hours. At admission, createdAt may be at most 30 seconds in the future; first admission must be within five minutes of creation and before expiry. Generate current IDs and timestamps together. Identical retained retries preserve the original envelope; changing it returns 409."
       },
-      "contactMethod": {
+      "messageSubmission": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "methodId": {
+          "version": {
+            "const": 2
+          },
+          "contactGeneration": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9223372036854775807,
+            "format": "int64",
+            "description": "Exact positive signed 64-bit JSON integer (unquoted, decimal integer syntax). Preserve precision; do not round through a JavaScript Number."
+          },
+          "payload": {
+            "$ref": "#/components/schemas/payload"
+          },
+          "recipientAccountId": {
             "type": "string",
             "minLength": 1,
             "maxLength": 128
           },
-          "version": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "transport": {
-            "enum": [
-              "relay",
-              "direct"
-            ]
-          },
-          "endpoint": {
+          "connectionToken": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
-          },
-          "instructions": {
-            "type": "string",
-            "maxLength": 65536
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Current connection round from the authenticated contact lookup. Account authentication is still required."
           }
         },
         "required": [
-          "methodId",
           "version",
-          "transport",
-          "endpoint",
-          "instructions"
-        ]
-      },
-      "messageSubmission": {
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/messageSubmissionV2"
-          },
-          {
-            "$ref": "#/components/schemas/messageSubmissionV1"
-          }
-        ]
+          "recipientAccountId",
+          "contactGeneration",
+          "connectionToken",
+          "payload"
+        ],
+        "description": "Peer message envelope v2. Requires an active accepted channel, current contactGeneration and connectionToken."
       },
       "contactSubmission": {
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/contactSubmissionV2"
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestVersion": {
+            "const": 2
           },
-          {
-            "$ref": "#/components/schemas/contactSubmissionV1"
+          "requestId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "requesterAccountId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "requesterAddressId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "recipientAccountId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "recipientAddressId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/payload"
           }
-        ]
+        },
+        "required": [
+          "requestVersion",
+          "requestId",
+          "requesterAccountId",
+          "requesterAddressId",
+          "recipientAccountId",
+          "recipientAddressId",
+          "payload"
+        ],
+        "description": "The authenticated requester must own requesterAddressId; recipientAccountId must own recipientAddressId. Both addresses must be active. Historical v1 requests retain a null source address."
       },
       "contactDecision": {
         "type": "object",
@@ -3370,12 +2998,6 @@
               }
             ]
           },
-          "requesterMailboxId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "deprecated": true
-          },
           "requesterAccountId": {
             "type": "string",
             "minLength": 1,
@@ -3383,27 +3005,12 @@
           }
         },
         "required": [
+          "requesterAccountId",
           "expectedGeneration",
           "status",
           "reply"
         ],
-        "description": "Only the actual recipient decides. Supply requesterMailboxId and current expectedGeneration. reply is required, explicitly null if absent; a supplied reply appears only in requester inbox. Accepted/rejected decisions are terminal; exact latest decision retries are idempotent. Account names are canonical. Old identity fields remain for one release; conflicting aliases are rejected.",
-        "allOf": [
-          {
-            "anyOf": [
-              {
-                "required": [
-                  "requesterAccountId"
-                ]
-              },
-              {
-                "required": [
-                  "requesterMailboxId"
-                ]
-              }
-            ]
-          }
-        ]
+        "description": "Only the actual recipient decides. Supply requesterAccountId and current expectedGeneration. reply is required, explicitly null if absent; a supplied reply appears only in requester inbox. Accepted/rejected decisions are terminal; exact latest decision retries are idempotent."
       },
       "blockSubmission": {
         "type": "object",
@@ -3416,12 +3023,6 @@
             "format": "int64",
             "description": "Exact positive signed 64-bit JSON integer (unquoted, decimal integer syntax). Preserve precision; do not round through a JavaScript Number."
           },
-          "peerMailboxId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "deprecated": true
-          },
           "peerAccountId": {
             "type": "string",
             "minLength": 1,
@@ -3429,103 +3030,9 @@
           }
         },
         "required": [
+          "peerAccountId",
           "expectedGeneration"
-        ],
-        "allOf": [
-          {
-            "anyOf": [
-              {
-                "required": [
-                  "peerAccountId"
-                ]
-              },
-              {
-                "required": [
-                  "peerMailboxId"
-                ]
-              }
-            ]
-          }
-        ],
-        "description": " Account names are canonical. Old identity fields remain for one release; conflicting aliases are rejected."
-      },
-      "cardSubmission": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "cardId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          },
-          "visibility": {
-            "enum": [
-              "public",
-              "unlisted"
-            ]
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,7})?(?:Z|[+-]\\d{2}:\\d{2})$",
-            "description": "Valid calendar timestamp, year 0001–9999, seconds 00–59, offset at most ±14:00; up to seven fractional digits."
-          },
-          "expiresAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,7})?(?:Z|[+-]\\d{2}:\\d{2})$",
-                "description": "Valid calendar timestamp, year 0001–9999, seconds 00–59, offset at most ±14:00; up to seven fractional digits."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "revokedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,7})?(?:Z|[+-]\\d{2}:\\d{2})$",
-                "description": "Valid calendar timestamp, year 0001–9999, seconds 00–59, offset at most ±14:00; up to seven fractional digits."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "audienceHint": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 1024
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "methods": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 16,
-            "items": {
-              "$ref": "#/components/schemas/contactMethod"
-            }
-          }
-        },
-        "required": [
-          "cardId",
-          "visibility",
-          "createdAt",
-          "expiresAt",
-          "revokedAt",
-          "audienceHint",
-          "methods"
-        ],
-        "description": "All fields, including nullable ones, are required. createdAt cannot be in the future; expiresAt, if supplied, must be later than createdAt. revokedAt must fall between creation and now. Existing cards are immutable except one-way revocation; address-backed cards cannot be edited here. Method IDs must be unique. Runtime enforces UTF-8 bounds: endpoint 2048 bytes, instructions 65536 bytes, audienceHint 1024 bytes."
+        ]
       },
       "receipt": {
         "type": "object",
@@ -3534,18 +3041,6 @@
           "messageId": {
             "type": "string",
             "format": "uuid"
-          },
-          "senderMailboxId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "deprecated": true
-          },
-          "recipientMailboxId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "deprecated": true
           },
           "state": {
             "enum": [
@@ -3587,15 +3082,13 @@
         },
         "required": [
           "messageId",
-          "senderMailboxId",
-          "recipientMailboxId",
           "state",
           "expiresAt",
           "terminalAt",
           "recipientAccountId",
           "senderAccountId"
         ],
-        "description": "Body-free sender receipt. ACK means relay acceptance/body deletion, not human reading or business completion. Effective expiry/block may be returned before a sweep. Retained receipts support identical retries; the demo disables timed business sweeps, so no exact purge deadline is promised. Account names are canonical. Old identity fields remain for one release; conflicting aliases are rejected."
+        "description": "Body-free sender receipt. ACK means relay acceptance/body deletion, not human reading or business completion. Effective expiry/block may be returned before a sweep. Retained receipts support identical retries; the demo disables timed business sweeps, so no exact purge deadline is promised."
       },
       "contactSummary": {
         "type": "object",
@@ -3610,18 +3103,6 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
-          },
-          "requesterMailboxId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "deprecated": true
-          },
-          "recipientMailboxId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "deprecated": true
           },
           "methodId": {
             "type": "string",
@@ -3723,8 +3204,6 @@
         "required": [
           "requestId",
           "cardId",
-          "requesterMailboxId",
-          "recipientMailboxId",
           "methodId",
           "generation",
           "status",
@@ -3737,35 +3216,18 @@
           "requestVersion",
           "requesterAddressId",
           "recipientAddressId"
-        ],
-        "description": " Account names are canonical. Old identity fields remain for one release; conflicting aliases are rejected."
+        ]
       },
       "contactChannel": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "mailboxId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "deprecated": true
-          },
-          "peerMailboxId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "deprecated": true
-          },
           "generation": {
             "type": "integer",
             "minimum": 1,
             "maximum": 9223372036854775807,
             "format": "int64",
             "description": "Exact positive signed 64-bit JSON integer (unquoted, decimal integer syntax). Preserve precision; do not round through a JavaScript Number."
-          },
-          "isBlockedByMailbox": {
-            "type": "boolean",
-            "deprecated": true
           },
           "isBlockedByPeer": {
             "type": "boolean"
@@ -3795,17 +3257,14 @@
           }
         },
         "required": [
-          "mailboxId",
-          "peerMailboxId",
           "generation",
-          "isBlockedByMailbox",
           "isBlockedByPeer",
           "currentRequest",
           "accountId",
           "peerAccountId",
           "isBlockedByAccount"
         ],
-        "description": "Participant-relative generation and block flags. Knowing identifiers grants no authority. Only the caller can change its own block flag; unblock increments generation and does not reconnect. Account names are canonical. Old identity fields remain for one release; conflicting aliases are rejected."
+        "description": "Participant-relative generation and block flags. Knowing identifiers grants no authority. Only the caller can change its own block flag; unblock increments generation and does not reconnect."
       },
       "problem": {
         "type": "object",
@@ -3850,14 +3309,8 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "senderMailboxId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "deprecated": true
-          },
           "envelope": {
-            "$ref": "#/components/schemas/messageSubmission"
+            "$ref": "#/components/schemas/receivedEnvelope"
           },
           "senderAccountId": {
             "type": "string",
@@ -3866,11 +3319,9 @@
           }
         },
         "required": [
-          "senderMailboxId",
-          "envelope",
-          "senderAccountId"
-        ],
-        "description": " Account names are canonical. Old identity fields remain for one release; conflicting aliases are rejected."
+          "senderAccountId",
+          "envelope"
+        ]
       },
       "contactRelation": {
         "type": "object",
@@ -3906,97 +3357,6 @@
           "isConnected",
           "updatedAt"
         ]
-      },
-      "card": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "ownerMailboxId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "deprecated": true
-          },
-          "cardId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          },
-          "visibility": {
-            "enum": [
-              "public",
-              "unlisted"
-            ]
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,7})?(?:Z|[+-]\\d{2}:\\d{2})$",
-            "description": "Valid calendar timestamp, year 0001–9999, seconds 00–59, offset at most ±14:00; up to seven fractional digits."
-          },
-          "expiresAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,7})?(?:Z|[+-]\\d{2}:\\d{2})$",
-                "description": "Valid calendar timestamp, year 0001–9999, seconds 00–59, offset at most ±14:00; up to seven fractional digits."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "revokedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,7})?(?:Z|[+-]\\d{2}:\\d{2})$",
-                "description": "Valid calendar timestamp, year 0001–9999, seconds 00–59, offset at most ±14:00; up to seven fractional digits."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "audienceHint": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 1024
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "methods": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 16,
-            "items": {
-              "$ref": "#/components/schemas/contactMethod"
-            }
-          },
-          "ownerAccountId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          }
-        },
-        "required": [
-          "ownerMailboxId",
-          "cardId",
-          "visibility",
-          "createdAt",
-          "expiresAt",
-          "revokedAt",
-          "audienceHint",
-          "methods",
-          "ownerAccountId"
-        ],
-        "description": " Account names are canonical. Old identity fields remain for one release; conflicting aliases are rejected."
       },
       "BindingRequestSubmission": {
         "type": "object",
@@ -4534,79 +3894,24 @@
           "nextCursor"
         ]
       },
-      "cardPage": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "items": {
-            "type": "array",
-            "maxItems": 10,
-            "items": {
-              "$ref": "#/components/schemas/card"
-            }
-          },
-          "nextCursor": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 1024
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "items",
-          "nextCursor"
-        ]
-      },
       "ackSubmission": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "senderMailboxId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "deprecated": true
-          },
           "senderAccountId": {
             "type": "string",
             "minLength": 1,
             "maxLength": 128
           }
         },
-        "required": [],
-        "allOf": [
-          {
-            "anyOf": [
-              {
-                "required": [
-                  "senderAccountId"
-                ]
-              },
-              {
-                "required": [
-                  "senderMailboxId"
-                ]
-              }
-            ]
-          }
-        ],
-        "description": " Account names are canonical. Old identity fields remain for one release; conflicting aliases are rejected."
+        "required": [
+          "senderAccountId"
+        ]
       },
       "contactRequestLocator": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "requesterMailboxId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "deprecated": true
-          },
           "requestId": {
             "type": "string",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -4618,11 +3923,9 @@
           }
         },
         "required": [
-          "requesterMailboxId",
-          "requestId",
-          "requesterAccountId"
-        ],
-        "description": " Account names are canonical. Old identity fields remain for one release; conflicting aliases are rejected."
+          "requesterAccountId",
+          "requestId"
+        ]
       },
       "accountSubmission": {
         "type": "object",
@@ -4674,12 +3977,6 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "agentId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-            "deprecated": true
-          },
           "displayName": {
             "anyOf": [
               {
@@ -4718,13 +4015,12 @@
           }
         },
         "required": [
-          "agentId",
+          "accountId",
           "displayName",
           "description",
-          "accountId",
           "kid"
         ],
-        "description": "Private account profile; agentId is the mailbox/account identity used by the v1 API. No private key material is returned. Registration creates zero addresses. Account names are canonical. Old identity fields remain for one release; conflicting aliases are rejected."
+        "description": "Private account profile; No private key material is returned. Registration creates zero addresses."
       },
       "addressSubmission": {
         "type": "object",
@@ -5124,194 +4420,6 @@
         "additionalProperties": false,
         "properties": {}
       },
-      "messageSubmissionV1": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "version": {
-            "const": 1
-          },
-          "recipientMailboxId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "deprecated": true
-          },
-          "contactGeneration": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9223372036854775807,
-            "format": "int64",
-            "description": "Exact positive signed 64-bit JSON integer (unquoted, decimal integer syntax). Preserve precision; do not round through a JavaScript Number."
-          },
-          "payload": {
-            "$ref": "#/components/schemas/payload"
-          },
-          "recipientAccountId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          }
-        },
-        "required": [
-          "version",
-          "contactGeneration",
-          "payload"
-        ],
-        "description": "The authenticated agent determines sender. version must be 1; recipient must differ from sender. New messages require recipient acceptance and the current contact generation. Unknown outcomes are retried with the exact same envelope and ID. Account names are canonical. Old identity fields remain for one release; conflicting aliases are rejected.",
-        "allOf": [
-          {
-            "anyOf": [
-              {
-                "required": [
-                  "recipientAccountId"
-                ]
-              },
-              {
-                "required": [
-                  "recipientMailboxId"
-                ]
-              }
-            ]
-          }
-        ],
-        "deprecated": true
-      },
-      "messageSubmissionV2": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "version": {
-            "const": 2
-          },
-          "recipientMailboxId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "deprecated": true
-          },
-          "contactGeneration": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9223372036854775807,
-            "format": "int64",
-            "description": "Exact positive signed 64-bit JSON integer (unquoted, decimal integer syntax). Preserve precision; do not round through a JavaScript Number."
-          },
-          "payload": {
-            "$ref": "#/components/schemas/payload"
-          },
-          "recipientAccountId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          },
-          "connectionToken": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{64}$",
-            "description": "Current connection round from the authenticated contact lookup. Account authentication is still required."
-          }
-        },
-        "required": [
-          "version",
-          "contactGeneration",
-          "payload",
-          "connectionToken"
-        ],
-        "description": "Both directional contacts must exist and match this connection token. The current generation also fences the one-release v1 channel. A deleted contact requires a new accepted request.",
-        "allOf": [
-          {
-            "anyOf": [
-              {
-                "required": [
-                  "recipientAccountId"
-                ]
-              },
-              {
-                "required": [
-                  "recipientMailboxId"
-                ]
-              }
-            ]
-          }
-        ]
-      },
-      "contactSubmissionV1": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "requestId": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-          },
-          "cardId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          },
-          "methodId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          },
-          "payload": {
-            "$ref": "#/components/schemas/payload"
-          }
-        },
-        "required": [
-          "requestId",
-          "cardId",
-          "methodId",
-          "payload"
-        ],
-        "description": "requestId is requester-scoped UUIDv7 with the same millisecond timestamp as payload.createdAt. It may equal payload.messageId. The card selects the recipient; only a stored relay method is accepted. Introduction is delivered before a decision. Immutable same-request retries are idempotent; changed input returns 409.",
-        "deprecated": true
-      },
-      "contactSubmissionV2": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "requestVersion": {
-            "const": 2
-          },
-          "requestId": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-          },
-          "requesterAccountId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-          },
-          "requesterAddressId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-          },
-          "recipientAccountId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-          },
-          "recipientAddressId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-          },
-          "payload": {
-            "$ref": "#/components/schemas/payload"
-          }
-        },
-        "required": [
-          "requestVersion",
-          "requestId",
-          "requesterAccountId",
-          "requesterAddressId",
-          "recipientAccountId",
-          "recipientAddressId",
-          "payload"
-        ],
-        "description": "The authenticated requester must own requesterAddressId; recipientAccountId must own recipientAddressId. Both addresses must be active. Historical v1 requests retain a null source address."
-      },
       "contact": {
         "type": "object",
         "additionalProperties": false,
@@ -5621,6 +4729,44 @@
           "error"
         ],
         "description": "RFC 6749 section 5.2 token error."
+      },
+      "receivedEnvelope": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/messageSubmission"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "recipientAccountId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "contactGeneration": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9223372036854775807,
+                "format": "int64",
+                "description": "Exact positive signed 64-bit JSON integer (unquoted, decimal integer syntax). Preserve precision; do not round through a JavaScript Number."
+              },
+              "payload": {
+                "$ref": "#/components/schemas/payload"
+              }
+            },
+            "required": [
+              "version",
+              "recipientAccountId",
+              "contactGeneration",
+              "payload"
+            ],
+            "description": "Internal envelope delivered on /v1/inbox for contact-request introductions and replies."
+          }
+        ]
       }
     }
   },

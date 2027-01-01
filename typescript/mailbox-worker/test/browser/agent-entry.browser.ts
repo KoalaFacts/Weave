@@ -21,7 +21,7 @@ test('real browser creates an inert nonsecret invitation and preserves the run a
         await page.locator('#invitationAddress option[value="'+address.addressId+'"]').waitFor({state:'attached'});
         await page.locator('#invitationAddress').selectOption(address.addressId);await page.locator('#buildInvitation').click();
         const original=await page.locator('#invitationCard').inputValue(),card=JSON.parse(original);
-        assert.equal(card.peerAccountId,account.agentId);assert.equal(card.peerAddressId,address.addressId);assert.equal(card.origin,origin);assert.ok(!original.includes(account.key.privateJwk.d));
+        assert.equal(card.peerAccountId,account.accountId);assert.equal(card.peerAddressId,address.addressId);assert.equal(card.origin,origin);assert.ok(!original.includes(account.key.privateJwk.d));
         assert.equal(await page.locator('#invitationBuilder img').count(),0);
         await page.locator('#buildInvitation').click();assert.equal(await page.locator('#invitationCard').inputValue(),original);
         await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin});await page.locator('#copyInvitation').click();

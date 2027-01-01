@@ -34,14 +34,14 @@ export async function admit(tx: Transaction,sender: string,e: any,purpose: numbe
         SELECT (SELECT count(*) FROM mailbox_records) total,
         (SELECT count(*) FROM live WHERE recipient_account_id=?) pending,
         (SELECT sum(payload_size) FROM live) bytes`)
-        .bind(now,low,high,high,low,e.recipientMailboxId).first<{total:number;pending:number;bytes:number}>();
+        .bind(now,low,high,high,low,e.recipientAccountId).first<{total:number;pending:number;bytes:number}>();
     const size = atob(e.payload.bytes).length;
     if (!quota || quota.total >= 8000 || quota.pending >= 64 || (quota.bytes ?? 0) + size > 33554432) fail(429,'capacity');
-    const receipt = { messageId:e.payload.messageId,senderMailboxId:sender,recipientMailboxId:e.recipientMailboxId,state:'pending',expiresAt:e.payload.expiresAt,terminalAt:null };
+    const receipt = { messageId:e.payload.messageId,senderMailboxId:sender,recipientMailboxId:e.recipientAccountId,state:'pending',expiresAt:e.payload.expiresAt,terminalAt:null };
     tx.put('message',sender,e.payload.messageId,{receipt,generation:e.contactGeneration,version:e.version,payload:e.payload,size,
-        expiresTicks:ticks(e.payload.expiresAt).toString(),fingerprint:digest,purpose,request,connectionToken:purpose===0?await connection(tx,sender,e.recipientMailboxId):null,
+        expiresTicks:ticks(e.payload.expiresAt).toString(),fingerprint:digest,purpose,request,connectionToken:purpose===0?await connection(tx,sender,e.recipientAccountId):null,
         fingerprintScheme:e.version===2?'account-envelope-v2':'legacy-envelope-v1'});
-    if (purpose === 0) tx.wakes.push({recipientAccountId:e.recipientMailboxId,messageId:e.payload.messageId,senderAccountId:sender,payload:e.payload});
+    if (purpose === 0) tx.wakes.push({recipientAccountId:e.recipientAccountId,messageId:e.payload.messageId,senderAccountId:sender,payload:e.payload});
     return receipt;
 }
 export async function send(tx: Transaction,owner: string,e: any): Promise<any> {
@@ -52,14 +52,14 @@ export async function send(tx: Transaction,owner: string,e: any): Promise<any> {
         return terminalize(tx,existing);
     }
     validatePayload(e.payload,true);
-    const c = await readChannel(tx,owner,e.recipientMailboxId);
+    const c = await readChannel(tx,owner,e.recipientAccountId);
     if (!c || blocked(c)) fail(404,'unavailable');
     if (c.generation !== e.contactGeneration) fail(409,'conflict');
     const r = c.currentRequest && await tx.get('request',c.currentRequest.requesterMailboxId,c.currentRequest.requestId);
     if (!r || r.summary.status !== 'accepted' || !current(c,r.summary)) fail(404,'unavailable');
-    const token=await connection(tx,owner,e.recipientMailboxId);
+    const token=await connection(tx,owner,e.recipientAccountId);
     if(!token)fail(404,'unavailable');
-    if(e.version===2&&e.connectionToken!==token)fail(409,'conflict');
+    if(e.connectionToken!==token)fail(409,'conflict');
     // Only new message IDs reach this point, so a retry returns its receipt without consuming the hourly limit.
     await requireHourly(tx,'agent-send',owner,agentLimits[await agentTier(tx,owner)].messagesPerHour);
     return admit(tx,owner,e,0,null);
@@ -75,15 +75,15 @@ export async function sendWithResolvedConnection(tx: Transaction,owner: string,r
     if(existing&&(existing.version!==2||existing.purpose!==0||!existing.connectionToken))fail(409,'conflict');
     const token=existing?existing.connectionToken:await connection(tx,owner,recipient);
     if(!token)fail(404,'unavailable');
-    return send(tx,owner,{version:2,recipientMailboxId:recipient,contactGeneration:generation,connectionToken:token,payload});
+    return send(tx,owner,{version:2,recipientAccountId:recipient,contactGeneration:generation,connectionToken:token,payload});
 }
 export async function ack(tx: Transaction,owner: string,id: string,input: any): Promise<any> {
-    uuid(id); object(input,['senderMailboxId']); identity(input.senderMailboxId);
-    const m = await tx.get('message',input.senderMailboxId,id);
+    uuid(id); object(input,['senderAccountId']); identity(input.senderAccountId);
+    const m = await tx.get('message',input.senderAccountId,id);
     if (!m || m.receipt.recipientMailboxId !== owner) fail(404,'unavailable');
     let receipt = await effective(tx,m);
     if (receipt.state === 'pending') receipt = {...receipt,state:'acknowledged',terminalAt:nowText(tx)};
-    if (receipt.state !== m.receipt.state) tx.put('message',input.senderMailboxId,id,{...m,receipt,payload:null,size:0});
+    if (receipt.state !== m.receipt.state) tx.put('message',input.senderAccountId,id,{...m,receipt,payload:null,size:0});
     return receipt;
 }
 export async function invalidate(tx: Transaction,c: any,now: string): Promise<void> {

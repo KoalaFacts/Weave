@@ -49,7 +49,7 @@ test('retained recovery bundle reads post-cutover writes and performs no rate, c
         assert.equal((await h.ok('/v1/contacts/requests',a)).items.length,2);
         assert.equal((await h.ok('/v1/outbox/'+acked.messageId,a)).state,'acknowledged');
         assert.equal((await h.request('/v1/outbox/'+expired.messageId,a)).status,404);
-        await h.ok('/v1/directory');await h.ok('/v1/contacts/cards');
+        await h.ok('/v1/directory');
         for(const [path,owner,method,body] of [['/v1/addresses',c,'POST',{}],['/v1/inbox/events',b,'GET'],['/v1/contacts/requests/'+next.input.requestId+'/decision',b,'POST',next.decision],['/v1/inbox/'+acked.messageId+'/ack',b,'POST',{senderAccountId:a.accountId}]])assert.equal((await h.request(path,owner,method,body)).status,503);
         assert.equal((await (await h.mf.getWorker()).scheduled({scheduledTime:Date.now(),cron:'*/5 * * * *'})).outcome,'ok');
         assert.deepEqual(await snapshot(h.db),before,'Recovery must neither restore frozen state nor write during read-only service.');

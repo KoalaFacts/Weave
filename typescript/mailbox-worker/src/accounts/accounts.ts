@@ -42,7 +42,7 @@ async function newAccountId(tx: Transaction): Promise<string> {
     return accountId;
 }
 /** Self-registers an ownerless agent whose first key is the DPoP proof key; a retry with a live key returns its agent. */
-export async function registerAgent(env: Env, request: Request, input: unknown): Promise<{agentId: string; displayName: string | null; description: string | null; kid: string}> {
+export async function registerAgent(env: Env, request: Request, input: unknown): Promise<{accountId: string; displayName: string | null; description: string | null; kid: string}> {
     if (request.headers.has('Authorization')) fail();
     const proof = await verifyDpop(request,{now:epochSeconds()});
     if (!proof.ok) fail(401,'unauthenticated');
@@ -53,13 +53,13 @@ export async function registerAgent(env: Env, request: Request, input: unknown):
         if (existing) {
             if (existing.revokedAt !== null) fail(401,'unauthenticated');
             const a = await tx.get('account','',existing.accountId);
-            return {agentId:a.accountId,displayName:a.displayName,description:a.description,kid:existing.kid};
+            return {accountId:a.accountId,displayName:a.displayName,description:a.description,kid:existing.kid};
         }
         if (env.RECOVERY_READ_ONLY === 'true') fail(503,'maintenance',30);
         await admitSelfRegistration(tx,request);
         const accountId = await newAccountId(tx);
         tx.put('account','',accountId,{accountId,humanId:null,displayName,description});
         insertKey(tx,{kid:proof.jkt,accountId,jwk:proof.jwk,label,coolingUntil:null});
-        return {agentId:accountId,displayName,description,kid:proof.jkt};
+        return {accountId,displayName,description,kid:proof.jkt};
     });
 }

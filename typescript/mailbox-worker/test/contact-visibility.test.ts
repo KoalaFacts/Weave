@@ -10,17 +10,17 @@ test('pending contact persists for both participants across Worker restart and r
     const bindings={};
     let h=await start({persist,bindings});
     try {
-        const a=await h.register(),b=await h.participant(),outsider=await h.register();
+        const a=await h.participant(),b=await h.participant(),outsider=await h.register();
         const p=payload('Local fixture introduction');
-        const submission={requestId:p.messageId,cardId:b.cardId,methodId:'relay',payload:p};
+        const submission={requestVersion:2,requestId:p.messageId,requesterAccountId:a.accountId,requesterAddressId:a.cardId,recipientAccountId:b.accountId,recipientAddressId:b.cardId,payload:p};
         const relation=await h.ok('/v1/contacts/requests',a,'POST',submission);
         assert.equal(relation.request.status,'pending');
-        assert.equal(relation.request.recipientMailboxId,b.agentId);
+        assert.equal(relation.request.recipientAccountId,b.accountId);
         const stored=await h.db.prepare("SELECT requester_account_id,recipient_account_id,request_id,status FROM contact_requests WHERE request_id=?").bind(p.messageId).all();
         assert.equal(stored.results.length,1);
-        assert.equal(stored.results[0].requester_account_id,a.agentId);
-        assert.equal(stored.results[0].recipient_account_id,b.agentId);assert.equal(stored.results[0].request_id,p.messageId);assert.equal(stored.results[0].status,'pending');
-        const exact='/v1/contacts/requests/'+p.messageId+'?requesterMailboxId='+a.agentId;
+        assert.equal(stored.results[0].requester_account_id,a.accountId);
+        assert.equal(stored.results[0].recipient_account_id,b.accountId);assert.equal(stored.results[0].request_id,p.messageId);assert.equal(stored.results[0].status,'pending');
+        const exact='/v1/contacts/requests/'+p.messageId+'?requesterAccountId='+a.accountId;
         for(const participant of [a,b]) {
             assert.deepEqual(await h.ok(exact,participant),relation.request);
             assert.deepEqual(await h.ok('/v1/contacts/requests',participant),{items:[relation.request],nextCursor:null});
@@ -38,7 +38,7 @@ test('pending contact persists for both participants across Worker restart and r
         for(let i=0;i<2;i++) {
             const inbox=await h.ok('/v1/inbox',b);
             assert.equal(inbox.items.length,1);
-            assert.equal(inbox.items[0].senderMailboxId,a.agentId);
+            assert.equal(inbox.items[0].senderAccountId,a.accountId);
             assert.deepEqual(inbox.items[0].envelope.payload,p);
         }
         assert.equal(await h.db.prepare('SELECT token FROM mailbox_revision WHERE singleton=1').first('token'),revision);

@@ -99,9 +99,6 @@ test('new server rows share one operation time and unchanged address/card writes
         await h.ok('/v1/addresses/'+a.cardId,a,'PUT',{});
         assert.equal(await h.db.prepare('SELECT CAST(updated_at AS TEXT) at FROM account_addresses WHERE address_id=?').bind(a.cardId).first('at'),'123');
         assert.deepEqual(await h.db.prepare("SELECT CAST(updated_at AS TEXT) at,CAST(value AS TEXT) value FROM counters WHERE name='record-seq'").first(),before);
-        const card={cardId:'ordinary-noop',visibility:'unlisted',createdAt:new Date().toISOString(),expiresAt:null,revokedAt:null,audienceHint:null,methods:[{methodId:'relay',version:1,transport:'relay',endpoint:'https://example.invalid',instructions:''}]};
-        await h.ok('/v1/contacts/cards',a,'PUT',card);await h.db.prepare("UPDATE contact_cards SET updated_at=456 WHERE card_id='ordinary-noop'").run();
-        await h.ok('/v1/contacts/cards',a,'PUT',card);assert.equal(await h.db.prepare("SELECT CAST(updated_at AS TEXT) at FROM contact_cards WHERE card_id='ordinary-noop'").first('at'),'456');
     }finally{await h.close();}
 });
 

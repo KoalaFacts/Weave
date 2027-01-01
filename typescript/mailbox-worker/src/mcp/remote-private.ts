@@ -224,7 +224,7 @@ export async function executePrivateMcp(env:Env,origin:string,accountId:string,n
                 if(!request||request.summary.recipientMailboxId!==accountId)fail(404,'unavailable');
                 return relation(await readChannel(tx,accountId,requesterAccountId),request);
             },async()=>{
-                const result=await decide(tx,accountId,requestId,{requesterMailboxId:requesterAccountId,expectedGeneration,status,
+                const result=await decide(tx,accountId,requestId,{requesterAccountId:requesterAccountId,expectedGeneration,status,
                     reply:reply&&messagePayload(reply,tx.store.now)});
                 return {result,resultId:requestId};
             })))));
@@ -255,7 +255,7 @@ export async function executePrivateMcp(env:Env,origin:string,accountId:string,n
             if(typeof args.blocked!=='boolean')invalidField('blocked','must be true or false');
             const blocked=args.blocked;
             await sweep(env);
-            return json(withoutSecrets(await atomic(env.db,guarded(tx=>setBlocked(tx,accountId,{peerMailboxId:args.peerAccountId,expectedGeneration},blocked)))));
+            return json(withoutSecrets(await atomic(env.db,guarded(tx=>setBlocked(tx,accountId,{peerAccountId:args.peerAccountId,expectedGeneration},blocked)))));
         }
         if(name==='remove_contact'){
             parameters(args,['peerAccountId'],['peerAccountId']);
@@ -270,7 +270,7 @@ export async function executePrivateMcp(env:Env,origin:string,accountId:string,n
             parameters(args,['messageId','senderAccountId'],['messageId','senderAccountId']);
             checkUuid(args.messageId,'messageId');checkUuid(args.senderAccountId,'senderAccountId');
             await sweep(env);
-            return json(withoutSecrets(await atomic(env.db,guarded(tx=>ack(tx,accountId,args.messageId as string,{senderMailboxId:args.senderAccountId})))));
+            return json(withoutSecrets(await atomic(env.db,guarded(tx=>ack(tx,accountId,args.messageId as string,{senderAccountId:args.senderAccountId})))));
         }
         fail(404,'unavailable');
     }catch(error){return problem(error);}

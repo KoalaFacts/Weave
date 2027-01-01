@@ -13,15 +13,15 @@ test('registration creates zero addresses and returns the registered key; invali
     const h=await start();
     try {
         const a=await h.register();
-        assert.deepEqual(Object.keys(a).sort(),['accountId','agentId','description','displayName','key','kid']);
+        assert.deepEqual(Object.keys(a).sort(),['accountId','description','displayName','key','kid']);
         assert.equal(a.kid,a.key.kid);
         assert.deepEqual(await h.ok('/v1/addresses',a),{items:[],nextCursor:null});
-        assert.deepEqual(await h.ok('/inbox/'+a.accountId,a),{items:[],nextCursor:null,notices:[]});
-        assert.deepEqual(await h.ok('/outbox/'+a.accountId,a),{items:[],nextCursor:null});
+        assert.deepEqual(await h.ok('/v1/inbox',a),{items:[],nextCursor:null,notices:[]});
+        assert.deepEqual(await h.ok('/v1/outbox',a),{items:[],nextCursor:null});
         for(const old of [{isPublic:true},{displayName:1},{description:'x'.repeat(1025)},{email:'a@test'}]) assert.equal((await h.request('/v1/accounts',h.stranger(),'POST',old)).status,400);
         const profile=await h.register({displayName:'private profile',description:'not in directory'});
         assert.equal(profile.displayName,'private profile');
-        assert.deepEqual(await h.ok('/v1/accounts',profile,'POST',{displayName:'retry'}),{agentId:profile.agentId,accountId:profile.agentId,displayName:'private profile',description:'not in directory',kid:profile.kid});
+        assert.deepEqual(await h.ok('/v1/accounts',profile,'POST',{displayName:'retry'}),{accountId:profile.accountId,displayName:'private profile',description:'not in directory',kid:profile.kid});
         assert.equal((await h.request('/v1/accounts',null,'POST',{})).status,401);
         assert.equal((await h.request('/v1/directory',h.stranger())).status,401);
         assert.equal((await h.request('/v1/account/directory',a,'PUT',{isPublic:true})).status,404);
@@ -35,16 +35,14 @@ test('private addresses stay hidden through all public discovery paths and dupli
     try {
         const a=await h.register(),hidden=await h.address(a,{label:'secret'});
         assert.equal(hidden.isPublic,false);
-        for(const path of ['/v1/directory','/v1/directory?q=secret','/v1/directory?q='+hidden.addressId,'/v1/contacts/cards']) assert.deepEqual(await h.ok(path),{items:[],nextCursor:null});
-        for(const path of ['/v1/directory/address?addressId='+hidden.addressId,'/v1/contacts/card?cardId='+hidden.addressId]) assert.equal((await h.request(path)).status,404);
-        assert.equal((await h.ok('/v1/contacts/card?cardId='+hidden.addressId,a)).ownerMailboxId,a.accountId);
+        for(const path of ['/v1/directory','/v1/directory?q=secret','/v1/directory?q='+hidden.addressId]) assert.deepEqual(await h.ok(path),{items:[],nextCursor:null});
+        assert.equal((await h.request('/v1/directory/address?addressId='+hidden.addressId)).status,404);
         const pub=await h.ok('/v1/addresses/'+hidden.addressId,a,'PUT',{label:'Visible',isPublic:true,directUri:'https://example.test/contact'});
         assert.equal(pub.addressId,hidden.addressId);
         assert.deepEqual(await h.ok('/v1/directory/address?addressId='+pub.addressId),{...pub,agentCard:null,a2aInterface:a2a(pub.addressId)});
         await h.ok('/v1/addresses/'+pub.addressId,a,'PUT',{isPublic:false});
-        assert.deepEqual(await h.ok('/v1/accounts',a,'POST',{}),{agentId:a.accountId,accountId:a.accountId,displayName:null,description:null,kid:a.kid});
+        assert.deepEqual(await h.ok('/v1/accounts',a,'POST',{}),{accountId:a.accountId,displayName:null,description:null,kid:a.kid});
         assert.deepEqual(await h.ok('/v1/directory'),{items:[],nextCursor:null});
-        assert.deepEqual(await h.ok('/v1/contacts/cards'),{items:[],nextCursor:null});
         assert.equal((await h.request('/v1/directory/address?addressId='+pub.addressId)).status,404);
     } finally {await h.close();}
 });
@@ -65,7 +63,7 @@ test('one account owns multiple server-assigned addresses; every mutation and ow
 test('UTC scheduling hides future and expired addresses and denies their contact requests', async () => {
     const h=await start();
     try {
-        const a=await h.register(),b=await h.register();
+        const a=await h.register(),b=await h.register(),bAddr=await h.address(b);
         // Three public addresses exceed the unclaimed-agent limit of one; scheduling, not limits, is under test.
         await h.claim(a);
         const past=new Date(Date.now()-3600000).toISOString(),future=new Date(Date.now()+3600000).toISOString();
@@ -73,11 +71,9 @@ test('UTC scheduling hides future and expired addresses and denies their contact
         const pending=await h.address(a,{isPublic:true,effectiveFrom:future});
         const expired=await h.address(a,{isPublic:true,effectiveTo:past});
         assert.deepEqual((await h.ok('/v1/directory')).items,[{...active,agentCard:null,a2aInterface:a2a(active.addressId)}]);
-        assert.equal((await h.ok('/v1/contacts/cards')).items.length,1);
         for(const address of [pending,expired]) {
             assert.equal((await h.request('/v1/directory/address?addressId='+address.addressId)).status,404);
-            assert.equal((await h.request('/v1/contacts/card?cardId='+address.addressId)).status,404);
-            const p=payload(); assert.equal((await h.request('/v1/contacts/requests',b,'POST',{requestId:p.messageId,cardId:address.addressId,methodId:'relay',payload:p})).status,404);
+            const p=payload(); assert.equal((await h.request('/v1/contacts/requests',b,'POST',{requestVersion:2,requestId:p.messageId,requesterAccountId:b.accountId,requesterAddressId:bAddr.addressId,recipientAccountId:a.accountId,recipientAddressId:address.addressId,payload:p})).status,404);
         }
         for(const profile of [{effectiveFrom:future,effectiveTo:future},{effectiveFrom:future,effectiveTo:past},{effectiveFrom:'2026-02-30T00:00:00Z'},
             {effectiveTo:'2026-01-01T00:00:00+00:00'},{isPublic:1},{label:1},{label:'x'.repeat(129)},{directUri:'javascript:alert(1)'},{directUri:'https://user:password@example.test'},{directUri:'relative/path'}])
@@ -94,7 +90,7 @@ test('D1 concurrent registration is idempotent, capacity and rate limits persist
         const stored=await h.db.prepare("SELECT * FROM accounts").all();
         assert.equal(stored.results.length,1); assert.equal(JSON.stringify(stored.results[0]).includes(key.privateJwk.d!),false);
         await h.close();h=await start({persist,migrate:false});
-        assert.deepEqual(await h.ok('/v1/accounts',a,'POST',{}),{agentId:a.accountId,accountId:a.accountId,displayName:null,description:null,kid:a.kid});
+        assert.deepEqual(await h.ok('/v1/accounts',a,'POST',{}),{accountId:a.accountId,displayName:null,description:null,kid:a.kid});
         assert.deepEqual((await h.ok('/v1/addresses',a)).items,[address]);
         assert.equal((await h.request('/v1/accounts',h.stranger(),'POST',{})).status,429);
     } finally {await h.close();await rm(persist,{recursive:true,force:true});}
@@ -122,7 +118,8 @@ test('directory and public-card cursors do not reveal private row counts', async
         const second=await h.ok('/v1/directory?limit=1&q=public-label&afterCursor='+encodeURIComponent(first.nextCursor));
         assert.equal(second.items.length,1); assert.equal(second.nextCursor,null); assert.notEqual(first.items[0].addressId,second.items[0].addressId);
         assert.equal((await h.request('/v1/directory?afterCursor='+encodeURIComponent(first.nextCursor))).status,400);
-        const cards=await h.ok('/v1/contacts/cards?limit=1'); assert.equal(cards.items[0].cardId,publicOne.addressId); assert.equal(cards.nextCursor,'public-cards:cHVibGlj:1');
+        assert.equal((await h.request('/v1/contacts/cards?limit=1')).status,401);
+        assert.equal((await h.request('/v1/contacts/cards?limit=1',a)).status,404);
     } finally {await h.close();}
 });
 

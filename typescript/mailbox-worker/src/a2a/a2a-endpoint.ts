@@ -13,8 +13,8 @@ import { idempotencyClaim } from '../mcp/mcp-idempotency.ts';
 import { sweep } from '../storage/cleanup.ts';
 import { terminalize, sendWithResolvedConnection } from '../messages/messages.ts';
 import { connectedGeneration, keyed, withoutSecrets } from '../mcp/remote-private.ts';
-import { boundedBody, fail, invalidField, Problem, stringify } from '../core/wire.ts';
-import { requestContact } from '../contacts/contacts.ts';
+import { accountNames, boundedBody, fail, invalidField, Problem, stringify } from '../core/wire.ts';
+import { requestA2aContact } from '../contacts/contacts.ts';
 import { readChannel, relation } from '../core/protocol.ts';
 
 const MAX_REQUEST_BYTES = 131072, MAX_DEPTH = 32;
@@ -32,7 +32,7 @@ export class RpcError extends Error {
 export const invalidParams = (field: string, reason: string) => new RpcError(-32602, 'Invalid params', {field, reason});
 
 export function answer(id: Id, body: Record<string, unknown>, headers: Record<string, string> = {}): Response {
-    return new Response(stringify({jsonrpc: '2.0', id, ...body}), {headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store',
+    return new Response(stringify(accountNames({jsonrpc: '2.0', id, ...body})), {headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store',
         'Pragma': 'no-cache', 'A2A-Version': A2A_VERSION, ...headers}});
 }
 const failure = (id: Id, code: number, message: string, data: Record<string, unknown>, headers?: Record<string, string>) =>
@@ -131,7 +131,7 @@ export function rpcFailure(id: Id, error: unknown): Response {
  * JSON-RPC response that `SendMessage` returns, and then the end of the stream. Weave keeps no task, so there is nothing
  * further to stream: the event describes delivery only, never the recipient's processing. */
 function streamed(id: Id, result: Record<string, unknown>): Response {
-    return new Response('data: ' + stringify({jsonrpc: '2.0', id, result}) + '\n\n', {headers: {'Content-Type': 'text/event-stream',
+    return new Response('data: ' + stringify(accountNames({jsonrpc: '2.0', id, result})) + '\n\n', {headers: {'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-store', 'Pragma': 'no-cache', 'A2A-Version': A2A_VERSION}});
 }
 /** Handles one JSON-RPC request to `/a2a/{addressId}` from the authenticated agent `senderId`. A refusal is always a plain
@@ -161,7 +161,7 @@ export async function a2aSendMessage(env: Env, request: Request, addressId: stri
                 if (recipient === senderId) invalidField('addressId', 'is your own address');
                 const payload = messagePayload(message, tx.store.now);
                 const generation = await connectedOrNone(tx, senderId, recipient);
-                if (generation === null) return {result: await requestContact(tx, senderId, {requestId: payload.messageId, cardId: addressId, methodId: 'relay', payload}),
+                if (generation === null) return {result: await requestA2aContact(tx, senderId, addressId, payload),
                     resultId: payload.messageId};
                 return {result: await sendWithResolvedConnection(tx, senderId, recipient, generation, payload), resultId: payload.messageId};
             }))) as Record<string, unknown>;

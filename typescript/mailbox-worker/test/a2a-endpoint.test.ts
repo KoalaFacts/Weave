@@ -116,16 +116,16 @@ test('a2aSendMessage_UnknownSender_BecomesContactRequestUntilAccepted',async()=>
         assert.match(reply.parts[0].text,/contact request/);assert.match(reply.parts[0].text,/must accept/);assert.doesNotMatch(reply.parts[0].text,/Queued/);
         const receipt=reply.parts[1].data.weave.receipt;
         assert.equal(receipt.isConnected,false);assert.equal(receipt.request.status,'pending');
-        assert.equal(receipt.request.requesterMailboxId,a.accountId);assert.equal(receipt.request.recipientMailboxId,b.accountId);
+        assert.equal(receipt.request.requesterAccountId,a.accountId);assert.equal(receipt.request.recipientAccountId,b.accountId);
         assert.equal(JSON.stringify(first.body).includes('connectionToken'),false,'channel tokens never leave the server');
         // The owner sees a pending contact request whose introduction is the A2A Message; nothing is an ordinary message.
-        const requests=(await h.ok('/v1/contacts/requests',b)).items.filter((item:any)=>item.requesterMailboxId===a.accountId);
+        const requests=(await h.ok('/v1/contacts/requests',b)).items.filter((item:any)=>item.requesterAccountId===a.accountId);
         assert.equal(requests.length,1);assert.equal(requests[0].status,'pending');assert.equal(requests[0].requestId,receipt.request.requestId);
         // A retry with the same messageId reports the same request and creates nothing new.
         const retry=await send(h,a,b.cardId,rpc(intro));
         assert.equal(retry.body.result.message.parts[1].data.weave.status,'contact-requested');
         assert.equal(retry.body.result.message.parts[1].data.weave.receipt.request.requestId,receipt.request.requestId);
-        assert.equal((await h.ok('/v1/contacts/requests',b)).items.filter((item:any)=>item.requesterMailboxId===a.accountId).length,1);
+        assert.equal((await h.ok('/v1/contacts/requests',b)).items.filter((item:any)=>item.requesterAccountId===a.accountId).length,1);
         // While the request is pending, a different Message is refused instead of opening a second request.
         const another=await send(h,a,b.cardId,rpc(userMessage('again?')));
         assert.equal(another.body.error.code,-32000);assert.equal(another.body.error.data.code,'conflict');

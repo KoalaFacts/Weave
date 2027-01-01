@@ -7,7 +7,7 @@ test('relay endpoint defaults to the real request origin and ignores forwarded h
         const a=await h.register();
         const response=await h.fetchAs(a,'https://actual.example.test/v1/addresses',{method:'POST',headers:{'Content-Type':'application/json','Forwarded':'host=attacker.example.test;proto=http','X-Forwarded-Host':'attacker.example.test','X-Forwarded-Proto':'http'},body:'{}'});
         assert.equal(response.status,200);const address=await response.json();
-        assert.equal((await h.ok('/v1/contacts/card?cardId='+address.addressId,a)).methods[0].endpoint,'https://actual.example.test');
+        assert.equal(await h.db.prepare('SELECT legacy_relay_endpoint FROM account_addresses WHERE address_id=?').bind(address.addressId).first('legacy_relay_endpoint'),'https://actual.example.test');
     } finally {await h.close();}
 });
 test('stale host bindings cannot replace the request origin or prevent registration',async()=>{
@@ -16,7 +16,7 @@ test('stale host bindings cannot replace the request origin or prevent registrat
         try {
             const a=await h.register();const response=await h.request('/v1/addresses',a,'POST',{});
             assert.equal(response.status,200);const address=await response.json();
-            assert.equal((await h.ok('/v1/contacts/card?cardId='+address.addressId,a)).methods[0].endpoint,'http://localhost');
+            assert.equal(await h.db.prepare('SELECT legacy_relay_endpoint FROM account_addresses WHERE address_id=?').bind(address.addressId).first('legacy_relay_endpoint'),'http://localhost');
         } finally {await h.close();}
     }
 });

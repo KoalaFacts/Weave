@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { start } from './harness.ts';
+import { payload, start } from './harness.ts';
 
 const trialBindings={
     ACCESS_TRIAL_ENABLED:'true',ACCESS_TRIAL_ISSUER:'https://synthetic-team.cloudflareaccess.com',
@@ -85,5 +85,67 @@ test('frozenExternalActionRoutes_Removed_401Anonymous404Authenticated',async()=>
             assert.equal(authed.status,404,`${method} ${path} authenticated`);
             assert.equal((await authed.json()).code,'unavailable',`${method} ${path}`);
         }
+    }finally{await h.close();}
+});
+
+test('r9LegacyRoutes_Removed_401Anonymous404Authenticated',async()=>{
+    const h=await start();
+    try{
+        const agent=await h.register();
+        const routes:[string,string][]=[
+            ['GET','/v1/contacts/cards'],
+            ['PUT','/v1/contacts/cards'],
+            ['GET','/v1/contacts/owned-cards'],
+            ['GET','/v1/contacts/card?cardId=missing'],
+            ['GET',`/inbox/${agent.accountId}`],
+            ['GET',`/outbox/${agent.accountId}`],
+            ['POST',`/outbox/${agent.accountId}`],
+        ];
+        for(const [method,path] of routes){
+            const anon=await h.request(path,null,method);
+            assert.equal(anon.status,401,`${method} ${path} anonymous`);
+            const authed=await h.request(path,agent,method,method==='POST'||method==='PUT'?{}:undefined);
+            assert.equal(authed.status,404,`${method} ${path} authenticated`);
+            assert.equal((await authed.json()).code,'unavailable',`${method} ${path}`);
+        }
+    }finally{await h.close();}
+});
+
+test('r9LegacyRequestShapes_RejectedWith400Invalid',async()=>{
+    const h=await start();
+    try{
+        const a=await h.participant(),b=await h.participant();
+        const intro=payload('legacy intro');
+        // requestVersion: 1 / v1 cardId contact request rejected
+        const v1Req=await h.request('/v1/contacts/requests',a,'POST',{requestId:intro.messageId,cardId:b.cardId,methodId:'relay',payload:intro});
+        assert.equal(v1Req.status,400);
+        assert.equal((await v1Req.json()).code,'invalid');
+        // Establish a real v2 channel so we test rejection of legacy body/query fields after auth
+        const rel=await h.ok('/v1/contacts/requests',a,'POST',{requestVersion:2,requestId:intro.messageId,requesterAccountId:a.accountId,
+            requesterAddressId:a.cardId,recipientAccountId:b.accountId,recipientAddressId:b.cardId,payload:intro});
+        // Legacy requesterMailboxId in decide body
+        const legDecide=await h.request(`/v1/contacts/requests/${intro.messageId}/decision`,b,'POST',{
+            requesterMailboxId:a.accountId,expectedGeneration:rel.generation,status:'accepted',reply:null
+        });
+        assert.equal(legDecide.status,400);
+        assert.equal((await legDecide.json()).code,'invalid');
+        // Accept canonically
+        const acc=await h.ok(`/v1/contacts/requests/${intro.messageId}/decision`,b,'POST',{
+            requesterAccountId:a.accountId,expectedGeneration:rel.generation,status:'accepted',reply:null
+        });
+        // Legacy query params
+        assert.equal((await h.request(`/v1/contacts/channel?peerMailboxId=${b.accountId}`,a)).status,400);
+        assert.equal((await h.request(`/v1/contacts/requests/${intro.messageId}?requesterMailboxId=${a.accountId}`,b)).status,400);
+        // Legacy version: 1 envelope and recipientMailboxId on version: 2
+        const contact=await h.ok(`/v1/contacts/accounts/${b.accountId}`,a);
+        const msg1=payload('v1 msg');
+        assert.equal((await h.request('/v1/messages',a,'POST',{version:1,recipientMailboxId:b.accountId,contactGeneration:acc.generation,payload:msg1})).status,400);
+        assert.equal((await h.request('/v1/messages',a,'POST',{version:1,recipientAccountId:b.accountId,contactGeneration:acc.generation,payload:msg1})).status,400);
+        const msg2=payload('v2 legacy field');
+        assert.equal((await h.request('/v1/messages',a,'POST',{version:2,recipientMailboxId:b.accountId,contactGeneration:acc.generation,connectionToken:contact.connectionToken,payload:msg2})).status,400);
+        // Legacy peerMailboxId on block and senderMailboxId on ack
+        assert.equal((await h.request('/v1/contacts/blocks',a,'PUT',{peerMailboxId:b.accountId,expectedGeneration:acc.generation})).status,400);
+        const sent=await h.ok('/v1/messages',a,'POST',{version:2,recipientAccountId:b.accountId,contactGeneration:acc.generation,connectionToken:contact.connectionToken,payload:msg2});
+        assert.equal((await h.request(`/v1/inbox/${sent.messageId}/ack`,b,'POST',{senderMailboxId:a.accountId})).status,400);
     }finally{await h.close();}
 });

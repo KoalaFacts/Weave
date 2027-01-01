@@ -13,12 +13,12 @@ async function history(h, sender, recipient, count) {
     for (let i = 0; i < count; i++) {
         const p = payload('synthetic expired introduction', Date.now() - 9 * DAY + i);
         const status = ['pending', 'needsAction', 'accepted', 'rejected'][i % 4];
-        const summary = { requestId:p.messageId, cardId:'synthetic-card', requesterMailboxId:sender.agentId,
-            recipientMailboxId:recipient.agentId, methodId:'relay', generation:1, status,
+        const summary = { requestId:p.messageId, cardId:'synthetic-card', requesterMailboxId:sender.accountId,
+            recipientMailboxId:recipient.accountId, methodId:'relay', generation:1, status,
             createdAt:p.createdAt, expiresAt:p.expiresAt, requestMessageId:p.messageId, replyMessageId:null };
         await seedRequest(h.db,{summary,fingerprint:'synthetic-history',updatedAt:p.createdAt,terminalAt:status==='rejected'?p.createdAt:null});
-        Object.assign(summary,{requesterAccountId:sender.agentId,recipientAccountId:recipient.agentId,requestVersion:1,requesterAddressId:null,recipientAddressId:null});
-        summaries.push(summary);
+        const {requesterMailboxId,recipientMailboxId,...canonical}=summary;
+        summaries.push({...canonical,requesterAccountId:sender.accountId,recipientAccountId:recipient.accountId,requestVersion:1,requesterAddressId:null,recipientAddressId:null});
     }
     return summaries;
 }
@@ -41,10 +41,10 @@ test('expired, accepted and rejected history remains participant-visible across 
             assert.ok(first.nextCursor);
             const second = await h.ok('/v1/contacts/requests?afterCursor=' + encodeURIComponent(first.nextCursor), participant);
             assert.deepEqual(second, { items:expected.slice(10), nextCursor:null });
-            assert.deepEqual(await h.ok('/v1/contacts/requests/' + summaries[0].requestId + '?requesterMailboxId=' + a.agentId, participant), expected[0]);
+            assert.deepEqual(await h.ok('/v1/contacts/requests/' + summaries[0].requestId + '?requesterAccountId=' + a.accountId, participant), expected[0]);
         }
         assert.deepEqual(await h.ok('/v1/contacts/requests', outsider), { items:[], nextCursor:null });
-        assert.equal((await h.request('/v1/contacts/requests/' + summaries[0].requestId + '?requesterMailboxId=' + a.agentId, outsider)).status, 404);
+        assert.equal((await h.request('/v1/contacts/requests/' + summaries[0].requestId + '?requesterAccountId=' + a.accountId, outsider)).status, 404);
         assert.equal(await h.db.prepare('SELECT token FROM mailbox_revision WHERE singleton=1').first('token'), revision);
         assert.equal(await h.db.prepare("SELECT count(*) n FROM contact_requests").first('n'), 12);
     } finally { await h.close(); await rm(persist, { recursive:true, force:true }); }
@@ -55,12 +55,12 @@ test('enabled scheduled cleanup preserves every contact request and current loca
     try {
         const a = await h.register(), b = await h.register();
         const summaries = await history(h, a, b, 4), r = summaries[3];
-        const [low,high] = [a.agentId,b.agentId].sort();
+        const [low,high] = [a.accountId,b.accountId].sort();
         const channel = { low, high, generation:1, blockedLow:false, blockedHigh:false,
-            currentRequest:{ requesterMailboxId:a.agentId, requestId:r.requestId }, updatedAt:r.createdAt };
+            currentRequest:{ requesterMailboxId:a.accountId, requestId:r.requestId }, updatedAt:r.createdAt };
         await seedChannel(h.db,channel);
         const p=payload('old body must not be retained',Date.now()-9*DAY);
-        await seedMessage(h.db,{receipt:{messageId:p.messageId,senderMailboxId:a.agentId,recipientMailboxId:b.agentId,state:'pending',expiresAt:p.expiresAt,terminalAt:null},payload:p});
+        await seedMessage(h.db,{receipt:{messageId:p.messageId,senderMailboxId:a.accountId,recipientMailboxId:b.accountId,state:'pending',expiresAt:p.expiresAt,terminalAt:null},payload:p});
         const before=await relationSnapshot(h.db);
         await scheduledCleanup(h.db);
         assert.deepEqual(await relationSnapshot(h.db),before);
