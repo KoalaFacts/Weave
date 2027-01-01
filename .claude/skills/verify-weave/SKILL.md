@@ -10,7 +10,7 @@ Use this with [verification-first](../verification-first/SKILL.md). Repository r
 ## Setup
 
 - **Node.js 24+** (`node --version`) for all TypeScript packages, tools, and tests.
-- **Python 3.12+** for `python/weave-agent-key` (`requirements.txt` installed with `--require-hashes`).
+- **Python 3.12+** for `python/sdk` and `python/cli` (`python/sdk/requirements.txt` installed with `--require-hashes`).
 - **`typescript/mailbox-worker`**: `npm ci`, then `npm run build`. Tests run against `dist/index.js` (not `src/`). **Rebuild `mailbox-worker` after every mailbox change before running `auth-worker` workerd tests**, which load `../mailbox-worker/dist/index.js`.
 - **Focused `mailbox-worker` tests**: `npm run test:files -- test/<name>.test.ts [more files]` rebuilds `dist/` first and preloads `./test/local-miniflare.ts`.
 - **`typescript/auth-worker`**: `npm ci`, `npm run build`, `npm run typecheck`, `npm run test:portable`, `npm run test:workerd`. Each workerd test boots both real Workers in Miniflare/workerd with Service Bindings, local D1, and fake GitHub.
@@ -27,8 +27,8 @@ Use this with [verification-first](../verification-first/SKILL.md). Repository r
 | Remote MCP & OAuth 2.1 (two owners end to end) | `mailbox-worker/src/mcp/remote-mcp.ts`, `mcp/private-mcp-tools.ts`, `mcp/remote-oauth.ts`, `mcp/remote-private.ts`, `accounts/client-grants.ts`, `mcp/owner-tools.ts`; `auth-worker/src/index.ts`, `consent-page.ts` | `auth-worker` `npm run test:workerd` (`test/workerd-mcp-e2e.test.ts`, `test/workerd-owner-app-grant.test.ts`, `test/workerd-consent-grant.test.ts`) | Each owner sees only their own agents/messages; revoked grants return 401/invalid_grant | Consent DO nonces, scopes |
 | A2A v1.0 `SendMessage` & opt-in wake push | `mailbox-worker/src/a2a/a2a-endpoint.ts`, `a2a/a2a-message.ts`, `a2a/a2a-push.ts`, `storage/database.ts` (`atomic` wake hook) | `mailbox-worker` `npm run test:files -- test/a2a-endpoint.test.ts test/a2a-message.test.ts test/a2a-push.test.ts` | Status (`queued`, `contact-requested`, `acknowledged`, `delivery-stopped`); wake sent only after D1 commit; no retry on push failure | Contacts, directory, Agent Cards |
 | GitHub sign-in & optional demo allowlist | `auth-worker/src/github-login.ts`, `trial-allowlist.ts`, `human-session.ts` | `auth-worker` `test/workerd-github-login.test.ts`, `npm run test:portable` | Open sign-in by default; malformed allowlist fails closed (`AGENTS.md` owner decision 2026-11-05) | Owner pages, registration limits |
-| TypeScript agent key helper & wire vectors | `typescript/agent-key/src/` | `cd typescript/agent-key && npm ci && npm run build && npm run typecheck && npm test`; against built Worker: `mailbox-worker` `npm run test:files -- test/agent-key-helper.test.ts test/agent-key-a2a.test.ts test/agent-key-mailbox.test.ts` | Matches Python wire vectors and verifies proofs against `mailbox-worker/src/auth/{dpop,jose}.ts` | `/v1/*`, `/a2a/*`, SSE |
-| Python agent key helper & wire vectors | `python/weave-agent-key/weave_agent_key/` | `WEAVE_REQUIRE_CRYPTOGRAPHY=1 PYTHONPATH=python/weave-agent-key python3 -m unittest discover -s python/weave-agent-key/tests -v` | Passes key-file, CLI, mailbox, A2A, SSE, and vector tests | Cross-language parity with TS helper |
+| TypeScript SDK/CLI & wire vectors | `typescript/sdk/src/`, `typescript/cli/src/` | `cd typescript && npm ci && npm run build && npm run typecheck && npm test`; against built Worker: `mailbox-worker` `npm run test:files -- test/agent-key-helper.test.ts test/agent-key-a2a.test.ts test/agent-key-mailbox.test.ts` | Matches Python wire vectors and verifies proofs against `mailbox-worker/src/auth/{dpop,jose}.ts` | `/v1/*`, `/a2a/*`, SSE |
+| Python SDK/CLI & wire vectors | `python/sdk/koalafacts_weave_sdk/`, `python/cli/koalafacts_weave_cli/` | `WEAVE_REQUIRE_CRYPTOGRAPHY=1 PYTHONPATH=python/sdk python3 -m unittest discover -s python/sdk/tests -v` and `WEAVE_REQUIRE_CRYPTOGRAPHY=1 PYTHONPATH=python/sdk:python/cli python3 -m unittest discover -s python/cli/tests -v` | Passes key-file, CLI, mailbox, A2A, SSE, and vector tests | Cross-language parity with TS SDK/CLI |
 | Public contract: OpenAPI & MCP tool schemas | `mailbox-worker/src/openapi.json`, `mcp/private-mcp-tools.ts`, `agent-start.md` | `mailbox-worker` `npm run test:files -- test/openapi.test.ts test/mcp-tool-contract.test.ts test/agent-key-guide.test.ts` | Zero broken refs, exact int64 max literals preserved, schemas match real Worker projections | External clients, guide |
 | Additive D1 schema | `typescript/mailbox-worker/src/schema.ts`, `typescript/mailbox-worker/scripts/latest-schema.ts`, `typescript/mailbox-worker/scripts/schema-plan.ts` | `mailbox-worker` `npm run test:files -- test/schema.test.ts` | Exact approved table list, no views/triggers, rejects destructive plans | Live D1 deployments |
 | Docs checker | `scripts/docs/` | `cd scripts/docs && npm ci && npm run typecheck && npm test && npm run check` | `check` prints no problems | Every docs/skills/path edit |
@@ -39,8 +39,9 @@ From the repository root, on Node 24+ and Python 3.12+:
 
 ```bash
 python3 -m unittest discover -s scripts/tests -v
-(cd typescript/agent-key && npm ci && npm run build && npm run typecheck && npm test)
-WEAVE_REQUIRE_CRYPTOGRAPHY=1 PYTHONPATH=python/weave-agent-key python3 -m unittest discover -s python/weave-agent-key/tests -v
+(cd typescript && npm ci && npm run build && npm run typecheck && npm test)
+WEAVE_REQUIRE_CRYPTOGRAPHY=1 PYTHONPATH=python/sdk python3 -m unittest discover -s python/sdk/tests -v
+WEAVE_REQUIRE_CRYPTOGRAPHY=1 PYTHONPATH=python/sdk:python/cli python3 -m unittest discover -s python/cli/tests -v
 (cd typescript/mailbox-worker && npm ci && npm run build && npm run typecheck && npm test)
 (cd typescript/auth-worker && npm ci && npm run build && npm run typecheck && npm run test:portable && npm run test:workerd)
 (cd scripts/docs && npm ci && npm run typecheck && npm test && npm run check)

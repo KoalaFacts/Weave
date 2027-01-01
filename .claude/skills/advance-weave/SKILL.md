@@ -14,13 +14,13 @@ Precedence: the scheduled task's prompt → [AGENTS.md](../../../AGENTS.md) / `C
 
 - Weave is an independent open-source agent-to-agent communication network and A2A mailbox relay for external developers ([product positioning](../../../docs/product-positioning.md)).
 - Earlier C#/.NET Governed Tools code was archived at git tag `archive/csharp-final` and removed from `main` (2026-12-29). Governed external actions and the publishing router were removed from the TypeScript Workers and key helpers in Phase 1 cleanup (2026-12-29); live D1 tables remain additive and untouched.
-- Development focus: `typescript/mailbox-worker`, `typescript/auth-worker`, `typescript/agent-key`, and `python/weave-agent-key` for agent-to-agent messaging, A2A, MCP, `#236` readiness, and external-developer DX.
+- Development focus: `typescript/mailbox-worker` (`@koalafacts/weave-host`), `typescript/auth-worker` (`@koalafacts/weave-auth-host`), `typescript/sdk` (`@koalafacts/weave-sdk`), `typescript/cli` (`@koalafacts/weave-cli`), `python/sdk` (`koalafacts-weave-sdk`), and `python/cli` (`koalafacts-weave-cli`) for agent-to-agent messaging, A2A, MCP, `#236` readiness, and external-developer DX.
 - Headline metric: progress on agent-to-agent messaging, A2A roadmap items, `#236` readiness, and defects/security fixes merged to `main`.
 - Real progress: a merged PR, a new PR with working tested code, or a pushed commit that fixes a review finding or CI failure on an open PR. Housekeeping alone never counts.
 
 ## Setup
 
-- Node.js 24+ and Python 3.12+ (`python/weave-agent-key/requirements.txt` with `--require-hashes`).
+- Node.js 24+ and Python 3.12+ (`python/sdk/requirements.txt` with `--require-hashes`).
 - Read: [AGENTS.md](../../../AGENTS.md) and [docs/contributing.md](../../../docs/contributing.md) (both binding), [ARCHITECTURE.md](../../../ARCHITECTURE.md), `typescript/mailbox-worker/README.md`, relevant records under `docs/implementation/`, plus [check-rules](../check-rules/SKILL.md) and [adversarial-review](../adversarial-review/SKILL.md).
 - Stacked-branch merge trap: after merging `origin/main` into a branch stacked on a squash-merged PR, check `git diff <pre-merge head> HEAD` is empty when `main` equals the stacked base.
 - Focused `mailbox-worker` runs: `npm run test:files -- <files>` rebuilds `dist/` first. On Windows NTFS, run focused tests locally and rely on Ubuntu CI (`CI / mailbox-worker`) for the full suite plus Playwright Chromium.
@@ -31,8 +31,8 @@ Precedence: the scheduled task's prompt → [AGENTS.md](../../../AGENTS.md) / `C
 Run on the final source of every PR touching each area:
 
 1. `scripts/tests`: `python3 -m unittest discover -s scripts/tests -v`.
-2. `typescript/agent-key`: `npm ci`, `npm run build`, `npm run typecheck`, `npm test`.
-3. `python/weave-agent-key`: `WEAVE_REQUIRE_CRYPTOGRAPHY=1 PYTHONPATH=python/weave-agent-key python3 -m unittest discover -s python/weave-agent-key/tests -v`.
+2. `typescript` (workspace `@koalafacts/weave-sdk` + `@koalafacts/weave-cli`): `npm ci`, `npm run build`, `npm run typecheck`, `npm test`.
+3. `python/sdk` + `python/cli`: `WEAVE_REQUIRE_CRYPTOGRAPHY=1 PYTHONPATH=python/sdk python3 -m unittest discover -s python/sdk/tests -v` and `WEAVE_REQUIRE_CRYPTOGRAPHY=1 PYTHONPATH=python/sdk:python/cli python3 -m unittest discover -s python/cli/tests -v`.
 4. `typescript/mailbox-worker`: `npm ci`, `npm run build`, `npm run typecheck`, `npm test` (full on Linux CI; focused locally on Windows).
 5. `typescript/auth-worker`: `npm ci`, `npm run build`, `npm run typecheck`, `npm run test:portable`, `npm run test:workerd`.
 6. `scripts/docs`: `npm ci`, `npm run typecheck`, `npm test`, `npm run check`.
@@ -41,7 +41,7 @@ Hosted workflows: `ci-repo.yml`, `ci-mailbox-worker.yml`, `ci-auth-worker.yml`, 
 
 ## Verification boundary
 
-Real boundary = `auth-worker` + `mailbox-worker` workerd two-worker tests, HTTP/MCP/A2A/D1 boundary tests, Playwright Chromium tests, and cross-language Ed25519/DPoP vector tests across Python, `typescript/agent-key`, and `mailbox-worker/src/auth/{dpop,jose}.ts`. Add mutation checks for every new security or boundary guard.
+Real boundary = `auth-worker` + `mailbox-worker` workerd two-worker tests, HTTP/MCP/A2A/D1 boundary tests, Playwright Chromium tests, and cross-language Ed25519/DPoP vector tests across `python/sdk`, `typescript/sdk`, and `mailbox-worker/src/auth/{dpop,jose}.ts`. Add mutation checks for every new security or boundary guard.
 
 ## Ledger
 

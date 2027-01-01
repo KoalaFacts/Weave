@@ -1,4 +1,4 @@
-// Drives the TypeScript agent key helper's A2A client (typescript/agent-key, roadmap #586 R7-1 and R7-2) against the real Worker in Miniflare.
+// Drives the TypeScript agent key helper's A2A client (typescript/sdk, roadmap #586 R7-1 and R7-2) against the real Worker in Miniflare.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { start } from './harness.ts';
-import { A2aRpcError, accessToken, createKey, loadKey, register, sendA2aMessage, type HelperOptions } from '../../agent-key/src/index.ts';
+import { A2aRpcError, accessToken, createKey, loadKey, register, sendA2aMessage, type HelperOptions } from '../../sdk/src/index.ts';
 
 const origin = 'http://localhost';
 

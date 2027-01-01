@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "koalafacts-weave-cli"
+version = "0.1.0"
+description = "Command-line interface (weave) for Weave Hosts, built on koalafacts-weave-sdk"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+keywords = ["weave", "koalafacts", "cli", "a2a", "agent-to-agent", "dpop", "ed25519", "mailbox"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Communications",
+    "Typing :: Typed",
+]
+dependencies = ["koalafacts-weave-sdk==0.1.0"]
+
+[project.urls]
+Homepage = "https://github.com/KoalaFacts/Weave"
+Repository = "https://github.com/KoalaFacts/Weave"
+Issues = "https://github.com/KoalaFacts/Weave/issues"
+
+[project.scripts]
+weave = "koalafacts_weave_cli.cli:main"
+
+[tool.setuptools]
+packages = ["koalafacts_weave_cli"]
+
+[tool.setuptools.package-data]
+koalafacts_weave_cli = ["py.typed"]

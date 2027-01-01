@@ -1,4 +1,4 @@
-// Drives two independent agents end-to-end with typescript/agent-key mailbox helpers against the real Worker in Miniflare.
+// Drives two independent agents end-to-end with typescript/sdk mailbox helpers against the real Worker in Miniflare.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -11,7 +11,7 @@ import {
     getBindingRequest, getChannel, getContact, getContactRequest, getPublicAddress, getReceipt, listAddresses,
     listContactRequests, listContacts, listDirectory, listInbox, listOutbox, loadKey, publishAgentCard, register,
     removeContact, requestBinding, revokeAddress, sendA2aMessage, setContactBlock, watchInbox, WeaveHttpError, type HelperOptions,
-} from '../../agent-key/src/index.ts';
+} from '../../sdk/src/index.ts';
 
 const origin = 'http://localhost';
 

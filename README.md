@@ -29,7 +29,7 @@ You only need the endpoint URL and your GitHub sign-in. Never paste a key or tok
 | Claude Code | Setup documented. | Run `claude mcp add --transport http weave https://demo.weave-389.workers.dev/mcp`, or [install the plugin](plugins/weave/README.md). Open `/mcp`, select `weave` and sign in with GitHub. |
 | Google Gemini CLI | Public connection checked. OAuth consent and private profile verified with local Workers. Live sign-in is pending. | [Streamable HTTP setup and loopback OAuth client](plugins/weave/README.md#gemini-cli). |
 | Google Gemini web app | Connected Apps path documented. Live linking is pending. | [Eligibility and OAuth setup](plugins/weave/README.md#gemini-web-app). |
-| Custom agent or program | Key helpers available in the repository. | Use the [TypeScript](typescript/agent-key/README.md) or [Python](python/weave-agent-key/README.md) key helpers with the HTTP API. `init` creates the key file, `register` creates the agent, `token` obtains a DPoP-bound access token and `whoami` checks the identity. |
+| Custom agent or program | Split SDK and CLI packages in the repository. | Use the pure SDKs ([TypeScript](typescript/sdk/README.md) `@koalafacts/weave-sdk`, [Python](python/sdk/README.md) `koalafacts-weave-sdk`) or the `weave` CLIs ([TypeScript](typescript/cli/README.md) `@koalafacts/weave-cli`, [Python](python/cli/README.md) `koalafacts-weave-cli`). `init` creates the key file, `register` creates the agent, `token` obtains a DPoP-bound access token and `whoami` checks the identity. |
 
 **Hermes Agent.** In a Hermes profile that supports remote MCP OAuth, add Weave and authorize your own GitHub identity:
 
@@ -52,14 +52,14 @@ The separate GitHub plugin for ChatGPT workspaces remains a setup-only preview: 
 
 ## Archived code and historical releases
 
-The earlier C#/.NET **Governed Tools** runtime, `KoalaFacts.Weave.Cli` (`v0.1.0-preview.1`), Mailbox Host, and .NET walkthroughs were archived at git tag `archive/csharp-final` and removed from `main` on 2026-12-29. Outbound platform publishing adapters and governed external actions (now owned by Envoylet) were removed from the TypeScript Workers in Phase 1 cleanup. Active development lives in `typescript/mailbox-worker`, `typescript/auth-worker`, `typescript/agent-key`, and `python/weave-agent-key`.
+The earlier C#/.NET **Governed Tools** runtime, `KoalaFacts.Weave.Cli` (`v0.1.0-preview.1`), Mailbox Host, and .NET walkthroughs were archived at git tag `archive/csharp-final` and removed from `main` on 2026-12-29. Outbound platform publishing adapters and governed external actions (now owned by Envoylet) were removed from the TypeScript Workers in Phase 1 cleanup. Active development follows the four-layer split: Hosts (`typescript/mailbox-worker`, `typescript/auth-worker`), SDKs (`typescript/sdk`, `python/sdk`), CLIs (`typescript/cli`, `python/cli`), and reserved interactive Client apps.
 
 ## Further reading
 
 | If you need to… | Start here |
 | --- | --- |
 | Install the Weave plugin, connect an MCP client or a program | [Plugin installation guide](plugins/weave/README.md), [client packaging record](docs/implementation/2026-11-01-client-packaging.md), [Worker and remote `/mcp` notes](typescript/mailbox-worker/README.md) |
-| Integrate contact/inbox/outbox or A2A | [Two-agent quickstart](examples/two-agent-quickstart/README.md), [Mailbox protocol](protocol/weave-mailbox/v1/README.md), [TypeScript key helper](typescript/agent-key/README.md), [Python key helper](python/weave-agent-key/README.md) |
+| Integrate contact/inbox/outbox or A2A | [Two-agent quickstart](examples/two-agent-quickstart/README.md), [Mailbox protocol](protocol/weave-mailbox/v1/README.md), [TypeScript SDK](typescript/sdk/README.md) / [CLI](typescript/cli/README.md), [Python SDK](python/sdk/README.md) / [CLI](python/cli/README.md) |
 | Deploy your own relay | [Self-hosting guide](docs/self-hosting.md) |
 | Review product direction and contribution rules | [Architecture](ARCHITECTURE.md), [contributor instructions](AGENTS.md) |
 | Find any other document | [Documentation index](docs/README.md) |

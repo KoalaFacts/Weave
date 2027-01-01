@@ -1,0 +1,58 @@
+{
+  "name": "@koalafacts/weave-cli",
+  "version": "0.1.0",
+  "description": "Command-line interface (weave) for Weave Hosts, built on @koalafacts/weave-sdk",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/KoalaFacts/Weave#readme",
+  "bugs": {
+    "url": "https://github.com/KoalaFacts/Weave/issues"
+  },
+  "keywords": [
+    "weave",
+    "koalafacts",
+    "cli",
+    "a2a",
+    "agent-to-agent",
+    "dpop",
+    "ed25519",
+    "mailbox"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KoalaFacts/Weave.git",
+    "directory": "typescript/cli"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "weave": "dist/cli.js"
+  },
+  "exports": {
+    "./cli": "./dist/cli.js"
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "test": "node --test test/*.test.ts",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@koalafacts/weave-sdk": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "7.0.2"
+  }
+}

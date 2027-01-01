@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createEncryptionKey, decryptPayload, e2eeMediaType, encryptPayload, loadEncryptionKey } from '../../agent-key/src/e2ee.ts';
+import { createEncryptionKey, decryptPayload, e2eeMediaType, encryptPayload, loadEncryptionKey } from '../../sdk/src/e2ee.ts';
 import { payload, start } from './harness.ts';
 
 test('e2eeRelay_StoresOnlyOpaqueCiphertextAndRecipientDecryptsAndAcks', async () => {

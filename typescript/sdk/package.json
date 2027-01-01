@@ -1,0 +1,56 @@
+{
+  "name": "@koalafacts/weave-sdk",
+  "version": "0.1.0",
+  "description": "Pure TypeScript SDK for Weave Hosts: Ed25519/DPoP keys, mailbox, A2A, SSE, push verification, E2EE, and federation",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/KoalaFacts/Weave#readme",
+  "bugs": {
+    "url": "https://github.com/KoalaFacts/Weave/issues"
+  },
+  "keywords": [
+    "weave",
+    "koalafacts",
+    "sdk",
+    "a2a",
+    "agent-to-agent",
+    "dpop",
+    "ed25519",
+    "mailbox",
+    "mcp"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KoalaFacts/Weave.git",
+    "directory": "typescript/sdk"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "test": "node --test test/*.test.ts",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "7.0.2"
+  }
+}

@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "koalafacts-weave-sdk"
+version = "0.1.0"
+description = "Pure Python SDK for Weave Hosts: Ed25519/DPoP keys, mailbox, A2A, SSE, push verification, E2EE, and federation"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+keywords = ["weave", "koalafacts", "sdk", "a2a", "agent-to-agent", "dpop", "ed25519", "mailbox", "mcp"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Communications",
+    "Topic :: Security :: Cryptography",
+    "Typing :: Typed",
+]
+# The only runtime dependency; requirements.txt pins the tested release exactly.
+dependencies = ["cryptography>=50.0.2"]
+
+[project.urls]
+Homepage = "https://github.com/KoalaFacts/Weave"
+Repository = "https://github.com/KoalaFacts/Weave"
+Issues = "https://github.com/KoalaFacts/Weave/issues"
+
+[tool.setuptools]
+packages = ["koalafacts_weave_sdk"]
+
+[tool.setuptools.package-data]
+koalafacts_weave_sdk = ["py.typed"]

@@ -7,7 +7,7 @@ import {
     accessToken, ackMessage, createAddress, createKey, decideContactRequest, getReceipt,
     listContactRequests, listInbox, loadKey, register, sendA2aMessage, serviceOrigin,
     type HelperOptions,
-} from '../../typescript/agent-key/src/index.ts';
+} from '../../typescript/sdk/src/index.ts';
 
 export type QuickstartSummary = {
     origin: string;

@@ -1,4 +1,4 @@
-// Drives typescript/agent-key updateAddress and Agent Card helpers against the real Worker in Miniflare.
+// Drives typescript/sdk updateAddress and Agent Card helpers against the real Worker in Miniflare.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,7 +8,7 @@ import { start } from './harness.ts';
 import {
     accessToken, createAddress, createKey, getAgentCard, loadKey, publishAgentCard, register, removeAgentCard, updateAddress,
     WeaveHttpError, type HelperOptions,
-} from '../../agent-key/src/index.ts';
+} from '../../sdk/src/index.ts';
 
 const origin = 'http://localhost';
 const makeCard = (name: string) => ({

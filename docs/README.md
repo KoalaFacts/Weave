@@ -23,13 +23,14 @@
 | Delivered scope and verification records | [implementation/README.md](implementation/README.md) |
 | Mailbox Worker | [typescript/mailbox-worker/README.md](../typescript/mailbox-worker/README.md) |
 | OAuth / owner sign-in Worker | [typescript/auth-worker/README.md](../typescript/auth-worker/README.md) |
-| TypeScript agent key helper | [typescript/agent-key/README.md](../typescript/agent-key/README.md) |
-| Python agent key helper | [python/weave-agent-key/README.md](../python/weave-agent-key/README.md) |
+| TypeScript SDK (`@koalafacts/weave-sdk`) | [typescript/sdk/README.md](../typescript/sdk/README.md) |
+| TypeScript CLI (`@koalafacts/weave-cli`) | [typescript/cli/README.md](../typescript/cli/README.md) |
+| Python SDK (`koalafacts-weave-sdk`) | [python/sdk/README.md](../python/sdk/README.md) |
+| Python CLI (`koalafacts-weave-cli`) | [python/cli/README.md](../python/cli/README.md) |
 
 ## Current source layout
 
-The active codebase consists of the TypeScript Workers (`typescript/mailbox-worker/`, `typescript/auth-worker/`), the
-key helpers (`typescript/agent-key/`, `python/weave-agent-key/`), and the shared wire contract (`protocol/`). The
+The active codebase follows four explicit layers (`Host / SDK / CLI / Client`): the Cloudflare **Hosts** (`typescript/mailbox-worker/`, `typescript/auth-worker/` — `@koalafacts/weave-host` / `@koalafacts/weave-auth-host`), pure **SDKs** (`typescript/sdk/`, `python/sdk/`), thin `weave` **CLIs** (`typescript/cli/`, `python/cli/`), and reserved standalone **Client** applications, plus the shared wire contract (`protocol/`). The
 earlier C#/.NET implementation was archived at git tag `archive/csharp-final` and removed from `main` on 2026-12-29.
 The frozen Envoylet external-action and publishing modules were removed from the Workers and key helpers in Phase 1
 cleanup on 2026-12-29.

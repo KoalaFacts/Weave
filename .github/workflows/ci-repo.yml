@@ -32,7 +32,7 @@ jobs:
         run: python3 -m unittest discover -s scripts/tests -v
 
   agent-key-helper:
-    name: TypeScript agent key helper
+    name: TypeScript SDK and CLI
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -42,21 +42,27 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.22.1'
-      - name: Install locked helper dependencies
-        working-directory: typescript/agent-key
+      - name: Install locked workspace dependencies
+        working-directory: typescript
         run: npm ci --ignore-scripts
-      - name: Check TypeScript
-        working-directory: typescript/agent-key
+      - name: Build SDK and CLI
+        working-directory: typescript
+        run: npm run build
+      - name: Check TypeScript for SDK and CLI
+        working-directory: typescript
         run: npm run typecheck
-      - name: Test key files and CLI output
-        working-directory: typescript/agent-key
+      - name: Test SDK and CLI
+        working-directory: typescript
         run: npm test
-      - name: Check the packaged command builds
-        working-directory: typescript/agent-key
-        run: npm run build && node dist/cli.js init "$RUNNER_TEMP/agent-key-smoke.jwk" && npm pack --dry-run
+      - name: Smoke-test CLI and dry-run pack both packages
+        working-directory: typescript
+        run: |
+          node cli/dist/cli.js init "$RUNNER_TEMP/weave-cli-smoke.jwk"
+          npm pack --dry-run --workspace=@koalafacts/weave-sdk
+          npm pack --dry-run --workspace=@koalafacts/weave-cli
 
   python-agent-key-helper:
-    name: Python agent key helper
+    name: Python SDK and CLI
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -66,14 +72,22 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12.16'
-      - name: Install the hash-locked helper requirements
-        run: python -m pip install --require-hashes -r python/weave-agent-key/requirements.txt
-      - name: Check the helper dependency imports
+      - name: Install the hash-locked SDK requirements and pinned build tools
+        run: |
+          python -m pip install --require-hashes -r python/sdk/requirements.txt
+          python -m pip install build==1.6.1 setuptools==84.2.1
+      - name: Check the SDK dependency imports
         run: python -c "import cryptography.hazmat.primitives.asymmetric.ed25519"
-      - name: Test key files, client, CLI output and wire vectors
+      - name: Test Python SDK and CLI
         env:
           WEAVE_REQUIRE_CRYPTOGRAPHY: '1'
-        run: python -m unittest discover -s python/weave-agent-key/tests -v
+        run: |
+          PYTHONPATH=python/sdk python -m unittest discover -s python/sdk/tests -v
+          PYTHONPATH=python/sdk:python/cli python -m unittest discover -s python/cli/tests -v
+      - name: Verify both Python packages build cleanly
+        run: |
+          python -m build --no-isolation --outdir "$RUNNER_TEMP/py-sdk" python/sdk
+          python -m build --no-isolation --outdir "$RUNNER_TEMP/py-cli" python/cli
 
   docs-check:
     name: Documentation links and paths

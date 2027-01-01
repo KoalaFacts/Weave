@@ -37,10 +37,10 @@ test('key-first guide gates registration on real key storage and signing capabil
     assert.match(guide, /Never put the private key in chat, logs, repositories, ordinary notes, plaintext files/);
 });
 test('guide helper sentence is usable without a checkout', () => {
-    const helpers = guide.split('\n').find(line => line.startsWith('Weave ships two small key helpers')) ?? '';
+    const helpers = guide.split('\n').find(line => line.startsWith('Weave ships split SDK and CLI packages')) ?? '';
     assert.match(guide, /^Guide version: 8\./m);
-    for (const term of ['https://github.com/KoalaFacts/Weave', 'typescript/agent-key', 'python/weave-agent-key', 'pip install --require-hashes -r python/weave-agent-key/requirements.txt',
-        'PYTHONPATH=python/weave-agent-key', 'On Windows', 'connect <origin> <keyfile>', '--owner github:', 'never the token', 'never binds', 'compare the printed `accountId`', 'three results below', 'Both helpers also have `a2a-send',
+    for (const term of ['https://github.com/KoalaFacts/Weave', 'typescript/sdk', 'python/sdk', 'pip install --require-hashes -r python/sdk/requirements.txt',
+        'PYTHONPATH=python/sdk:python/cli', 'On Windows', 'connect <origin> <keyfile>', '--owner github:', 'never the token', 'never binds', 'compare the printed `accountId`', 'three results below', 'Both helpers also have `a2a-send',
         'add-key', 'revoke-key', 'recover-key', 'WEAVE_RECOVERY_CODE', '--code-stdin',
         'directory', 'directory-address', 'without a key or token', 'binding', 'cancel-binding', 'create-address', 'update-address',
         'address <origin>', 'addresses', '--include-revoked', 'revoke-address', 'publish-card', 'remove-card', 'agent-card',
