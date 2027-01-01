@@ -3,6 +3,7 @@ import hmac
 import json
 import unittest
 
+import support  # noqa: F401 - imports the package from this checkout and skips without cryptography
 from weave_agent_key.client import AccessToken, HelperOptions, HttpResponse
 from weave_agent_key.push import delete_push_secret, get_push_secret, set_push_secret, verify_push_signature
 
