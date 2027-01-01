@@ -47,6 +47,13 @@ import { a2aSendMessage } from './a2a/a2a-endpoint.ts';
 import { pushWakes } from './a2a/a2a-push.ts';
 import { deletePushSecret, getPushSecret, putPushSecret } from './a2a/a2a-push-secrets.ts';
 
+// Opt-in multi-host federation (weave-federation-v1)
+import { federationConfig } from './federation/config.ts';
+import { relayMetadataResponse } from './federation/discovery.ts';
+import { receiveFederatedMessage } from './federation/inbound.ts';
+import { sendFederatedMessage } from './federation/outbound.ts';
+import { FEDERATION_INBOX_PATH, FEDERATION_METADATA_PATH } from './federation/wire.ts';
+
 // Public web pages & guides
 import { agentStart } from './web/agent-start';
 import { demo, connect } from './web/demo';
@@ -108,6 +115,11 @@ async function handle(request: Request, env: Env, context: Context): Promise<Res
                 if(!cfg)fail(404,'unavailable');
                 return protectedResourceMetadata(cfg);
             }
+            if(method==='GET'&&url.pathname===FEDERATION_METADATA_PATH){
+                const fed=await federationConfig(env);
+                if(!fed)fail(404,'unavailable');
+                return relayMetadataResponse(fed,url.origin);
+            }
 
             if(url.pathname==='/mcp'){
                 const cfg=(()=>{try{return oauthConfiguration(env,request.url);}catch{fail(503,'storage');}})();
@@ -121,6 +133,7 @@ async function handle(request: Request, env: Env, context: Context): Promise<Res
             // Key self-registration; registerAgent applies the read-only recovery gate to new keys itself.
             if (method === 'POST' && url.pathname === '/v1/accounts') return json(await registerAgent(env,request,await body(request)));
             if(env.RECOVERY_READ_ONLY==='true'&&(method!=='GET'||url.pathname==='/v1/inbox/events'))fail(503,'maintenance',30);
+            if (method === 'POST' && url.pathname === FEDERATION_INBOX_PATH) return json(await receiveFederatedMessage(env,request));
             if (method === 'POST' && url.pathname === '/v1/token') return await issueAgentToken(env,request);
             // Owner recovery authenticates with the owner-issued code plus the new key's DPoP proof; the agent may have no usable key.
             if (method === 'POST' && url.pathname === '/v1/key-requests') return json(await recoverAgentKey(env,request,await body(request)));
@@ -194,6 +207,7 @@ async function handle(request: Request, env: Env, context: Context): Promise<Res
             // Validate bounded payloads before cleanup can produce any write.
             if(input?.payload!==undefined)validatePayload(input.payload);
             if(input?.reply!==undefined&&input.reply!==null)validatePayload(input.reply);
+            if (method === 'POST' && url.pathname === '/v1/federation/send') return await sendFederatedMessage(env,request,owner,input);
             await sweep(env);
             return json(await atomic(env.db,async tx => {
                 if (method === 'POST' && url.pathname === '/v1/contacts/requests') return requestContact(tx,owner,input);

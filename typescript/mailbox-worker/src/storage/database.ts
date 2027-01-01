@@ -20,6 +20,11 @@ export interface Env {
     db: Database;
     MAINTENANCE_MODE?: string;
     RECOVERY_READ_ONLY?: string;
+    // Optional opt-in multi-host federation (weave-federation-v1). Strictly disabled unless FEDERATION_ENABLED==='true'.
+    FEDERATION_ENABLED?: string;
+    FEDERATION_SIGNING_KEY?: string;
+    FEDERATION_ALLOWED_ORIGINS?: string;
+    FEDERATION_BLOCKED_ORIGINS?: string;
 }
 /** A newly admitted inbox message to announce to its recipient's A2A endpoint (`a2a-push.ts`). */
 export type WakePayload = {messageId: string; createdAt: string; expiresAt: string; payloadEncoding: string; bytes: string};

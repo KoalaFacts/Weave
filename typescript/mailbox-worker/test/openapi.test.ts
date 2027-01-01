@@ -37,7 +37,8 @@ test('OpenAPI describes the current HTTP method/path set with resolved local ref
         '/v1/contacts/requests/{requestId}':['get'], '/v1/contacts/requests/{requestId}/decision':['post'],
         '/v1/contacts/channel':['get'], '/v1/contacts/blocks':['put','delete'], '/v1/messages':['post'],
         '/v1/inbox':['get'], '/v1/outbox':['get'], '/v1/outbox/{messageId}':['get'], '/v1/inbox/{messageId}/ack':['post'],
-        '/v1/inbox/events':['get'], '/a2a/{addressId}':['post']
+        '/v1/inbox/events':['get'], '/a2a/{addressId}':['post'],
+        '/v1/federation/messages':['post'], '/v1/federation/send':['post']
     };
     assert.equal(spec.openapi,'3.1.1');
     assert.deepEqual(spec.servers.map(x => x.url),['/']);
@@ -53,7 +54,8 @@ test('OpenAPI describes the current HTTP method/path set with resolved local ref
             const anonymous = method === 'get' && ['/v1/directory','/v1/directory/address'].includes(path);
             const token = {AgentToken:[],DPoPProof:[]};
             const proofOnly = path === '/v1/accounts' || path === '/v1/token' || path === '/v1/key-requests';
-            assert.deepEqual(operation.security ?? spec.security,proofOnly ? [{DPoPProof:[]}] : anonymous ? [{},token] : path.endsWith('/agent-card.json') ? [{}] : [token],path);
+            const expectedSecurity = path === '/v1/federation/messages' ? [{FederationSignature:[]}] : proofOnly ? [{DPoPProof:[]}] : anonymous ? [{},token] : path.endsWith('/agent-card.json') ? [{}] : [token];
+            assert.deepEqual(operation.security ?? spec.security,expectedSecurity,path);
             const expectedPath = [...path.matchAll(/\{([^}]+)\}/g)].map(x => x[1]).sort();
             const actualPath = (operation.parameters ?? []).map(resolve).filter(x => x.in === 'path');
             assert.deepEqual(actualPath.map(x => x.name).sort(),expectedPath);
@@ -66,7 +68,7 @@ test('OpenAPI describes the current HTTP method/path set with resolved local ref
         for (const child of Object.values(value)) refs(child);
     }
     refs(spec);
-    assert.deepEqual(Object.keys(spec.components.securitySchemes).sort(),['AgentToken','DPoPProof']);
+    assert.deepEqual(Object.keys(spec.components.securitySchemes).sort(),['AgentToken','DPoPProof','FederationSignature']);
     assert.equal(spec.components.securitySchemes.AgentToken.type,'http');
     assert.equal(spec.components.securitySchemes.AgentToken.scheme,'DPoP');
     assert.equal(spec.components.securitySchemes.DPoPProof.type,'apiKey');
