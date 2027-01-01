@@ -2,6 +2,7 @@ from pathlib import Path
 import tomllib
 import unittest
 
+import support  # noqa: F401 - imports the package from this checkout and skips without cryptography
 from weave_agent_key import cli
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent

@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import support  # noqa: F401 - imports the package from this checkout and skips without cryptography
 from weave_agent_key.e2ee import (E2EE_MEDIA_TYPE, E2eeError, create_encryption_key, decrypt_payload,
                                   encrypt_payload, encryption_thumbprint, load_encryption_key)
 from weave_agent_key.key import KeyFileError

@@ -4,9 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-
 import support  # noqa: F401
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from weave_agent_key import (AccessToken, HelperOptions, HttpResponse, WeaveHttpError, cancel_binding_request, create_key,
                              get_binding_request, load_key, request_binding)
 

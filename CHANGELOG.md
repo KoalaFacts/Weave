@@ -5,6 +5,33 @@ public demo from `main` via Cloudflare Workers Builds and are tagged/published t
 `.github/workflows/release-workers.yml`. Versions follow SemVer; the two Workers share one version. The archived C#/.NET
 implementation (tag `archive/csharp-final`) is not versioned here.
 
+## 0.13.1 — 2027-01-01
+
+Consolidation and security hardening release covering #680–#682 and the two-worker `workerd` chaos suite.
+
+### Security
+
+- **Boundary hardening across Workers and key helpers (#681)**:
+  - Use `Object.hasOwn` in `wire.ts` (`accountNames`, `object`, `body`) so prototype keys (`toString`, `constructor`, `valueOf`, `__proto__`) never match `Object.prototype`.
+  - Reject trailing-dot hostnames, control/whitespace characters, backslashes, and non-`https://` forms in `agent-card-verify.ts` and `a2a-push.ts`, preventing self-origin SSRF and WHATWG URL-confusion bypasses.
+  - Enforce `shallowJson(text, 32)` before `JSON.parse` in `remote-mcp.ts`.
+  - Enforce `visibleName` on address labels in `addresses.ts`, rejecting bidi overrides/isolates, controls, and invisible/whitespace-only labels.
+  - Guard `null`/non-object bodies in `contacts.ts` (`requestContact`) and `protocol.ts` (`validateEnvelope`) so malformed requests return HTTP 400 instead of 503.
+  - Wrap low-order / invalid X25519 key agreement errors in `E2eeError` in both `typescript/agent-key` and `python/weave-agent-key`.
+- **Log redaction and MCP stream deadlines (#682)**: shared `safeErrorMessage` helper in `wire.ts` reused by `issueAgentToken` so `D1_TYPE_ERROR` and non-D1 errors never leak bound values or tokens; added whole-stream deadline and non-blocking `reader.cancel()` cleanup in `remote-mcp.ts`.
+
+### Performance & Reliability
+
+- Immediate SSE lease release on client abort in `stream.ts`, skipping the 1000ms idle pause (#682).
+- Fast write-path `sweep()` budget in `cleanup.ts`: 0 D1 statements when disabled (`policy.maximum <= 0 || policy.milliseconds <= 0`) and a 1-statement `maintenance_state` pre-check when throttled (down from 3 via `atomic()`, #682).
+- Skip redundant double `JSON.parse` in `remote-mcp.ts` `structured()` when inbox items carry no own `message` field (#682).
+
+### CI, Testing & Maintenance
+
+- Pinned all GitHub Actions runner images to `ubuntu-24.04`, Node.js to `24.22.1`, Python to `3.12.16`, and added `scripts/tests/test_version_pinning.py` enforced by `CI / repo checks` (#680).
+- Added deterministic seeded chaos input suites (`WEAVE_CHAOS_SEED`) in `mailbox-worker` (`test/security-chaos.test.ts`), `typescript/agent-key` (`test/e2ee-chaos.test.ts`), `python/weave-agent-key` (`tests/test_e2ee_chaos.py`), and `auth-worker` (`test/chaos-input.test.ts`, `test/workerd-chaos.test.ts`) (#681 and this release).
+- Added `import support` consistently before `cryptography`/`weave_agent_key` imports in `python/weave-agent-key/tests/{test_binding,test_e2ee,test_packaging,test_push}.py` so runs without `cryptography` skip cleanly.
+
 ## 0.13.0 — 2026-12-30
 
 Everything merged after `0.12.0` up to and including #678. Weave is refocused as an independent open-source
