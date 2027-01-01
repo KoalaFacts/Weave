@@ -30,33 +30,33 @@ test('replacement of a rejected contact frees its pending slot atomically at the
         const a=await h.participant(),b=await h.participant(),x=await h.participant(),p=payload();
         // 62 sends in one hour exceed the unclaimed-agent limit of 30; the per-recipient pending boundary is under test.
         await h.claim(a);
-        await h.ok('/v1/contacts/requests',a,'POST',{requestId:p.messageId,cardId:b.cardId,methodId:'relay',payload:p});
-        await h.ok('/v1/contacts/requests/'+p.messageId+'/decision',b,'POST',{requesterMailboxId:a.accountId,expectedGeneration:1,status:'accepted',reply:null});
-        for(let i=0;i<62;i++) await h.ok('/v1/messages',a,'POST',{version:1,recipientMailboxId:b.accountId,contactGeneration:1,payload:payload('message '+i)});
+        await h.ok('/v1/contacts/requests',a,'POST',{requestVersion:2,requestId:p.messageId,requesterAccountId:a.accountId,requesterAddressId:a.cardId,recipientAccountId:b.accountId,recipientAddressId:b.cardId,payload:p});
+        await h.ok('/v1/contacts/requests/'+p.messageId+'/decision',b,'POST',{requesterAccountId:a.accountId,expectedGeneration:1,status:'accepted',reply:null});
+        const token=(await h.ok('/v1/contacts/accounts/'+b.accountId,a)).connectionToken;
+        for(let i=0;i<62;i++) await h.ok('/v1/messages',a,'POST',{version:2,recipientAccountId:b.accountId,contactGeneration:1,connectionToken:token,payload:payload('message '+i)});
         const first=payload();
-        await h.ok('/v1/contacts/requests',x,'POST',{requestId:first.messageId,cardId:b.cardId,methodId:'relay',payload:first});
-        await h.ok('/v1/contacts/requests/'+first.messageId+'/decision',b,'POST',{requesterMailboxId:x.accountId,expectedGeneration:1,status:'rejected',reply:null});
-        const overflow={version:1,recipientMailboxId:b.accountId,contactGeneration:1,payload:payload('overflow')};
+        await h.ok('/v1/contacts/requests',x,'POST',{requestVersion:2,requestId:first.messageId,requesterAccountId:x.accountId,requesterAddressId:x.cardId,recipientAccountId:b.accountId,recipientAddressId:b.cardId,payload:first});
+        await h.ok('/v1/contacts/requests/'+first.messageId+'/decision',b,'POST',{requesterAccountId:x.accountId,expectedGeneration:1,status:'rejected',reply:null});
+        const overflow={version:2,recipientAccountId:b.accountId,contactGeneration:1,connectionToken:token,payload:payload('overflow')};
         assert.equal((await h.request('/v1/messages',a,'POST',overflow)).status,429);
         const second=payload();
-        const replaced=await h.ok('/v1/contacts/requests',x,'POST',{requestId:second.messageId,cardId:b.cardId,methodId:'relay',payload:second});
+        const replaced=await h.ok('/v1/contacts/requests',x,'POST',{requestVersion:2,requestId:second.messageId,requesterAccountId:x.accountId,requesterAddressId:x.cardId,recipientAccountId:b.accountId,recipientAddressId:b.cardId,payload:second});
         assert.equal(replaced.generation,2);
         assert.equal((await h.ok('/v1/outbox/'+first.messageId,x)).state,'blocked');
         assert.equal((await h.ok('/v1/outbox/'+second.messageId,x)).state,'pending');
         assert.equal((await h.request('/v1/outbox/'+overflow.payload.messageId,a)).status,404);
     } finally {await h.close();}
 });
-test('request replay after block reports channel transition time, while card ownership errors remain uniform',async()=>{
+test('request replay after block reports channel transition time, while legacy card routes are removed',async()=>{
     const h=await start();
     try {
         const a=await h.participant(),b=await h.participant(),p=payload();
-        const submission={requestId:p.messageId,cardId:b.cardId,methodId:'relay',payload:p};
+        const submission={requestVersion:2,requestId:p.messageId,requesterAccountId:a.accountId,requesterAddressId:a.cardId,recipientAccountId:b.accountId,recipientAddressId:b.cardId,payload:p};
         const pending=await h.ok('/v1/contacts/requests',a,'POST',submission);
-        await h.ok('/v1/contacts/blocks',b,'PUT',{peerMailboxId:a.accountId,expectedGeneration:1});
+        await h.ok('/v1/contacts/blocks',b,'PUT',{peerAccountId:a.accountId,expectedGeneration:1});
         const replay=await h.ok('/v1/contacts/requests',a,'POST',submission);
         assert.equal(replay.generation,2); assert.ok(Date.parse(replay.updatedAt)>=Date.parse(pending.updatedAt));
-        const c=await h.ok('/v1/contacts/card?cardId='+b.cardId,b); const {ownerMailboxId,ownerAccountId,...input}=c;
-        assert.equal((await h.request('/v1/contacts/cards',a,'PUT',input)).status,404);
-        assert.equal((await h.request('/v1/contacts/cards',b,'PUT',input)).status,409);
+        assert.equal((await h.request('/v1/contacts/card?cardId='+b.cardId,b)).status,404);
+        assert.equal((await h.request('/v1/contacts/cards',a,'PUT',{})).status,404);
     } finally {await h.close();}
 });

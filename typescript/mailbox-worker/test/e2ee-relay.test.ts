@@ -57,7 +57,7 @@ test('e2eeRelay_StoresOnlyOpaqueCiphertextAndRecipientDecryptsAndAcks', async ()
         const decrypted = new TextDecoder().decode(await decryptPayload(bobEnc, receivedEnvelope, {context}));
         assert.equal(decrypted, secretText);
 
-        const acked = await h.ok('/v1/inbox/' + receipt.messageId + '/ack', b, 'POST', {senderMailboxId: a.accountId});
+        const acked = await h.ok('/v1/inbox/' + receipt.messageId + '/ack', b, 'POST', {senderAccountId: a.accountId});
         assert.equal(acked.state, 'acknowledged');
     } finally {
         await h.close();

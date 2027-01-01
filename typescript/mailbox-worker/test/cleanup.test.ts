@@ -38,7 +38,7 @@ test('scheduled safety net clears expired and retained terminal bodies, preserve
     const h=await start();
     try{
         const a=await h.participant(),b=await h.participant(),now=Date.now(),expired=payload('expired body',now-2*3600000),acked=payload('unexpected retained ACK body'),live=payload('live pending');
-        await seed(h,a.agentId,b.agentId,expired);await seed(h,b.agentId,a.agentId,acked,'acknowledged',new Date(now).toISOString());await seed(h,a.agentId,b.agentId,live);
+        await seed(h,a.accountId,b.accountId,expired);await seed(h,b.accountId,a.accountId,acked,'acknowledged',new Date(now).toISOString());await seed(h,a.accountId,b.accountId,live);
         await scheduled(h);
         for(const p of [expired,acked]){const row=await messageRow(h.db,p.messageId);assert.equal(row.payload,null);assert.equal(row.size,0);assert.equal(row.receipt.state,p===expired?'expired':'acknowledged');}
         const retained=await messageRow(h.db,live.messageId);assert.deepEqual(retained.payload,live);
@@ -50,11 +50,11 @@ test('bounded cleanup resumes oldest eligible rows and purged IDs cannot be refr
     const h=await start();
     try{
         const a=await h.participant(),b=await h.participant(),old=Date.now()-9*DAY,ids=[];let prior;
-        for(let i=0;i<130;i++){const p=payload('old synthetic',old+i);ids.push(p.messageId);prior??=p;await seed(h,a.agentId,b.agentId,p,'acknowledged',new Date(old+3600000).toISOString());}
+        for(let i=0;i<130;i++){const p=payload('old synthetic',old+i);ids.push(p.messageId);prior??=p;await seed(h,a.accountId,b.accountId,p,'acknowledged',new Date(old+3600000).toISOString());}
         await scheduled(h);assert.equal(await h.db.prepare("SELECT count(*) n FROM mailbox_records").first('n'),2);
         // Advance the maintenance throttle, not the business records or production clock.
         await h.db.prepare("DELETE FROM maintenance_state WHERE name='sweep'").run();await scheduled(h);assert.equal(await h.db.prepare("SELECT count(*) n FROM mailbox_records").first('n'),0);
-        const envelope={version:1,recipientMailboxId:b.agentId,contactGeneration:1,payload:prior};assert.equal((await h.request('/v1/messages',a,'POST',envelope)).status,410);
+        const envelope={version:2,recipientAccountId:b.accountId,contactGeneration:1,connectionToken:'a'.repeat(64),payload:prior};assert.equal((await h.request('/v1/messages',a,'POST',envelope)).status,410);
         assert.equal((await h.request('/v1/messages',a,'POST',{...envelope,payload:{...prior,createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+3600000).toISOString()}})).status,400);
         assert.equal((await h.request('/v1/outbox/'+ids[0],a)).status,404);
     }finally{await h.close();}
@@ -62,10 +62,12 @@ test('bounded cleanup resumes oldest eligible rows and purged IDs cannot be refr
 test('scheduled cleanup races with actual ACK and send without resurrecting payload or dropping new mail',async()=>{
     const h=await start();
     try{
-        const a=await h.participant(),b=await h.participant(),intro=payload('intro');await h.ok('/v1/contacts/requests',a,'POST',{requestId:intro.messageId,cardId:b.cardId,methodId:'relay',payload:intro});
-        await h.ok('/v1/contacts/requests/'+intro.messageId+'/decision',b,'POST',{requesterMailboxId:a.agentId,expectedGeneration:1,status:'accepted',reply:null});
+        const a=await h.participant(),b=await h.participant(),intro=payload('intro');
+        await h.ok('/v1/contacts/requests',a,'POST',{requestVersion:2,requestId:intro.messageId,requesterAccountId:a.accountId,requesterAddressId:a.cardId,recipientAccountId:b.accountId,recipientAddressId:b.cardId,payload:intro});
+        await h.ok('/v1/contacts/requests/'+intro.messageId+'/decision',b,'POST',{requesterAccountId:a.accountId,expectedGeneration:1,status:'accepted',reply:null});
+        const token=(await h.ok('/v1/contacts/accounts/'+b.accountId,a)).connectionToken;
         const next=payload('fresh race');await h.db.prepare("DELETE FROM maintenance_state WHERE name='sweep'").run();
-        const results=await Promise.all([scheduled(h),h.request('/v1/inbox/'+intro.messageId+'/ack',b,'POST',{senderMailboxId:a.agentId}),h.request('/v1/messages',a,'POST',{version:1,recipientMailboxId:b.agentId,contactGeneration:1,payload:next})]);
+        const results=await Promise.all([scheduled(h),h.request('/v1/inbox/'+intro.messageId+'/ack',b,'POST',{senderAccountId:a.accountId}),h.request('/v1/messages',a,'POST',{version:2,recipientAccountId:b.accountId,contactGeneration:1,connectionToken:token,payload:next})]);
         assert.equal(results[1].status,200);assert.equal(results[2].status,200);
         const row=await messageRow(h.db,intro.messageId);assert.equal(row.payload,null);assert.equal(row.receipt.state,'acknowledged');
         assert.ok((await h.ok('/v1/inbox',b)).items.some(x=>x.envelope.payload.messageId===next.messageId));

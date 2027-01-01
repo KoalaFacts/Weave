@@ -27,7 +27,7 @@ test('committed remote send with lost HTTP response retains an exact token-free 
         else if(name==='request_contact'){requestId='01900000-0000-7000-8000-000000000001';value={request:{requestId},generation:'1'};}
         else if(name==='list_my_contact_requests')value={items:owner===bob&&requestId?[{requestId,status:'pending'}]:[],nextCursor:null};
         else if(name==='decide_contact'){assert.equal(owner,bob);assert.equal(args.requestId,requestId);accepted=true;value={status:'accepted'};}
-        else if(name==='get_my_channel'){assert.ok(accepted);value={generation:'1',isBlockedByMailbox:false,isBlockedByPeer:false};}
+        else if(name==='get_my_channel'){assert.ok(accepted);value={generation:'1',isBlockedByAccount:false,isBlockedByPeer:false};}
         else if(name==='send_message'){
             assert.ok(accepted);assert.equal(args.contactGeneration,'1');
             sendCount++;committed={owner,recipient:args.recipientAccountId,generation:args.contactGeneration,message:args.message,idempotencyKey:args.idempotencyKey};

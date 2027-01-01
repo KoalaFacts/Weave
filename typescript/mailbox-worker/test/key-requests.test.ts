@@ -75,7 +75,7 @@ test('addKey_OwnedAgent_202PendingNotUsable', async () => {
     try {
         const seed = await seedKey(h, await ownedAgent(h)), newKey = agentKey();
         const pending = await view(await addKey(h, seed, newKey), 202);
-        assert.deepEqual(Object.keys(pending).sort(), ['accountId', 'agentId', 'createdAt', 'decidedAt', 'endorsedBy', 'expiresAt', 'kid', 'label', 'requestId', 'status']);
+        assert.deepEqual(Object.keys(pending).sort(), ['agentId', 'createdAt', 'decidedAt', 'endorsedBy', 'expiresAt', 'kid', 'label', 'requestId', 'status']);
         assert.equal(pending.status, 'pending');
         assert.equal(pending.agentId, seed.accountId);
         assert.equal(pending.kid, newKey.kid);

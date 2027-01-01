@@ -6,31 +6,31 @@ async function firstEvent(response){
     try{for(let i=0;i<12;i++){const part=await reader.read();if(part.done)break;text+=new TextDecoder().decode(part.value);const match=/data: (.+)\n\n/.exec(text);if(match)return JSON.parse(match[1]);}assert.fail('Expected an owned SSE message');}
     finally{await reader.cancel();}
 }
-test('bidirectional HTTP IDOR matrix binds addresses, aliases, receipts, ACK and SSE to authenticated owner',async()=>{
+test('bidirectional HTTP IDOR matrix binds addresses, receipts, ACK and SSE to authenticated owner',async()=>{
     const h=await start();
     try{
         const a=await h.participant(),b=await h.participant(),intro=payload('private-introduction');
-        await h.ok('/v1/contacts/requests',a,'POST',{requestId:intro.messageId,cardId:b.cardId,methodId:'relay',payload:intro});
-        await h.ok('/v1/contacts/requests/'+intro.messageId+'/decision',b,'POST',{requesterMailboxId:a.agentId,expectedGeneration:1,status:'accepted',reply:null});
-        await h.ok('/v1/inbox/'+intro.messageId+'/ack',b,'POST',{senderMailboxId:a.agentId});
-        const messages=[];for(const [sender,recipient] of [[a,b],[b,a]]){const p=payload('private-'+sender.agentId);await h.ok('/v1/messages',sender,'POST',{version:1,recipientMailboxId:recipient.agentId,contactGeneration:1,payload:p});messages.push(p);}
+        await h.ok('/v1/contacts/requests',a,'POST',{requestVersion:2,requestId:intro.messageId,requesterAccountId:a.accountId,requesterAddressId:a.cardId,recipientAccountId:b.accountId,recipientAddressId:b.cardId,payload:intro});
+        await h.ok('/v1/contacts/requests/'+intro.messageId+'/decision',b,'POST',{requesterAccountId:a.accountId,expectedGeneration:1,status:'accepted',reply:null});
+        await h.ok('/v1/inbox/'+intro.messageId+'/ack',b,'POST',{senderAccountId:a.accountId});
+        const messages=[];for(const [sender,recipient] of [[a,b],[b,a]]){const p=payload('private-'+sender.accountId);const token=(await h.ok('/v1/contacts/accounts/'+recipient.accountId,sender)).connectionToken;await h.ok('/v1/messages',sender,'POST',{version:2,recipientAccountId:recipient.accountId,contactGeneration:1,connectionToken:token,payload:p});messages.push(p);}
         for(const [owner,other,ownSent,received] of [[a,b,messages[0],messages[1]],[b,a,messages[1],messages[0]]]){
-            const protectedRoutes=[['GET','/v1/addresses'],['GET','/v1/addresses/'+other.cardId],['PUT','/v1/addresses/'+other.cardId,{}],['DELETE','/v1/addresses/'+other.cardId],['GET','/inbox/'+other.agentId],['GET','/outbox/'+other.agentId],['GET','/v1/outbox/'+received.messageId],['POST','/v1/inbox/'+ownSent.messageId+'/ack',{senderMailboxId:owner.agentId}],['GET','/v1/inbox/events']];
+            const protectedRoutes=[['GET','/v1/addresses'],['GET','/v1/addresses/'+other.cardId],['PUT','/v1/addresses/'+other.cardId,{}],['DELETE','/v1/addresses/'+other.cardId],['GET','/v1/outbox/'+received.messageId],['POST','/v1/inbox/'+ownSent.messageId+'/ack',{senderAccountId:owner.accountId}],['GET','/v1/inbox/events']];
             for(const [method,path,body] of protectedRoutes){
                 for(const credential of [undefined,h.stranger()])assert.equal((await h.request(path,credential,method,body)).status,401,method+' '+path);
                 assert.equal((await h.mf.dispatchFetch('http://localhost'+path,{method,headers:{Authorization:'DPoP short','Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})})).status,401,'malformed token '+method+' '+path);
             }
             for(const [method,path,body] of protectedRoutes.slice(1,-1))assert.equal((await h.request(path,owner,method,body)).status,404,'foreign object '+path);
-            assert.equal((await h.ok('/v1/addresses/'+owner.cardId,owner)).accountId,owner.agentId);
-            assert.equal((await h.ok('/inbox/'+owner.agentId,owner)).items[0].envelope.payload.messageId,received.messageId);
-            assert.equal((await h.ok('/v1/outbox/'+ownSent.messageId,owner)).senderMailboxId,owner.agentId);
-            const event=await firstEvent(await h.request('/v1/inbox/events?accountId='+other.agentId,owner));assert.equal(event.envelope.payload.messageId,received.messageId);
-            const foreignCursor='inbox:'+btoa(other.agentId)+':0';assert.equal((await h.request('/v1/inbox?afterCursor='+encodeURIComponent(foreignCursor),owner)).status,400);
+            assert.equal((await h.ok('/v1/addresses/'+owner.cardId,owner)).accountId,owner.accountId);
+            assert.equal((await h.ok('/v1/inbox',owner)).items[0].envelope.payload.messageId,received.messageId);
+            assert.equal((await h.ok('/v1/outbox/'+ownSent.messageId,owner)).senderAccountId,owner.accountId);
+            const event=await firstEvent(await h.request('/v1/inbox/events?accountId='+other.accountId,owner));assert.equal(event.envelope.payload.messageId,received.messageId);
+            const foreignCursor='inbox:'+btoa(other.accountId)+':0';assert.equal((await h.request('/v1/inbox?afterCursor='+encodeURIComponent(foreignCursor),owner)).status,400);
             assert.equal((await h.request('/v1/inbox?access_token='+encodeURIComponent(await h.token(owner)))).status,401);
         }
         // Only after both negative-direction assertions, perform authorized ACK/update/delete.
         for(const [owner,other,received] of [[a,b,messages[1]],[b,a,messages[0]]]){
-            assert.equal((await h.ok('/v1/inbox/'+received.messageId+'/ack',owner,'POST',{senderMailboxId:other.agentId})).state,'acknowledged');
+            assert.equal((await h.ok('/v1/inbox/'+received.messageId+'/ack',owner,'POST',{senderAccountId:other.accountId})).state,'acknowledged');
             assert.equal((await h.ok('/v1/addresses/'+owner.cardId,owner,'PUT',{label:'owner update'})).label,'owner update');
             await h.ok('/v1/addresses/'+owner.cardId,owner,'DELETE');assert.equal((await h.request('/v1/addresses/'+owner.cardId,owner)).status,404);
         }
@@ -61,6 +61,6 @@ test('public registry enforces shared source/global request rates and does not s
         const rows=await h.db.prepare("SELECT * FROM rate_limits WHERE policy='public-read'").all();assert.ok(!JSON.stringify(rows.results).includes('192.0.2.'));
         await h.db.prepare("UPDATE rate_limits SET count=2000 WHERE policy='public-read' AND bucket_key='global'").run();
         assert.equal((await request('192.0.2.12')).status,429);
-        assert.equal((await h.request('/v1/contacts/cards')).status,429);
+        assert.equal((await h.request('/v1/directory/address?addressId=00000000-0000-0000-0000-000000000000')).status,429);
     }finally{await h.close();}
 });

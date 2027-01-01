@@ -71,10 +71,11 @@ const rawAuthHeaders = async (h: Awaited<ReturnType<typeof start>>, a: AgentCred
 
 test('HTTP/JSON/encoding/prototype-pollution/int64 chaos fails closed without 5xx or leaks', async () => {
     // Direct prototype-key regression on accountNames.
-    const renamed = accountNames({toString: 'x', constructor: 'y', valueOf: 'z', __proto__: {evil: 1}, agentId: 'a1'}) as Record<string, unknown>;
+    const renamed = accountNames({toString: 'x', constructor: 'y', valueOf: 'z', __proto__: {evil: 1}, mailboxId: 'a1'}) as Record<string, unknown>;
     assert.equal(Object.hasOwn(renamed, 'function toString() { [native code] }'), false, ctx('accountNames toString leak'));
     assert.equal(({} as Record<string, unknown>).evil, undefined, ctx('Object.prototype polluted'));
     assert.equal(renamed.accountId, 'a1');
+    assert.equal(Object.hasOwn(renamed, 'mailboxId'), false, ctx('legacy mailboxId stripped'));
 
     const h = await start();
     try {
@@ -120,7 +121,7 @@ test('HTTP/JSON/encoding/prototype-pollution/int64 chaos fails closed without 5x
         const badGenerations = ['0', '-1', '9223372036854775808', '1.5', '1e5', '"1"', 'null', 'true'];
         for (const gen of badGenerations) {
             const p = payload('chaos-gen');
-            const raw = `{"version":1,"recipientMailboxId":${JSON.stringify(randomUUID())},"contactGeneration":${gen},"payload":${JSON.stringify(p)}}`;
+            const raw = `{"version":2,"recipientAccountId":${JSON.stringify(randomUUID())},"contactGeneration":${gen},"connectionToken":${JSON.stringify('a'.repeat(64))},"payload":${JSON.stringify(p)}}`;
             const r = await h.request('/v1/messages', a, 'POST', raw);
             await assertSafeErrorResponse(r, `messages/gen=${gen}`, secrets);
             assert.equal(r.status, 400, ctx(`messages/gen=${gen}`));
@@ -520,11 +521,11 @@ test('Concurrent race and replay chaos preserves D1 CAS and idempotency invarian
         await h.token(c);
         await h.token(d);
         const intro = payload('race-decision');
-        await h.ok('/v1/contacts/requests', c, 'POST', {requestId: intro.messageId, cardId: d.cardId, methodId: 'relay', payload: intro});
+        await h.ok('/v1/contacts/requests', c, 'POST', {requestVersion: 2, requestId: intro.messageId, requesterAccountId: c.accountId, requesterAddressId: c.cardId, recipientAccountId: d.accountId, recipientAddressId: d.cardId, payload: intro});
 
         const decide = async (status: 'accepted' | 'rejected') => {
             const r = await h.request(`/v1/contacts/requests/${intro.messageId}/decision`, d, 'POST', {
-                requesterMailboxId: c.agentId,
+                requesterAccountId: c.accountId,
                 expectedGeneration: 1,
                 status,
                 reply: null,
@@ -539,7 +540,7 @@ test('Concurrent race and replay chaos preserves D1 CAS and idempotency invarian
         const okCount = decisionStatuses.filter(s => s === 200).length;
         assert.ok(okCount >= 1 && okCount <= 3, ctx(`expected deterministic decision outcome, got ${decisionStatuses.join(',')}`));
         // Database must report exactly one consistent terminal relation status.
-        const finalReq = await h.ok(`/v1/contacts/requests/${intro.messageId}?requesterAccountId=${c.agentId}`, d);
+        const finalReq = await h.ok(`/v1/contacts/requests/${intro.messageId}?requesterAccountId=${c.accountId}`, d);
         assert.ok(['accepted', 'rejected'].includes(finalReq.status), ctx('consistent terminal contact status'));
     } finally {
         await h.close();

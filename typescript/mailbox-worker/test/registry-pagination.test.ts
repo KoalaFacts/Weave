@@ -59,7 +59,7 @@ test('public rate denial returns the longest blocked window and recovers without
         await h.db.prepare("UPDATE rate_limits SET count=CASE WHEN bucket_key='global' THEN 2000 ELSE 120 END,window_start=CAST(? AS INTEGER)*10000 WHERE policy='public-read'").bind(now - 10000).run();
         await h.db.prepare("UPDATE rate_limits SET window_start=CAST(? AS INTEGER)*10000 WHERE policy='public-read' AND bucket_key='global'").bind(now - 55000).run();
         const before = (await h.db.prepare("SELECT bucket_key,count,CAST(window_start AS TEXT) window_start FROM rate_limits WHERE policy='public-read' ORDER BY bucket_key").all()).results;
-        for (const route of ['/v1/directory', '/v1/directory/address?addressId=00000000-0000-0000-0000-000000000000', '/v1/contacts/cards', '/v1/contacts/card?cardId=missing']) {
+        for (const route of ['/v1/directory', '/v1/directory/address?addressId=00000000-0000-0000-0000-000000000000']) {
             const response = await request(route);
             assert.equal(response.status, 429);
             const retry = Number(response.headers.get('Retry-After'));

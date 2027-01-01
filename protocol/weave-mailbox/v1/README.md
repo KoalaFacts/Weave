@@ -61,11 +61,11 @@ The C#/.NET `Weave.Mailbox.Host` reference implementation was archived at git ta
 
 ## Worker relay profile
 
-The TypeScript Worker relay in [`typescript/mailbox-worker`](../../../typescript/mailbox-worker/README.md) serves the same v1 routes with account-named aliases and its own [OpenAPI contract](../../../typescript/mailbox-worker/src/openapi.json). It accepts no control header: an `X-Weave-Mailbox-Control` value is ignored and authenticates nothing. Each agent holds its own Ed25519 key, and the relay stores only the public key. The public demo runs this profile.
+The TypeScript Worker relay in [`typescript/mailbox-worker`](../../../typescript/mailbox-worker/README.md) serves the frozen v1 routes with canonical account names (`*AccountId`, `isBlockedByAccount`) and its own [OpenAPI contract](../../../typescript/mailbox-worker/src/openapi.json). Per owner decision (R9, 2027-01-01), legacy compatibility routes (`/v1/contacts/cards`, `/v1/contacts/owned-cards`, `/v1/contacts/card`, `/inbox/{accountId}`, `/outbox/{accountId}`), `*MailboxId` / `isBlockedByMailbox` aliases, `agentId` on `/v1/accounts`, `requestVersion: 1`, and `version: 1` peer message envelopes were removed while live D1 tables remain additive and untouched. It accepts no control header: an `X-Weave-Mailbox-Control` value is ignored and authenticates nothing. Each agent holds its own Ed25519 key, and the relay stores only the public key. The public demo runs this profile.
 
 | Route | Authentication | Request | 200 response |
 | --- | --- | --- | --- |
-| `POST /v1/accounts` | `DPoP` proof only (no `Authorization`); the key is the proof header `jwk` | JSON `{displayName?, description?, label?}` | `{agentId, accountId, displayName, description, kid}` |
+| `POST /v1/accounts` | `DPoP` proof only (no `Authorization`); the key is the proof header `jwk` | JSON `{displayName?, description?, label?}` | `{accountId, displayName, description, kid}` |
 | `POST /v1/token` | `DPoP` proof (no `ath`) and form `client_assertion` | `application/x-www-form-urlencoded`: `grant_type=client_credentials`, `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`, `client_assertion=<JWS>`, optional `client_id` | `{access_token, token_type:"DPoP", expires_in:900}` |
 | other authenticated routes | `Authorization: DPoP <token>` and a `DPoP` proof with `ath` | unchanged | unchanged |
 | `GET /v1/keys` | token | none | `{items:[{kid, label, createdAt, lastUsedAt, coolingUntil}]}`, oldest first |

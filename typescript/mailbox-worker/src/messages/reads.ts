@@ -1,10 +1,9 @@
 import { Transaction } from '../storage/database';
-import { cardView, eligible } from '../contacts/cards';
 import { effective } from './messages';
-import { fail, identity, identityQuery, limit, query, uuid } from '../core/wire';
+import { fail, identityQuery, limit, query, uuid } from '../core/wire';
 import { channelView, effectiveRequest, readChannel } from '../core/protocol';
-import { accountAddresses, contactCards, contactRequests } from '../schema';
-import { addressSnapshot, cardSnapshot, requestSnapshot, messageSnapshot } from '../storage/wire-snapshots';
+import { contactRequests } from '../schema';
+import { requestSnapshot, messageSnapshot } from '../storage/wire-snapshots';
 
 export function pageStart(url: URL,kind: string,owner: string): {n:number;after:string;prefix:string} {
     const n = limit(url), cursor = query(url,'afterCursor');
@@ -14,38 +13,24 @@ export function pageStart(url: URL,kind: string,owner: string): {n:number;after:
 }
 export async function read(tx: Transaction,url: URL,owner: string | null): Promise<any> {
     const path = url.pathname;
-    if (path === '/v1/contacts/card') {
-        const id = query(url,'cardId',true); identity(id); const c = await tx.get('card','',id);
-        if (!eligible(c) || c.visibility !== 'public' && c.ownerMailboxId !== owner) fail(404,'unavailable'); return cardView(c);
-    }
     if (path === '/v1/contacts/channel') {
-        const peer = identityQuery(url,'peerAccountId','peerMailboxId');
+        const peer = identityQuery(url,'peerAccountId');
         const c = await readChannel(tx,owner!,peer); if (!c) fail(404,'unavailable'); return channelView(c,owner!);
     }
     const request = path.match(/^\/v1\/contacts\/requests\/([^/]+)$/);
     if (request) {
-        uuid(request[1]); const requester = identityQuery(url,'requesterAccountId','requesterMailboxId');
+        uuid(request[1]); const requester = identityQuery(url,'requesterAccountId');
         const r = await tx.get('request',requester,request[1]);
         if (!r || ![r.summary.requesterMailboxId,r.summary.recipientMailboxId].includes(owner)) fail(404,'unavailable'); return effectiveRequest(r.summary);
     }
     const receipt = path.match(/^\/v1\/outbox\/([^/]+)$/);
     if (receipt) { uuid(receipt[1]); const m = await tx.get('message',owner!,receipt[1]); if (!m) fail(404,'unavailable'); return effective(tx,m); }
-    const kinds: Record<string,string> = {'/v1/inbox':'inbox','/v1/outbox':'receipts','/v1/contacts/requests':'contacts','/v1/contacts/cards':'public-cards','/v1/contacts/owned-cards':'owned-cards'};
+    const kinds: Record<string,string> = {'/v1/inbox':'inbox','/v1/outbox':'receipts','/v1/contacts/requests':'contacts'};
     const kind = kinds[path]; if (!kind) fail(404,'unavailable');
-    const {n,after,prefix} = pageStart(url,kind,kind === 'public-cards' ? 'public' : owner!);
+    const {n,after,prefix} = pageStart(url,kind,owner!);
     let rows:{seq:string;value:any}[];
     const now=(BigInt(Date.now())*10000n).toString();
-    if(kind.endsWith('cards')){
-        const publicList=kind==='public-cards',sequence=publicList?'public_seq':'seq';
-        const addressRows=await tx.store.rows(accountAddresses,`${sequence}>CAST(? AS INTEGER) AND revoked_at IS NULL
-            AND (effective_from IS NULL OR effective_from<=CAST(? AS INTEGER)) AND (effective_to IS NULL OR effective_to>CAST(? AS INTEGER))
-            AND (expires_at IS NULL OR expires_at>CAST(? AS INTEGER)) AND ${publicList?'is_public=1':'account_id=?'}`,
-            [after,now,now,now,...(publicList?[]:[owner!]),n+1],`ORDER BY account_addresses.${sequence} LIMIT ?`);
-        const cardRows=await tx.store.rows(contactCards,`${sequence}>CAST(? AS INTEGER) AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>CAST(? AS INTEGER))
-            AND ${publicList?"visibility='public'":'owner_account_id=?'}`,[after,now,...(publicList?[]:[owner!]),n+1],`ORDER BY contact_cards.${sequence} LIMIT ?`);
-        rows=[...addressRows.map(row=>({seq:row[sequence],value:addressSnapshot(row)})),...cardRows.map(row=>({seq:row[sequence],value:cardSnapshot(row)}))]
-            .sort((a,b)=>BigInt(a.seq)<BigInt(b.seq)?-1:BigInt(a.seq)>BigInt(b.seq)?1:0).slice(0,n+1);
-    }else if(kind==='contacts'){
+    if(kind==='contacts'){
         rows=(await tx.store.rows(contactRequests,'seq>CAST(? AS INTEGER) AND (requester_account_id=? OR recipient_account_id=?)',[after,owner!,owner!,n+1],'ORDER BY contact_requests.seq LIMIT ?'))
             .map(row=>({seq:row.seq,value:requestSnapshot(row)}));
     }else{
@@ -69,8 +54,8 @@ export async function read(tx: Transaction,url: URL,owner: string | null): Promi
     const items = [];
     for (const row of rows.slice(0,n)) {
         const value = row.value;
-        items.push(kind.endsWith('cards') ? cardView(value) : kind === 'contacts' ? effectiveRequest(value.summary) : kind === 'receipts' ? await effective(tx,value) :
-            {senderMailboxId:value.receipt.senderMailboxId,envelope:{version:value.version,recipientMailboxId:value.receipt.recipientMailboxId,contactGeneration:value.generation,
+        items.push(kind === 'contacts' ? effectiveRequest(value.summary) : kind === 'receipts' ? await effective(tx,value) :
+            {senderAccountId:value.receipt.senderMailboxId,envelope:{version:value.version,recipientAccountId:value.receipt.recipientMailboxId,contactGeneration:value.generation,
                 ...(value.version===2?{connectionToken:value.connectionToken}:{}),payload:value.payload}});
     }
     return {items,nextCursor:rows.length > n ? prefix + rows[n-1].seq : null};

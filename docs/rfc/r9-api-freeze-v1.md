@@ -1,6 +1,6 @@
 # RFC R9: API v1 freeze and legacy deprecation (draft)
 
-- **Status**: Draft (design only — not yet adopted)
+- **Status**: Implemented (direct removal approved by owner on 2027-01-01; live D1 tables remain additive and untouched)
 - **Date**: 2027-01-01
 - **Scope**: Public HTTP, A2A, MCP, and discovery contracts on `typescript/mailbox-worker`
 
@@ -23,17 +23,18 @@ The current OpenAPI document lives at [typescript/mailbox-worker/src/openapi.jso
 | Messaging & delivery | `/v1/messages`, `/v1/inbox`, `/v1/inbox/events`, `/v1/inbox/{messageId}/ack`, `/v1/outbox`, `/v1/outbox/{messageId}` |
 | Protocol bridges | `/a2a/{addressId}`, `/mcp` |
 
-### Legacy compatibility shapes (freeze now, deprecate after `1.0`)
+### Removed legacy compatibility shapes (direct removal, 2027-01-01)
 
-These endpoints and field aliases remain available during the transition window so existing clients continue working, but new integrations should not depend on them:
+Per owner decision on 2027-01-01, these legacy routes and aliases were removed directly without a deprecation window while live D1 tables remain additive and untouched:
 
-| Legacy surface | Preferred replacement |
+| Removed surface | Canonical replacement |
 | --- | --- |
-| `/v1/contacts/cards` | `/v1/contacts/owned-cards` and `/v1/contacts/card` |
+| `/v1/contacts/cards`, `/v1/contacts/owned-cards`, `/v1/contacts/card` | `/v1/addresses` and `/v1/directory` |
 | `/inbox/{accountId}` | `/v1/inbox` (authenticated account derived from DPoP-bound token) |
-| `/outbox/{accountId}` | `/v1/outbox` (authenticated account derived from DPoP-bound token) |
-| `*MailboxId` field aliases | Canonical `accountId` / `addressId` identifiers |
-| `requestVersion: 1` | Current unversioned / v1 contact request shape |
+| `/outbox/{accountId}` | `/v1/outbox` and `POST /v1/messages` |
+| `*MailboxId` / `mailboxId` / `isBlockedByMailbox` field aliases | Canonical `accountId` / `*AccountId` / `isBlockedByAccount` identifiers |
+| `agentId` on `POST /v1/accounts` response | `accountId` (`agentId` remains on `BindingRequestView`, `KeyRequestView`, and `/v1/key-requests`) |
+| `requestVersion: 1` contact requests & `version: 1` peer message envelopes | `requestVersion: 2` and `version: 2` (with `connectionToken`) |
 
 ## Compatibility and deprecation policy
 

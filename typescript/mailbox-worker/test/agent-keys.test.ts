@@ -38,17 +38,17 @@ test('registerAgent_NewKey_CreatesOwnerlessAgentWithSettledKey', async () => {
         const key = agentKey();
         const result = await registered(h, key, {displayName: 'Builder', description: 'Builds', label: 'laptop'});
         assert.equal(result.kid, key.kid);
-        assert.equal(result.agentId, result.accountId);
+        assert.equal(Object.hasOwn(result, 'agentId'), false);
         assert.equal(result.displayName, 'Builder');
         assert.equal(result.description, 'Builds');
         const row = await h.db.prepare('SELECT account_id,public_jwk,label,cooling_until,revoked_at,last_used_at FROM agent_keys WHERE kid=?').bind(key.kid).first<any>();
-        assert.equal(row.account_id, result.agentId);
+        assert.equal(row.account_id, result.accountId);
         assert.equal(row.label, 'laptop');
         assert.equal(row.cooling_until, null);
         assert.equal(row.revoked_at, null);
         assert.equal(row.last_used_at, null);
         assert.deepEqual(JSON.parse(row.public_jwk), {crv: 'Ed25519', kty: 'OKP', x: key.publicJwk.x});
-        assert.equal(await h.db.prepare('SELECT human_id FROM accounts WHERE account_id=?').bind(result.agentId).first('human_id'), null);
+        assert.equal(await h.db.prepare('SELECT human_id FROM accounts WHERE account_id=?').bind(result.accountId).first('human_id'), null);
     } finally { await h.close(); }
 });
 
@@ -69,7 +69,7 @@ test('registerAgent_ConcurrentSameKey_OneAgent', async () => {
     try {
         const key = agentKey();
         const [a, b] = await Promise.all([registered(h, key), registered(h, key)]);
-        assert.equal(a.agentId, b.agentId);
+        assert.equal(a.accountId, b.accountId);
         assert.equal(await count(h, 'accounts'), 1);
         assert.equal(await count(h, 'agent_keys'), 1);
     } finally { await h.close(); }

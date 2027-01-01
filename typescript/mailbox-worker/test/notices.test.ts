@@ -176,15 +176,15 @@ test('inbox_NoticesOutsideWindow_Omitted', async () => {
     } finally { await h.close(); }
 });
 
-test('inbox_PathAlias_SameNotices', async () => {
+test('inbox_PathAlias_Removed404', async () => {
     const h = await start();
     try {
         const a = await h.register();
         await addKey(h, a);
         await bind(h, a);
-        const main = await inbox(h, a), alias = await inbox(h, a, '/inbox/' + a.accountId);
+        const main = await inbox(h, a);
         assert.equal(main.notices.length, 2);
-        assert.deepEqual(alias.notices, main.notices);
+        assert.equal((await h.request('/inbox/' + a.accountId, a)).status, 404);
     } finally { await h.close(); }
 });
 

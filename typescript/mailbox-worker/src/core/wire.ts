@@ -30,16 +30,16 @@ export function json(value: unknown, status = 200): Response {
 export function jsonText(text: string, status = 200): Response {
     return new Response(text, { status, headers: { 'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json', 'Cache-Control': 'no-store', 'Pragma': 'no-cache' } });
 }
-const identityNames:Record<string,string>={agentId:'accountId',mailboxId:'accountId',ownerMailboxId:'ownerAccountId',senderMailboxId:'senderAccountId',recipientMailboxId:'recipientAccountId',requesterMailboxId:'requesterAccountId',peerMailboxId:'peerAccountId'};
+const identityNames:Record<string,string>={mailboxId:'accountId',ownerMailboxId:'ownerAccountId',senderMailboxId:'senderAccountId',recipientMailboxId:'recipientAccountId',requesterMailboxId:'requesterAccountId',peerMailboxId:'peerAccountId'};
 export function accountNames(value:any):any {
     if(Array.isArray(value))return value.map(child=>accountNames(child));
     if(value&&typeof value==='object'){
         const result:Record<string,any>={};
         for(const [key,child] of Object.entries(value)){
-            // An Agent Card is agent-declared content served exactly as stored; no alias keys are added inside it.
-            result[key]=key==='agentCard'?child:accountNames(child);
-            const canonical=key==='isBlockedByMailbox'?'isBlockedByAccount':(Object.hasOwn(identityNames,key)?identityNames[key]:undefined);
-            if(canonical)result[canonical]=child;
+            // An Agent Card is agent-declared content served exactly as stored; no keys are renamed inside it.
+            if(key==='agentCard'){result[key]=child;continue;}
+            const canonical=key==='isBlockedByMailbox'?'isBlockedByAccount':(Object.hasOwn(identityNames,key)?identityNames[key]:key);
+            result[canonical]=accountNames(child);
         }
         return result;
     }
@@ -116,20 +116,13 @@ export async function body(request: Request): Promise<any> {
     let value; try { value = parse(new TextDecoder('utf-8', { fatal: true }).decode(all)); } catch (e) { if (e instanceof Problem) throw e; fail(); }
     const depth = (v: any, n: number) => { if (n > 16) fail(); if (v && typeof v === 'object') for (const child of Object.values(v)) depth(child, n + 1); };
     depth(value, 0);
-    if(value&&typeof value==='object'&&!Array.isArray(value))for(const [legacy,canonical] of Object.entries(identityNames)){
-        if (Object.hasOwn(value, legacy) && Object.hasOwn(value, canonical) && value[legacy] !== value[canonical]) fail();
-        const from:string=value.requestVersion===2?legacy:canonical,to:string=value.requestVersion===2?canonical:legacy;
-        if(Object.hasOwn(value, from)){value[to]=value[from];delete value[from];}
-    }
     return value;
 }
 export async function hash(value: string): Promise<string> {
     return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(value))), b => b.toString(16).padStart(2,'0')).join('');
 }
-export function identityQuery(url:URL,canonical:string,legacy:string):string {
-    const a=query(url,canonical),b=query(url,legacy);
-    if(a!==null&&b!==null&&a!==b)fail();
-    const value=a??b;if(value===null)fail();identity(value);return value;
+export function identityQuery(url:URL,canonical:string):string {
+    const value=query(url,canonical,true);identity(value);return value;
 }
 export function query(url: URL, name: string, required = false): string | null {
     const all = url.searchParams.getAll(name); if (all.length > 1 || required && all.length !== 1) fail(); return all[0] ?? null;

@@ -73,7 +73,7 @@ export async function start({ persist, migrate = true, bindings = {}, scriptPath
         const ok = async (path: string, as?: AgentCredential | null, method = 'GET', value?: unknown): Promise<any> => {
             const r = await request(path,as,method,value); assert.equal(r.status,200,await r.clone().text()); return r.json();
         };
-        const register = async (profile = {}, key: TestKey = agentKey()): Promise<AgentCredential & { agentId: string; displayName: string | null; description: string | null; kid: string }> => {
+        const register = async (profile = {}, key: TestKey = agentKey()): Promise<AgentCredential & { displayName: string | null; description: string | null; kid: string }> => {
             const response = await ok('/v1/accounts', { accountId: '', key }, 'POST', profile);
             return { ...response, key };
         };
