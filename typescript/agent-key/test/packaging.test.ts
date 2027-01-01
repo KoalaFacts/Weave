@@ -10,6 +10,10 @@ test('packaging_ManifestAndLicense_AreReadyForDistribution', () => {
         name: string;
         private: boolean;
         license: string;
+        homepage: string;
+        bugs: { url: string };
+        keywords: string[];
+        publishConfig: { access: string; provenance: boolean };
         bin: Record<string, string>;
         exports: Record<string, { types: string; import: string }>;
         files: string[];
@@ -17,6 +21,10 @@ test('packaging_ManifestAndLicense_AreReadyForDistribution', () => {
     assert.equal(pkg.name, '@koalafacts/weave-agent-key');
     assert.equal(pkg.private, true);
     assert.equal(pkg.license, 'Apache-2.0');
+    assert.equal(pkg.homepage, 'https://github.com/KoalaFacts/Weave#readme');
+    assert.equal(pkg.bugs.url, 'https://github.com/KoalaFacts/Weave/issues');
+    assert.ok(Array.isArray(pkg.keywords) && pkg.keywords.includes('weave') && pkg.keywords.includes('dpop'));
+    assert.deepEqual(pkg.publishConfig, { access: 'public', provenance: true });
     assert.equal(pkg.bin['weave-agent-key'], 'dist/cli.js');
     assert.equal(pkg.exports['.']?.import, './dist/index.js');
     assert.equal(pkg.exports['.']?.types, './dist/index.d.ts');

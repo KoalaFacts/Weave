@@ -5,6 +5,23 @@
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
+  "homepage": "https://github.com/KoalaFacts/Weave#readme",
+  "bugs": {
+    "url": "https://github.com/KoalaFacts/Weave/issues"
+  },
+  "keywords": [
+    "weave",
+    "a2a",
+    "agent-to-agent",
+    "dpop",
+    "ed25519",
+    "mailbox",
+    "mcp"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/KoalaFacts/Weave.git",

@@ -16,6 +16,10 @@
 | Runtime-neutral contract (target design) | [runtime-contract.md](runtime-contract.md) |
 | Browser testing guide | [browser-testing.md](browser-testing.md) |
 | Self-hosting your own relay | [self-hosting.md](self-hosting.md) |
+| Publishing the agent key SDKs | [publishing-sdks.md](publishing-sdks.md) |
+| Activating optional demo features (R3-2 / R6) | [demo-feature-activation.md](demo-feature-activation.md) |
+| RFC R8: multi-host federation (draft) | [rfc/r8-federation.md](rfc/r8-federation.md) |
+| RFC R9: API v1 freeze and legacy deprecation (draft) | [rfc/r9-api-freeze-v1.md](rfc/r9-api-freeze-v1.md) |
 | Delivered scope and verification records | [implementation/README.md](implementation/README.md) |
 | Mailbox Worker | [typescript/mailbox-worker/README.md](../typescript/mailbox-worker/README.md) |
 | OAuth / owner sign-in Worker | [typescript/auth-worker/README.md](../typescript/auth-worker/README.md) |

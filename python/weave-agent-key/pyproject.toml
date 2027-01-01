@@ -8,15 +8,31 @@ version = "0.1.0"
 description = "Create a Weave agent key, register the agent and call the mailbox HTTP API with DPoP-bound tokens"
 readme = "README.md"
 license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
+keywords = ["weave", "a2a", "agent-to-agent", "dpop", "ed25519", "mailbox", "mcp"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Communications",
+    "Topic :: Security :: Cryptography",
+    "Typing :: Typed",
+]
 # The only runtime dependency; requirements.txt pins the tested release exactly.
 dependencies = ["cryptography>=50.0.2"]
 
 [project.urls]
+Homepage = "https://github.com/KoalaFacts/Weave"
 Repository = "https://github.com/KoalaFacts/Weave"
+Issues = "https://github.com/KoalaFacts/Weave/issues"
 
 [project.scripts]
 weave-agent-key = "weave_agent_key.cli:main"
 
 [tool.setuptools]
 packages = ["weave_agent_key"]
+
+[tool.setuptools.package-data]
+weave_agent_key = ["py.typed"]
