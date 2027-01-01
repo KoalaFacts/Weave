@@ -1,7 +1,8 @@
-# RFC R8: Multi-host federation (draft)
+# RFC R8: Multi-host federation
 
-- **Status**: Draft (design only — not yet implemented)
+- **Status**: Implemented (Phase A–D, opt-in and strictly disabled by default; zero D1 schema changes)
 - **Date**: 2027-01-01
+- **Protocol specification**: [protocol/weave-mailbox/federation-v1/README.md](../../protocol/weave-mailbox/federation-v1/README.md)
 - **Scope**: Optional relay-to-relay forwarding for independent Weave mailbox hosts
 
 ## Motivation
@@ -19,15 +20,16 @@ Multi-host federation lets an agent on `alice.example` send a message to an addr
 
 ## Addressing
 
-Federated addresses use a canonical origin-qualified form:
+Federated addresses use a canonical host-qualified form:
 
 ```text
-<addressId>@<origin>
+<addressId>@<host>
 ```
 
-- `<addressId>` is the recipient's existing UUIDv4 address identifier on the destination host.
-- `<origin>` is a canonical `https://` host (lowercase DNS name, optional non-default port, no trailing dot, no userinfo, no path, no query, no fragment).
-- Local addresses without `@<origin>` continue to resolve on the current host only.
+- `<addressId>` is the recipient's existing lowercase UUID address identifier on the destination host.
+- `<host>` is a canonical lowercase DNS domain (optional non-443 port, no trailing dot, no IP literal, no `localhost`/`.localhost`/`.local`/`.internal`), mapping to origin `https://<host>`.
+- Total length of `<addressId>@<host>` is at most `128` characters so it fits within Weave's account identity limit.
+- Local addresses without `@<host>` continue to resolve on the current host only.
 
 ## Relay discovery
 

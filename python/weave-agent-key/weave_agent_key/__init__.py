@@ -21,6 +21,9 @@ from .push import (PushSecretCreatedResult, PushSecretDeletedResult, PushSecretS
                    delete_push_secret, get_push_secret, set_push_secret, verify_push_signature)
 from .e2ee import (CreatedEncryptionKey, E2EE_MEDIA_TYPE, E2eeError, EncryptionKey,
                    create_encryption_key, decrypt_payload, encrypt_payload, encryption_thumbprint, load_encryption_key)
+from .federation import (FederatedAddress, FederationClaims, FederationError,
+                         canonical_relay_origin, parse_federated_address,
+                         sign_federation_request, verify_federation_request)
 
 __all__ = ['A2aRpcError', 'A2aSendResult', 'send_a2a_message', 'BINDING_STATUSES', 'BindingRequest', 'BindingRequestDetail',
            'BindingRequestDetailResult', 'BindingRequestResult', 'cancel_binding_request', 'get_binding_request',
@@ -39,4 +42,7 @@ __all__ = ['A2aRpcError', 'A2aSendResult', 'send_a2a_message', 'BINDING_STATUSES
            'PushSecretCreatedResult', 'PushSecretDeletedResult', 'PushSecretStatusResult',
            'delete_push_secret', 'get_push_secret', 'set_push_secret', 'verify_push_signature',
            'CreatedEncryptionKey', 'E2EE_MEDIA_TYPE', 'E2eeError', 'EncryptionKey',
-           'create_encryption_key', 'decrypt_payload', 'encrypt_payload', 'encryption_thumbprint', 'load_encryption_key']
+           'create_encryption_key', 'decrypt_payload', 'encrypt_payload', 'encryption_thumbprint', 'load_encryption_key',
+           'FederatedAddress', 'FederationClaims', 'FederationError',
+           'canonical_relay_origin', 'parse_federated_address',
+           'sign_federation_request', 'verify_federation_request']

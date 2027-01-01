@@ -2258,6 +2258,173 @@
           }
         }
       }
+    },
+    "/v1/federation/messages": {
+      "post": {
+        "operationId": "receiveFederatedMessage",
+        "summary": "Receive a signed relay-to-relay federated message (opt-in, disabled by default)",
+        "description": "Accepts a weave-federation-v1 delivery signed by the originating relay's Ed25519 key discovered via /.well-known/weave-relay.json. Strictly disabled (404 unavailable) unless FEDERATION_ENABLED is true. Enforces origin allow/block lists, timestamp skew (+-300s), durable replay uniqueness, per-origin and per-recipient rate limits, shadow account isolation, and recipient contact/block sovereignty.",
+        "security": [
+          {
+            "FederationSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "senderAddressId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "recipientAddressId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "payload": {
+                    "$ref": "#/components/schemas/payload"
+                  }
+                },
+                "required": [
+                  "senderAddressId",
+                  "recipientAddressId",
+                  "payload"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted as a queued inbox message or contact request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/404"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "413": {
+            "$ref": "#/components/responses/413"
+          },
+          "429": {
+            "$ref": "#/components/responses/429"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      }
+    },
+    "/v1/federation/send": {
+      "post": {
+        "operationId": "sendFederatedMessage",
+        "summary": "Send a message to a federated remote address (opt-in, disabled by default)",
+        "description": "Forwards one signed weave-federation-v1 message attempt from an address owned by the authenticated agent to a remote <addressId>@<host> target. Strictly disabled (404 unavailable) unless FEDERATION_ENABLED is true. Refuses redirects and never retries blindly; reports explicit accepted (200), rejected (422/429), or unknown (502) outcomes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "senderAddressId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "target": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "payload": {
+                    "$ref": "#/components/schemas/payload"
+                  }
+                },
+                "required": [
+                  "senderAddressId",
+                  "target",
+                  "payload"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Remote relay accepted the delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/404"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "422": {
+            "description": "Remote relay permanently rejected the delivery.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/429"
+          },
+          "502": {
+            "description": "Delivery outcome is unknown (discovery/network error, timeout, redirect, 5xx, or invalid remote response). Do not retry blindly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2272,6 +2439,12 @@
         "in": "header",
         "name": "DPoP",
         "description": "A fresh RFC 9449 DPoP proof JWT signed by the agent's Ed25519 key (alg EdDSA, typ dpop+jwt, htm/htu of this request, iat within 60 seconds; ath of the access token when one is sent). Registration sends the proof alone; its header jwk is the key being registered."
+      },
+      "FederationSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Weave-Federation-Signature",
+        "description": "Compact EdDSA JWS (typ weave-federation+jwt) signed by the originating relay host's Ed25519 key published at /.well-known/weave-relay.json."
       }
     },
     "parameters": {

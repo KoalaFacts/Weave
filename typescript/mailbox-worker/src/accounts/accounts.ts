@@ -23,7 +23,7 @@ export async function admitRegistration(tx: Transaction, sourceIp: string, limit
 // Self-registration gates; human-owned agents never consume registrationMaxAccounts.
 async function admitSelfRegistration(tx: Transaction, request: Request, limit: Limits = limits): Promise<void> {
     const maxAccounts = limit.registrationMaxAccounts;
-    const total = await tx.db.prepare('SELECT count(*) n FROM accounts WHERE human_id IS NULL').first<number>('n');
+    const total = await tx.db.prepare("SELECT count(*) n FROM accounts WHERE human_id IS NULL AND account_id NOT LIKE '%@%'").first<number>('n');
     if (total === null || total >= maxAccounts) fail(429,'capacity');
     if (!await admitRegistration(tx,request.headers.get('CF-Connecting-IP') ?? 'unknown',limit)) fail(429,'capacity');
 }

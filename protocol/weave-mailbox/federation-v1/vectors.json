@@ -1,0 +1,67 @@
+{
+  "_note": "Test-only Ed25519 relay keypair and weave-federation-v1 JWS vector. Never use this key outside tests.",
+  "relayPrivateJwk": {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "IVL40Zt5HSRFMkLhXy6rbLfP-ntqXtMAl5YOBpiB2xI",
+    "d": "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI"
+  },
+  "relayPublicJwk": {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "IVL40Zt5HSRFMkLhXy6rbLfP-ntqXtMAl5YOBpiB2xI"
+  },
+  "kid": "nEArpjG3kYMcxbdzInyGlBEYQUw7RfAfe3Tw1fZvAA0",
+  "nowEpochSeconds": 1798761600,
+  "body": "{\"senderAddressId\":\"11111111-1111-4111-8111-111111111111\",\"recipientAddressId\":\"22222222-2222-4222-8222-222222222222\",\"payload\":{\"messageId\":\"019b7a20-0000-7000-8000-000000000001\",\"createdAt\":\"2027-01-01T00:00:00.000Z\",\"expiresAt\":\"2027-01-01T01:00:00.000Z\",\"payloadEncoding\":\"text/plain\",\"bytes\":\"aGVsbG8=\"}}",
+  "bodySha256": "37ddd5f884282aad2f2048739c15b730ab83253e5b59b35b77bf8958f1049b19",
+  "header": {
+    "alg": "EdDSA",
+    "typ": "weave-federation+jwt",
+    "kid": "nEArpjG3kYMcxbdzInyGlBEYQUw7RfAfe3Tw1fZvAA0"
+  },
+  "claims": {
+    "iss": "https://relay-a.example",
+    "aud": "https://relay-b.example",
+    "iat": 1798761600,
+    "nonce": "0123456789abcdef0123456789abcdef",
+    "sender": "11111111-1111-4111-8111-111111111111@relay-a.example",
+    "recipient": "22222222-2222-4222-8222-222222222222@relay-b.example",
+    "bodySha256": "37ddd5f884282aad2f2048739c15b730ab83253e5b59b35b77bf8958f1049b19"
+  },
+  "signature": "eyJhbGciOiJFZERTQSIsInR5cCI6IndlYXZlLWZlZGVyYXRpb24rand0Iiwia2lkIjoibkVBcnBqRzNrWU1jeGJkeklueUdsQkVZUVV3N1JmQWZlM1R3MWZadkFBMCJ9.eyJpc3MiOiJodHRwczovL3JlbGF5LWEuZXhhbXBsZSIsImF1ZCI6Imh0dHBzOi8vcmVsYXktYi5leGFtcGxlIiwiaWF0IjoxNzk4NzYxNjAwLCJub25jZSI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmIiwic2VuZGVyIjoiMTExMTExMTEtMTExMS00MTExLTgxMTEtMTExMTExMTExMTExQHJlbGF5LWEuZXhhbXBsZSIsInJlY2lwaWVudCI6IjIyMjIyMjIyLTIyMjItNDIyMi04MjIyLTIyMjIyMjIyMjIyMkByZWxheS1iLmV4YW1wbGUiLCJib2R5U2hhMjU2IjoiMzdkZGQ1Zjg4NDI4MmFhZDJmMjA0ODczOWMxNWI3MzBhYjgzMjUzZTViNTliMzViNzdiZjg5NThmMTA0OWIxOSJ9.SHLXYhcAA8niXtR4Vng1teEUU_y3jOSP8HzQbNOAtl96qEmccA8oX4KXHZXwRUebyILStZzEi071eYG8OMmoCA",
+  "invalidOrigins": [
+    "http://relay.example",
+    "https://127.0.0.1",
+    "https://10.0.0.1",
+    "https://192.168.1.1",
+    "https://[::1]",
+    "https://localhost",
+    "https://foo.localhost",
+    "https://relay.local",
+    "https://relay.internal",
+    "https://relay.example.",
+    "https://relay.example:443",
+    "https://user:pass@relay.example",
+    "https://relay.example/path",
+    "https://relay.example?a=1",
+    "https://relay.example#frag",
+    "https://relay.example\\@evil.example",
+    "https://singlelabel",
+    "https://relay.example:0",
+    "https://relay.example:08443",
+    "https://relay.example:99999"
+  ],
+  "invalidAddresses": [
+    "not-an-address",
+    "11111111-1111-4111-8111-111111111111@http://relay.example",
+    "11111111-1111-4111-8111-111111111111@localhost",
+    "11111111-1111-4111-8111-111111111111@127.0.0.1",
+    "11111111-1111-4111-8111-111111111111@relay.example.",
+    "11111111-1111-4111-8111-111111111111@relay.example:443",
+    "11111111-1111-4111-8111-111111111111@Relay.Example",
+    "11111111-1111-4111-8111-111111111111@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.example",
+    "bad-uuid@relay.example",
+    "11111111-1111-4111-8111-111111111111@relay.example/extra"
+  ]
+}
