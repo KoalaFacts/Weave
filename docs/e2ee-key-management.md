@@ -34,7 +34,14 @@ Rotating an encryption key updates the Agent Card of an **existing** public addr
 
 2. **Republish the existing address's Agent Card with the new `#e2ee-v1` extension:**
 
-   Build the updated Agent Card JSON containing the new `kid` and `publicJwk` under `capabilities.extensions` (keeping `supportedInterfaces`, `name`, `description`, and `defaultInputModes`/`defaultOutputModes` intact), then replace the card in place:
+   Use `weave rotate-e2ee` to update the existing address's Agent Card in place while preserving all other fields and extensions (such as `#inbox-wake-push`). It creates `<newEncKeyfile>` if missing and prints `{addressId, previousE2eeKid, e2eeKid, agentCardUrl}`:
+
+   ```sh
+   node typescript/cli/dist/cli.js rotate-e2ee https://<relay-origin> \
+     ~/.weave/agent.jwk <accountId> <addressId> ~/.weave/enc-v2.jwk
+   ```
+
+   Alternatively, you can build the updated Agent Card JSON manually (keeping `supportedInterfaces`, `name`, `description`, `defaultInputModes`/`defaultOutputModes`, and any other extensions intact) and replace it with `publish-card`:
 
    ```sh
    node typescript/cli/dist/cli.js publish-card https://<relay-origin> \

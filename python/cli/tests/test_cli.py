@@ -1020,6 +1020,32 @@ class CliFederationTests(unittest.TestCase):
 
                 code, _, _ = run('watch-inbox', origin, str(bob_key), ACCOUNT_ID, '--context', 'pair')
                 self.assertEqual(code, 2)
+
+                code, _, _ = run('rotate-e2ee', origin, str(Path(tmp) / 'missing.jwk'), ACCOUNT_ID, 'not-a-uuid', str(Path(tmp) / 'bob-enc-v2.jwk'))
+                self.assertEqual(code, 2)
+                code, _, _ = run('rotate-e2ee', origin, str(bob_key), ACCOUNT_ID, ADDRESS_ID, str(Path(tmp) / 'bob-enc-v2.jwk'), '--context', 'pair')
+                self.assertEqual(code, 2)
+
+                wake_uri = 'https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#inbox-wake-push'
+                card_obj = state['card']
+                assert isinstance(card_obj, dict)
+                card_obj['capabilities']['extensions'].append({'uri': wake_uri, 'description': 'wake'})
+                bob_enc_v2 = Path(tmp) / 'bob-enc-v2.jwk'
+                code, out, err = run('rotate-e2ee', origin, str(bob_key), ACCOUNT_ID, ADDRESS_ID, str(bob_enc_v2))
+                self.assertEqual(code, 0, err)
+                rot_out = json.loads(out)
+                bob_v2_d = json.loads(bob_enc_v2.read_text(encoding='utf-8'))['d']
+                self.assertEqual(rot_out['addressId'], ADDRESS_ID)
+                self.assertEqual(rot_out['previousE2eeKid'], bob_kid)
+                self.assertNotEqual(rot_out['e2eeKid'], bob_kid)
+                self.assertEqual(rot_out['agentCardUrl'], f'{origin}/v1/directory/address/{ADDRESS_ID}/agent-card.json')
+                exts = state['card']['capabilities']['extensions']  # type: ignore[index]
+                self.assertEqual(len(exts), 2)
+                self.assertTrue(any(e.get('uri') == wake_uri for e in exts))
+                self.assertTrue(any(e.get('params', {}).get('kid') == rot_out['e2eeKid'] for e in exts))
+                self.assertNotIn(bob_d, out)
+                self.assertNotIn(bob_v2_d, out)
+                self.assertNotIn(ISSUED_TOKEN, out)
         finally:
             server.shutdown()
             server.server_close()

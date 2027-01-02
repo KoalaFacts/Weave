@@ -24,7 +24,7 @@ from koalafacts_weave_sdk import (
     access_token, ack_message, build_public_agent_card, create_address, create_encryption_key, create_key,
     decide_contact_request, decrypt_inbox_item, decrypt_payload, encrypt_payload, extract_e2ee_public_key,
     get_receipt, list_contact_requests, list_inbox, load_key, register, send_a2a_message,
-    send_encrypted_a2a_message, send_federated_message, watch_inbox,
+    send_encrypted_a2a_message, send_federated_message, watch_inbox, with_e2ee_agent_card_key,
 )
 ```
 

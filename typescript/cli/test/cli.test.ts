@@ -1005,9 +1005,33 @@ test('cli_E2eeOnboardingAndMessaging_RoundTripsPinsKidAndNeverLeaksSecrets', asy
         const badWatch = await run('watch-inbox', origin, bobKeyPath, accountId, '--context', 'pair');
         assert.equal(badWatch.code, 2);
 
-        for (const r of [encInit, encPub, pub, mismatch, leadingHyphenMismatch, sent, inbox, badCtx, badWatch]) {
+        // rotate-e2ee rejects invalid UUID and disallowed options before reading keyfile.
+        const badRotateUuid = await run('rotate-e2ee', origin, join(dir, 'missing.jwk'), accountId, 'not-a-uuid', join(dir, 'bob-enc-v2.jwk'));
+        assert.equal(badRotateUuid.code, 2);
+        const badRotateOpt = await run('rotate-e2ee', origin, bobKeyPath, accountId, addressId, join(dir, 'bob-enc-v2.jwk'), '--context', 'pair');
+        assert.equal(badRotateOpt.code, 2);
+
+        // rotate-e2ee creates v2 keyfile, preserves extra extension (#inbox-wake-push), and rotates #e2ee-v1 in place.
+        const wakeUri = 'https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#inbox-wake-push';
+        ((publishedCard as unknown as {capabilities: {extensions: unknown[]}}).capabilities.extensions).push({uri: wakeUri, description: 'wake'});
+        const bobEncV2Path = join(dir, 'bob-enc-v2.jwk');
+        const rotated = await run('rotate-e2ee', origin, bobKeyPath, accountId, addressId, bobEncV2Path);
+        assert.equal(rotated.code, 0, rotated.stderr);
+        const rotOut = JSON.parse(rotated.stdout);
+        const bobV2D = (JSON.parse(await readFile(bobEncV2Path, 'utf8')) as {d: string}).d;
+        assert.equal(rotOut.addressId, addressId);
+        assert.equal(rotOut.previousE2eeKid, bobEncInfo.kid);
+        assert.notEqual(rotOut.e2eeKid, bobEncInfo.kid);
+        assert.equal(rotOut.agentCardUrl, `${origin}/v1/directory/address/${addressId}/agent-card.json`);
+        const rotExts = (publishedCard as unknown as {capabilities: {extensions: Array<{uri: string; params?: {kid?: string}}>}}).capabilities.extensions;
+        assert.equal(rotExts.length, 2);
+        assert.ok(rotExts.some(e => e.uri === wakeUri));
+        assert.ok(rotExts.some(e => e.params?.kid === rotOut.e2eeKid));
+
+        for (const r of [encInit, encPub, pub, mismatch, leadingHyphenMismatch, sent, inbox, badCtx, badWatch, badRotateUuid, badRotateOpt, rotated]) {
             const combined = r.stdout + r.stderr;
             assert.ok(!combined.includes(bobD), 'encryption private key leaked');
+            assert.ok(!combined.includes(bobV2D), 'rotated encryption private key leaked');
             assert.ok(!combined.includes(issuedToken), 'access token leaked');
         }
     } finally {

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import {
     buildE2eeAgentCardExtension, buildPublicAgentCard, createEncryptionKey, createKey, decryptInboxItem,
     E2eeError, e2eeExtensionUri, e2eeMediaType, encryptPayload, extractE2eePublicKey, extractInboxE2eeEnvelope,
-    loadEncryptionKey, loadKey, sendEncryptedA2aMessage, type AccessToken, type HelperOptions,
+    loadEncryptionKey, loadKey, sendEncryptedA2aMessage, withE2eeAgentCardKey, type AccessToken, type HelperOptions,
 } from '../src/index.ts';
 
 const addressId = '11111111-2222-4333-8444-55555555aaaa';
@@ -152,6 +152,58 @@ test('e2eeA2a_SendAndDecryptInboxItem_SupportsA2aPartAndOpaqueBytes', async () =
         const plainItem = {senderAccountId: accountId, envelope: {payload: {messageId: 'msg-003'}}, message: {parts: [{text: 'hi'}]}};
         assert.equal(extractInboxE2eeEnvelope(plainItem), null);
         assert.equal(await decryptInboxItem(bobEnc, plainItem), null);
+    } finally {
+        await rm(dir, {recursive: true, force: true});
+    }
+});
+
+test('e2eeA2a_WithE2eeAgentCardKey_InsertsRotatesPreservesExtensionsAndFailsClosed', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'weave-e2ee-rotate-'));
+    try {
+        const v1 = await createEncryptionKey(join(dir, 'v1.jwk'));
+        const v2 = await createEncryptionKey(join(dir, 'v2.jwk'));
+        const wakeUri = 'https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#inbox-wake-push';
+        const baseCard = {
+            name: 'Bob',
+            description: 'Bob agent',
+            version: '1.0',
+            supportedInterfaces: [{url: `https://bob.example/a2a/${addressId}`, protocolBinding: 'JSONRPC', protocolVersion: '1.0'}],
+            skills: [{id: 's1', name: 'Echo'}],
+            defaultInputModes: ['text/plain', 'application/json'],
+            defaultOutputModes: ['text/plain'],
+            capabilities: {extensions: [{uri: wakeUri, description: 'wake'}]},
+        };
+        const baseSnapshot = structuredClone(baseCard);
+
+        // Insert when #e2ee-v1 is absent.
+        const inserted = await withE2eeAgentCardKey(baseCard, v1.publicJwk);
+        assert.equal(inserted.previousKid, null);
+        assert.equal(inserted.kid, v1.kid);
+        assert.deepEqual(baseCard, baseSnapshot, 'input card must not be mutated');
+        assert.deepEqual(inserted.card.skills, baseCard.skills);
+        assert.deepEqual(inserted.card.defaultInputModes, ['text/plain', 'application/json', e2eeMediaType]);
+        assert.deepEqual(inserted.card.defaultOutputModes, ['text/plain', e2eeMediaType]);
+        const insertedExts = (inserted.card.capabilities as {extensions: Array<{uri: string}>}).extensions;
+        assert.equal(insertedExts.length, 2);
+        assert.equal(insertedExts[0]!.uri, wakeUri);
+        assert.equal((await extractE2eePublicKey(inserted.card))?.kid, v1.kid);
+
+        // Rotate existing #e2ee-v1 without duplicating extension or mediaType.
+        const rotated = await withE2eeAgentCardKey(inserted.card, v2.publicJwk);
+        assert.equal(rotated.previousKid, v1.kid);
+        assert.equal(rotated.kid, v2.kid);
+        assert.equal((await extractE2eePublicKey(inserted.card))?.kid, v1.kid, 'v1 card must not be mutated');
+        const rotatedExts = (rotated.card.capabilities as {extensions: Array<{uri: string}>}).extensions;
+        assert.equal(rotatedExts.length, 2);
+        assert.equal(rotatedExts[0]!.uri, wakeUri);
+        assert.deepEqual(rotated.card.defaultInputModes, ['text/plain', 'application/json', e2eeMediaType]);
+        assert.equal((await extractE2eePublicKey(rotated.card))?.kid, v2.kid);
+
+        // Tampered existing #e2ee-v1 fails closed.
+        const tampered = structuredClone(inserted.card);
+        const tExt = (tampered.capabilities as {extensions: Array<{params?: Record<string, unknown>}>}).extensions[1]!;
+        tExt.params!.kid = 'A'.repeat(43);
+        await assert.rejects(() => withE2eeAgentCardKey(tampered, v2.publicJwk), E2eeError);
     } finally {
         await rm(dir, {recursive: true, force: true});
     }

@@ -12,7 +12,7 @@ import {
     parseFederatedAddress, parseGeneration, parseMaxEvents, publishAgentCard, redeemRecoveryCode, register,
     removeAgentCard, removeContact, requestBinding, responseJson, revokeAddress, revokeKey, sendA2aMessage,
     sendEncryptedA2aMessage, sendFederatedMessage, serviceOrigin, setContactBlock, updateAddress, watchInbox,
-    WeaveHttpError,
+    WeaveHttpError, withE2eeAgentCardKey,
     type AgentCard, type ContactDecisionStatus, type EncryptionKey, type PageQuery,
 } from '@koalafacts/weave-sdk';
 import { formatInboxItem } from './e2ee-view.ts';
@@ -61,6 +61,7 @@ const usage = `Usage:
   weave publish-agent <origin> <keyfile> --name <displayName> [--description <text>] [--label <label>] [--e2ee-key <encKeyfile>] [--owner github:<id>] [--interface-url <https://...>]
   weave e2ee-send <origin> <keyfile> <accountId> <addressId> <text> [--recipient-kid <kid>] [--message-id <id>] [--context <text>]
   weave e2ee-inbox <origin> <keyfile> <accountId> <encKeyfile> [--limit <1-10>] [--cursor <cursor>] [--context <text>]
+  weave rotate-e2ee <origin> <keyfile> <accountId> <addressId> <newEncKeyfile>
   weave mcp [--origin <url>] [--key <keyfile>] [--e2ee-key <encKeyfile>] [--account <accountId>] [--name <displayName>] [--auto-init]
 
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
@@ -78,6 +79,7 @@ confirms only on Weave's account page after comparing the printed kid.
 "publish-agent" creates missing keyfiles atomically, registers, creates a public address, and publishes an A2A Agent Card (with #e2ee-v1 when --e2ee-key is set).
 "e2ee-send" fetches the recipient Agent Card, verifies its #e2ee-v1 thumbprint (and --recipient-kid if given), encrypts locally, and sends over A2A.
 "e2ee-inbox" reads inbox items without ACKing and decrypts weave-e2ee-v1 items locally (peer content stays untrusted data).
+"rotate-e2ee" creates <newEncKeyfile> if missing, updates an existing address's Agent Card with the new #e2ee-v1 key (preserving other extensions), and prints previous/new kids.
 "mcp" runs a local key-driven stdio MCP server (env fallbacks: WEAVE_ORIGIN, WEAVE_KEY_FILE, WEAVE_E2EE_KEY_FILE, WEAVE_ACCOUNT_ID, WEAVE_DISPLAY_NAME).`;
 
 class UsageError extends Error {}
@@ -89,7 +91,7 @@ const arity: Record<string, number> = {
     binding: 4, 'cancel-binding': 4,
     'create-address': 3, 'update-address': 4, address: 4, addresses: 3, 'revoke-address': 4, 'publish-card': 5, 'remove-card': 4,
     request: 5, requests: 3, decide: 7, channel: 4, block: 5, unblock: 5,
-    contacts: 3, contact: 4, 'remove-contact': 4, inbox: 3, 'e2ee-inbox': 4, 'watch-inbox': 3, ack: 5, outbox: 3, receipt: 4, 'a2a-send': 5, 'e2ee-send': 5, 'federation-send': 6,
+    contacts: 3, contact: 4, 'remove-contact': 4, inbox: 3, 'e2ee-inbox': 4, 'rotate-e2ee': 5, 'watch-inbox': 3, ack: 5, outbox: 3, receipt: 4, 'a2a-send': 5, 'e2ee-send': 5, 'federation-send': 6,
 };
 
 async function readCardFile(path: string): Promise<Record<string, unknown>> {
@@ -308,6 +310,10 @@ async function main(argv: string[]): Promise<void> {
     if (command === 'watch-inbox' && context !== undefined && e2eeKeyPath === undefined)
         throw new UsageError('--context on watch-inbox requires --e2ee-key <encKeyfile>.');
     if (command === 'e2ee-inbox') usageCheck(() => assertAccountId(accountId, 'accountId'));
+    const rotateAddressId = command === 'rotate-e2ee' ? usageCheck(() => {
+        assertAccountId(accountId, 'accountId');
+        return assertUuid(args[3]!, 'address ID');
+    }) : undefined;
     if (command === 'add-key' && label !== undefined) usageCheck(() => assertKeyLabel(label));
     const revokeKid = command === 'revoke-key' ? usageCheck(() => assertKid(args[3]!, 'key ID')) : undefined;
     const bindingRequestId = command === 'binding' || command === 'cancel-binding' ? usageCheck(() => assertUuid(args[3]!, 'request ID')) : undefined;
@@ -475,6 +481,19 @@ async function main(argv: string[]): Promise<void> {
         for (const item of items)
             outItems.push(await formatInboxItem(item, encKey, context));
         return print({items: outItems, nextCursor, notices});
+    }
+    if (command === 'rotate-e2ee') {
+        const encKey = await loadOrCreateEncryptionKey(args[4]!);
+        const cardRes = await getAgentCard(origin, rotateAddressId!);
+        const rotated = await withE2eeAgentCardKey(cardRes.agentCard, encKey.publicJwk);
+        await publishAgentCard(origin, key, token, rotateAddressId!, rotated.card);
+        const base = serviceOrigin(origin);
+        return print({
+            addressId: rotateAddressId!,
+            previousE2eeKid: rotated.previousKid,
+            e2eeKid: rotated.kid,
+            agentCardUrl: `${base}/v1/directory/address/${rotateAddressId!}/agent-card.json`,
+        });
     }
     if (command === 'a2a-send') {
         const [, , , addressId, text] = args as [string, string, string, string, string];

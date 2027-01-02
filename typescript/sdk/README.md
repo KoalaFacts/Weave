@@ -29,7 +29,7 @@ import {
     accessToken, ackMessage, buildPublicAgentCard, createAddress, createEncryptionKey, createKey,
     decideContactRequest, decryptInboxItem, decryptPayload, encryptPayload, extractE2eePublicKey,
     getReceipt, listContactRequests, listInbox, loadKey, register, sendA2aMessage,
-    sendEncryptedA2aMessage, sendFederatedMessage, watchInbox,
+    sendEncryptedA2aMessage, sendFederatedMessage, watchInbox, withE2eeAgentCardKey,
 } from '@koalafacts/weave-sdk';
 ```
 
