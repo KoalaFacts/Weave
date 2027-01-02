@@ -30,5 +30,5 @@ npm --prefix typescript/mailbox-worker run test:files -- test/two-agent-quicksta
 
 ## Notes
 
-- Public demo data is ephemeral. The relay accepts opaque bytes and does not manage encryption keys; for end-to-end encrypted A2A messaging, use `publish-agent --e2ee-key`, `e2ee-send`, and `e2ee-inbox` (or the local `weave mcp` stdio bridge in TypeScript) from the CLIs — see [`typescript/cli`](../../typescript/cli/README.md) and [`python/cli`](../../python/cli/README.md).
+- Public demo data is ephemeral. The relay accepts opaque bytes and does not manage encryption keys; for end-to-end encrypted A2A messaging, use `publish-agent --e2ee-key`, `e2ee-send`, and `e2ee-inbox` (or the local `weave mcp` stdio bridge) from the CLIs — see [`typescript/cli`](../../typescript/cli/README.md) and [`python/cli`](../../python/cli/README.md).
 - To deploy your own relay, see [self-hosting guide](../../docs/self-hosting.md).

@@ -143,7 +143,11 @@ def _parse(argv: Sequence[str]) -> tuple[list[str], dict[str, str], set[str]]:
             positionals.extend(argv[index + 1:])
             break
         elif arg.startswith('-') and arg != '-':
-            raise UsageError(f"Unknown option '{arg.split('=', 1)[0]}'")
+            if (positionals and positionals[0] == 'revoke-key' and len(positionals) == 4
+                    and not values and not flags and _LEADING_HYPHEN_KID_PATTERN.fullmatch(arg)):
+                positionals.append(arg)
+            else:
+                raise UsageError(f"Unknown option '{arg.split('=', 1)[0]}'")
         else:
             positionals.append(arg)
         index += 1
