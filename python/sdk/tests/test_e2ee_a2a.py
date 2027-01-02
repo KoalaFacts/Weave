@@ -72,7 +72,7 @@ class E2eeA2aTests(unittest.TestCase):
                     'id': 1,
                     'result': {'message': {'role': 'ROLE_AGENT', 'parts': [{'data': {'weave': {'status': 'queued', 'receipt': {'messageId': 'm1', 'state': 'pending'}}}}]}},
                 }
-                return HttpResponse(200, json.dumps(payload).encode('utf-8'), {'content-type': 'application/json'})
+                return HttpResponse(200, {'content-type': 'application/json'}, json.dumps(payload).encode('utf-8'))
 
             sent = send_encrypted_a2a_message(
                 'https://relay.example', alice, DUMMY_TOKEN, ADDRESS_ID, bob_enc.public_jwk, secret,
