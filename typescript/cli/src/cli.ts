@@ -4,14 +4,16 @@ import { open } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import {
     A2aRpcError, accessToken, ackMessage, addKey, assertAccountId, assertAgentCard, assertKeyLabel, assertKid,
-    assertRecoveryCode, assertUuid, cancelBindingRequest, createAddress, createKey, decideContactRequest,
-    decisionStatuses, FederationError, fetchWithKey, getAddress, getAgentCard, getBindingRequest, getChannel,
+    assertRecoveryCode, assertUuid, buildPublicAgentCard, cancelBindingRequest, createAddress, createEncryptionKey,
+    createKey, decideContactRequest, decisionStatuses, decryptInboxItem, E2eeError, extractE2eePublicKey,
+    extractInboxE2eeEnvelope, FederationError, fetchWithKey, getAddress, getAgentCard, getBindingRequest, getChannel,
     getContact, getContactRequest, getPublicAddress, getReceipt, KeyFileError, listAddresses, listContactRequests,
-    listContacts, listDirectory, listInbox, listKeys, listOutbox, loadKey, maxAgentCardBytes, parseFederatedAddress,
-    parseGeneration, parseMaxEvents, publishAgentCard, redeemRecoveryCode, register, removeAgentCard, removeContact,
-    requestBinding, responseJson, revokeAddress, revokeKey, sendA2aMessage, sendFederatedMessage, setContactBlock,
-    updateAddress, watchInbox, WeaveHttpError,
-    type ContactDecisionStatus, type PageQuery,
+    listContacts, listDirectory, listInbox, listKeys, listOutbox, loadEncryptionKey, loadKey, maxAgentCardBytes,
+    parseFederatedAddress, parseGeneration, parseMaxEvents, publishAgentCard, redeemRecoveryCode, register,
+    removeAgentCard, removeContact, requestBinding, responseJson, revokeAddress, revokeKey, sendA2aMessage,
+    sendEncryptedA2aMessage, sendFederatedMessage, serviceOrigin, setContactBlock, updateAddress, watchInbox,
+    WeaveHttpError,
+    type AgentCard, type ContactDecisionStatus, type EncryptionKey, type PageQuery,
 } from '@koalafacts/weave-sdk';
 
 const usage = `Usage:
@@ -52,6 +54,11 @@ const usage = `Usage:
   weave receipt <origin> <keyfile> <accountId> <messageId>
   weave a2a-send <origin> <keyfile> <accountId> <addressId> <text> [--message-id <id>]
   weave federation-send <origin> <keyfile> <accountId> <senderAddressId> <target> <text>
+  weave e2ee-init <encKeyfile>
+  weave e2ee-pub <encKeyfile>
+  weave publish-agent <origin> <keyfile> --name <displayName> [--description <text>] [--label <label>] [--e2ee-key <encKeyfile>] [--owner github:<id>] [--interface-url <https://...>]
+  weave e2ee-send <origin> <keyfile> <accountId> <addressId> <text> [--recipient-kid <kid>] [--message-id <id>] [--context <text>]
+  weave e2ee-inbox <origin> <keyfile> <accountId> <encKeyfile> [--limit <1-10>] [--cursor <cursor>] [--context <text>]
 
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
 "directory" browses live public addresses anonymously without a key or token.
@@ -63,18 +70,22 @@ confirms only on Weave's account page after comparing the printed kid.
 "inbox" never ACKs messages and treats peer content as untrusted data. "ack" confirms relay acceptance/body deletion only.
 "watch-inbox" streams pending inbox snapshots over SSE without ACKing (peer content is untrusted data); reconnect explicitly after the finite stream closes.
 "block" and "unblock" advance the channel generation; unblocking never reconnects or restores old messages.
-"a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.`;
+"a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.
+"e2ee-init" creates a mode-0600 X25519 keyfile; "e2ee-pub" prints only its public key and kid.
+"publish-agent" creates missing keyfiles atomically, registers, creates a public address, and publishes an A2A Agent Card (with #e2ee-v1 when --e2ee-key is set).
+"e2ee-send" fetches the recipient Agent Card, verifies its #e2ee-v1 thumbprint (and --recipient-kid if given), encrypts locally, and sends over A2A.
+"e2ee-inbox" reads inbox items without ACKing and decrypts weave-e2ee-v1 items locally (peer content stays untrusted data).`;
 
 class UsageError extends Error {}
 
 const print = (value: unknown): void => { process.stdout.write(JSON.stringify(value) + '\n'); };
-const pageCommands = new Set(['directory', 'addresses', 'requests', 'inbox', 'outbox', 'contacts']);
+const pageCommands = new Set(['directory', 'addresses', 'requests', 'inbox', 'outbox', 'contacts', 'e2ee-inbox']);
 const arity: Record<string, number> = {
-    init: 1, directory: 1, 'directory-address': 2, 'agent-card': 2, register: 2, connect: 2, token: 3, whoami: 3, keys: 3, 'add-key': 4, 'revoke-key': 4, 'recover-key': 3,
+    init: 1, 'e2ee-init': 1, 'e2ee-pub': 1, directory: 1, 'directory-address': 2, 'agent-card': 2, register: 2, connect: 2, 'publish-agent': 2, token: 3, whoami: 3, keys: 3, 'add-key': 4, 'revoke-key': 4, 'recover-key': 3,
     binding: 4, 'cancel-binding': 4,
     'create-address': 3, 'update-address': 4, address: 4, addresses: 3, 'revoke-address': 4, 'publish-card': 5, 'remove-card': 4,
     request: 5, requests: 3, decide: 7, channel: 4, block: 5, unblock: 5,
-    contacts: 3, contact: 4, 'remove-contact': 4, inbox: 3, 'watch-inbox': 3, ack: 5, outbox: 3, receipt: 4, 'a2a-send': 5, 'federation-send': 6,
+    contacts: 3, contact: 4, 'remove-contact': 4, inbox: 3, 'e2ee-inbox': 4, 'watch-inbox': 3, ack: 5, outbox: 3, receipt: 4, 'a2a-send': 5, 'e2ee-send': 5, 'federation-send': 6,
 };
 
 async function readCardFile(path: string): Promise<Record<string, unknown>> {
@@ -132,6 +143,22 @@ function usageCheck<T>(fn: () => T): T {
     }
 }
 
+async function loadOrCreateKey(path: string) {
+    try { return await loadKey(path); } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error;
+        await createKey(path);
+        return loadKey(path);
+    }
+}
+
+async function loadOrCreateEncryptionKey(path: string): Promise<EncryptionKey> {
+    try { return await loadEncryptionKey(path); } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error;
+        await createEncryptionKey(path);
+        return loadEncryptionKey(path);
+    }
+}
+
 async function main(argv: string[]): Promise<void> {
     let parsed;
     try {
@@ -139,21 +166,29 @@ async function main(argv: string[]): Promise<void> {
             name: {type: 'string'}, 'print-token': {type: 'boolean'}, 'message-id': {type: 'string'}, owner: {type: 'string'},
             public: {type: 'boolean'}, label: {type: 'string'}, limit: {type: 'string'}, cursor: {type: 'string'},
             query: {type: 'string'}, 'code-stdin': {type: 'boolean'}, 'include-revoked': {type: 'boolean'}, 'max-events': {type: 'string'},
+            description: {type: 'string'}, 'e2ee-key': {type: 'string'}, 'interface-url': {type: 'string'},
+            'recipient-kid': {type: 'string'}, context: {type: 'string'},
         }});
     } catch (error) { throw new UsageError((error as Error).message); }
     const [command, ...args] = parsed.positionals;
     const {
         name, 'print-token': printToken, 'message-id': messageId, owner, public: isPublic, label, limit, cursor, query,
         'code-stdin': codeStdin, 'include-revoked': includeRevoked, 'max-events': maxEventsRaw,
+        description, 'e2ee-key': e2eeKeyPath, 'interface-url': interfaceUrl, 'recipient-kid': recipientKid, context,
     } = parsed.values;
     if (command === undefined || arity[command] !== args.length) throw new UsageError('Unknown command or wrong number of arguments.');
-    if (name !== undefined && command !== 'register' && command !== 'connect'
-        || owner !== undefined && command !== 'connect'
+    if (name !== undefined && command !== 'register' && command !== 'connect' && command !== 'publish-agent'
+        || owner !== undefined && command !== 'connect' && command !== 'publish-agent'
+        || description !== undefined && command !== 'publish-agent'
+        || e2eeKeyPath !== undefined && command !== 'publish-agent'
+        || interfaceUrl !== undefined && command !== 'publish-agent'
+        || recipientKid !== undefined && command !== 'e2ee-send'
+        || context !== undefined && command !== 'e2ee-send' && command !== 'e2ee-inbox'
         || printToken && command !== 'token'
-        || messageId !== undefined && command !== 'a2a-send'
+        || messageId !== undefined && command !== 'a2a-send' && command !== 'e2ee-send'
         || isPublic && command !== 'create-address' && command !== 'update-address'
         || includeRevoked && command !== 'address' && command !== 'addresses'
-        || label !== undefined && command !== 'create-address' && command !== 'update-address' && command !== 'add-key' && command !== 'recover-key'
+        || label !== undefined && command !== 'create-address' && command !== 'update-address' && command !== 'add-key' && command !== 'recover-key' && command !== 'publish-agent'
         || codeStdin && command !== 'recover-key'
         || query !== undefined && command !== 'directory'
         || maxEventsRaw !== undefined && command !== 'watch-inbox'
@@ -161,6 +196,11 @@ async function main(argv: string[]): Promise<void> {
         throw new UsageError(`An option does not apply to "${command}".`);
 
     if (command === 'init') return print(await createKey(args[0]!));
+    if (command === 'e2ee-init') return print(await createEncryptionKey(args[0]!));
+    if (command === 'e2ee-pub') {
+        const enc = await loadEncryptionKey(args[0]!);
+        return print({kid: enc.kid, publicJwk: enc.publicJwk});
+    }
     const pageQuery = pageCommands.has(command) ? parsePageQuery(limit, cursor) : undefined;
     if (command === 'directory') {
         if (query !== undefined && query.length > 128) throw new UsageError('--query must be at most 128 characters.');
@@ -187,8 +227,33 @@ async function main(argv: string[]): Promise<void> {
     }
     const [origin, keyfile, accountId] = args as [string, string, string];
     // Validate command-specific arguments before reading the key file or touching the network.
-    if (command === 'connect' && owner !== undefined && !/^github:[1-9][0-9]{0,19}$/.test(owner))
+    if ((command === 'connect' || command === 'publish-agent') && owner !== undefined && !/^github:[1-9][0-9]{0,19}$/.test(owner))
         throw new UsageError('--owner must be github:<numeric GitHub user ID>.');
+    if (command === 'publish-agent') {
+        if (name === undefined || name.length < 1 || name.length > 128)
+            throw new UsageError('publish-agent requires --name <displayName> (1 to 128 characters).');
+        const baseOrigin = usageCheck(() => serviceOrigin(origin));
+        if (interfaceUrl === undefined && !baseOrigin.startsWith('https://'))
+            throw new UsageError('publish-agent requires an https:// origin or an explicit --interface-url https://...');
+        try {
+            await buildPublicAgentCard(origin, '00000000-0000-0000-0000-000000000000', {
+                name,
+                ...(description === undefined ? {} : {description}),
+                ...(interfaceUrl === undefined ? {} : {interfaceUrl}),
+            });
+        } catch (error) {
+            if (error instanceof TypeError) throw new UsageError(error.message);
+            throw error;
+        }
+    }
+    const e2eeSendInput = command === 'e2ee-send' ? usageCheck(() => {
+        assertAccountId(accountId, 'accountId');
+        const targetAddressId = assertUuid(args[3]!, 'address ID');
+        if (args[4]!.length === 0) throw new TypeError('The message text must not be empty.');
+        if (recipientKid !== undefined) assertKid(recipientKid, 'recipient key ID');
+        return {targetAddressId, text: args[4]!};
+    }) : undefined;
+    if (command === 'e2ee-inbox') usageCheck(() => assertAccountId(accountId, 'accountId'));
     if (command === 'add-key' && label !== undefined) usageCheck(() => assertKeyLabel(label));
     const revokeKid = command === 'revoke-key' ? usageCheck(() => assertKid(args[3]!, 'key ID')) : undefined;
     const bindingRequestId = command === 'binding' || command === 'cancel-binding' ? usageCheck(() => assertUuid(args[3]!, 'request ID')) : undefined;
@@ -230,6 +295,36 @@ async function main(argv: string[]): Promise<void> {
         return {senderAddressId, target, text: args[5]!};
     }) : undefined;
 
+    if (command === 'publish-agent') {
+        const key = await loadOrCreateKey(keyfile);
+        const encKey = e2eeKeyPath !== undefined ? await loadOrCreateEncryptionKey(e2eeKeyPath) : undefined;
+        const registered = await register(origin, key, {displayName: name!});
+        let current = await accessToken(origin, key, registered.accountId);
+        let binding = null;
+        if (owner !== undefined) ({request: binding, token: current} = await requestBinding(origin, key, current, owner));
+        const {address, token: afterAddr} = await createAddress(origin, key, current, {
+            isPublic: true,
+            ...(label === undefined ? {} : {label}),
+        });
+        const card = await buildPublicAgentCard(origin, address.addressId, {
+            name: name!,
+            ...(description === undefined ? {} : {description}),
+            ...(interfaceUrl === undefined ? {} : {interfaceUrl}),
+            ...(encKey === undefined ? {} : {e2eePublicJwk: encKey.publicJwk}),
+        });
+        await publishAgentCard(origin, key, afterAddr, address.addressId, card as AgentCard);
+        const base = serviceOrigin(origin);
+        const interfaces = card.supportedInterfaces as Array<{url: string}>;
+        return print({
+            accountId: registered.accountId,
+            kid: key.kid,
+            addressId: address.addressId,
+            a2aUrl: interfaces[0]!.url,
+            agentCardUrl: `${base}/v1/directory/address/${address.addressId}/agent-card.json`,
+            ...(encKey === undefined ? {} : {e2eeKid: encKey.kid}),
+            binding,
+        });
+    }
     const key = await loadKey(keyfile);
     if (command === 'register') return print({...await register(origin, key, name === undefined ? {} : {displayName: name}), kid: key.kid});
     if (command === 'connect') {
@@ -310,10 +405,60 @@ async function main(argv: string[]): Promise<void> {
         return print({items, nextCursor});
     }
     if (command === 'receipt') return print({receipt: (await getReceipt(origin, key, token, receiptId!)).receipt});
+    if (command === 'e2ee-inbox') {
+        const encKey = await loadEncryptionKey(args[3]!);
+        const {items, nextCursor, notices} = await listInbox(origin, key, token, pageQuery);
+        const outItems = [];
+        for (const item of items) {
+            const payload = item.envelope && typeof item.envelope === 'object' && !Array.isArray(item.envelope)
+                ? (item.envelope as Record<string, unknown>).payload : null;
+            const messageId = payload && typeof payload === 'object' && !Array.isArray(payload)
+                && typeof (payload as Record<string, unknown>).messageId === 'string'
+                ? (payload as Record<string, unknown>).messageId as string : null;
+            const senderAccountId = typeof item.senderAccountId === 'string' ? item.senderAccountId : null;
+            let envelope: unknown | null;
+            try {
+                envelope = extractInboxE2eeEnvelope(item);
+            } catch (error) {
+                outItems.push({senderAccountId, messageId, encrypted: true, decrypted: false, error: error instanceof Error ? error.message : 'Invalid E2EE payload.'});
+                continue;
+            }
+            if (envelope === null) {
+                outItems.push({senderAccountId, messageId, encrypted: false, item});
+                continue;
+            }
+            try {
+                const dec = await decryptInboxItem(encKey, item, context === undefined ? {} : {context});
+                outItems.push({senderAccountId, messageId, encrypted: true, decrypted: true, kid: dec!.kid, text: dec!.text});
+            } catch (error) {
+                outItems.push({senderAccountId, messageId, encrypted: true, decrypted: false, error: error instanceof E2eeError ? error.message : 'Failed to decrypt E2EE payload.'});
+            }
+        }
+        return print({items: outItems, nextCursor, notices});
+    }
     if (command === 'a2a-send') {
         const [, , , addressId, text] = args as [string, string, string, string, string];
         const sent = await sendA2aMessage(origin, key, token, addressId, {text, ...(messageId === undefined ? {} : {messageId})});
         return print({status: sent.status, messageId: sent.messageId, receipt: sent.receipt});
+    }
+    if (command === 'e2ee-send') {
+        const cardRes = await getAgentCard(origin, e2eeSendInput!.targetAddressId);
+        const recipient = await extractE2eePublicKey(cardRes.agentCard);
+        if (recipient === null) {
+            process.stderr.write('weave: Recipient Agent Card does not advertise weave-e2ee-v1.\n');
+            process.exitCode = 1;
+            return;
+        }
+        if (recipientKid !== undefined && recipient.kid !== recipientKid) {
+            process.stderr.write('weave: Recipient E2EE key ID does not match --recipient-kid.\n');
+            process.exitCode = 1;
+            return;
+        }
+        const sent = await sendEncryptedA2aMessage(origin, key, token, e2eeSendInput!.targetAddressId, recipient.publicJwk, e2eeSendInput!.text, {
+            ...(messageId === undefined ? {} : {messageId}),
+            ...(context === undefined ? {} : {context}),
+        });
+        return print({status: sent.status, messageId: sent.messageId, recipientKid: sent.recipientKid, receipt: sent.receipt});
     }
     if (command === 'federation-send') {
         const sent = await sendFederatedMessage(origin, key, token, fedInput!);
@@ -347,7 +492,7 @@ try {
         process.stderr.write(`weave: ${error.message}\n${usage}\n`);
         process.exitCode = 2;
     } else {
-        const known = error instanceof KeyFileError || error instanceof WeaveHttpError || error instanceof A2aRpcError || error instanceof FederationError;
+        const known = error instanceof KeyFileError || error instanceof WeaveHttpError || error instanceof A2aRpcError || error instanceof FederationError || error instanceof E2eeError;
         process.stderr.write(`weave: ${known ? error.message : error instanceof Error ? `${error.name}: ${error.message}` : 'unexpected failure'}\n`);
         process.exitCode = 1;
     }

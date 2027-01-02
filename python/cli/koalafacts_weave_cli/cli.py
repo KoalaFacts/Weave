@@ -12,8 +12,11 @@ from typing import Any, Callable, Sequence, TypeVar
 from koalafacts_weave_sdk.a2a import A2aRpcError, send_a2a_message
 from koalafacts_weave_sdk.binding import GITHUB_HUMAN, cancel_binding_request, get_binding_request, request_binding
 from koalafacts_weave_sdk.cards import MAX_AGENT_CARD_BYTES, get_agent_card, publish_agent_card, remove_agent_card, validate_agent_card
-from koalafacts_weave_sdk.client import WeaveHttpError, _refuse_constant, access_token, fetch_with_key, register
+from koalafacts_weave_sdk.client import WeaveHttpError, _refuse_constant, access_token, fetch_with_key, register, service_origin
 from koalafacts_weave_sdk.contacts import get_channel, get_contact, get_public_address, list_contacts, list_directory, remove_contact, set_contact_block
+from koalafacts_weave_sdk.e2ee import E2eeError, create_encryption_key, load_encryption_key
+from koalafacts_weave_sdk.e2ee_a2a import (build_public_agent_card, decrypt_inbox_item, extract_e2ee_public_key,
+                                           extract_inbox_e2ee_envelope, send_encrypted_a2a_message)
 from koalafacts_weave_sdk.federation import FederationError, parse_federated_address, send_federated_message
 from koalafacts_weave_sdk.key import KeyFileError, create_key, load_key
 from koalafacts_weave_sdk.keys import add_key, list_keys, redeem_recovery_code, revoke_key, validate_key_label, validate_kid, validate_recovery_code
@@ -60,6 +63,11 @@ USAGE = '''Usage:
   weave receipt <origin> <keyfile> <accountId> <messageId>
   weave a2a-send <origin> <keyfile> <accountId> <addressId> <text> [--message-id <id>]
   weave federation-send <origin> <keyfile> <accountId> <senderAddressId> <target> <text>
+  weave e2ee-init <encKeyfile>
+  weave e2ee-pub <encKeyfile>
+  weave publish-agent <origin> <keyfile> --name <displayName> [--description <text>] [--label <label>] [--e2ee-key <encKeyfile>] [--owner github:<id>] [--interface-url <https://...>]
+  weave e2ee-send <origin> <keyfile> <accountId> <addressId> <text> [--recipient-kid <kid>] [--message-id <id>] [--context <text>]
+  weave e2ee-inbox <origin> <keyfile> <accountId> <encKeyfile> [--limit <1-10>] [--cursor <cursor>] [--context <text>]
 
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
 "directory" browses live public addresses anonymously without a key or token.
@@ -71,16 +79,21 @@ confirms only on Weave's account page after comparing the printed kid.
 "inbox" never ACKs messages and treats peer content as untrusted data. "ack" confirms relay acceptance/body deletion only.
 "watch-inbox" streams pending inbox snapshots over SSE without ACKing (peer content is untrusted data); reconnect explicitly after the finite stream closes.
 "block" and "unblock" advance the channel generation; unblocking never reconnects or restores old messages.
-"a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.'''
+"a2a-send" prints Weave's delivery status and receipt, never that the recipient read or acted on the message.
+"e2ee-init" creates a mode-0600 X25519 keyfile; "e2ee-pub" prints only its public key and kid.
+"publish-agent" creates missing keyfiles atomically, registers, creates a public address, and publishes an A2A Agent Card (with #e2ee-v1 when --e2ee-key is set).
+"e2ee-send" fetches the recipient Agent Card, verifies its #e2ee-v1 thumbprint (and --recipient-kid if given), encrypts locally, and sends over A2A.
+"e2ee-inbox" reads inbox items without ACKing and decrypts weave-e2ee-v1 items locally (peer content stays untrusted data).'''
 
-_PAGE_COMMANDS = frozenset({'directory', 'addresses', 'requests', 'inbox', 'outbox', 'contacts'})
-_ARITY = {'init': 1, 'directory': 1, 'directory-address': 2, 'agent-card': 2, 'register': 2, 'connect': 2, 'token': 3,
+_PAGE_COMMANDS = frozenset({'directory', 'addresses', 'requests', 'inbox', 'outbox', 'contacts', 'e2ee-inbox'})
+_ARITY = {'init': 1, 'e2ee-init': 1, 'e2ee-pub': 1, 'directory': 1, 'directory-address': 2, 'agent-card': 2, 'register': 2, 'connect': 2, 'publish-agent': 2, 'token': 3,
           'whoami': 3, 'keys': 3, 'add-key': 4, 'revoke-key': 4, 'recover-key': 3, 'binding': 4, 'cancel-binding': 4,
           'create-address': 3, 'update-address': 4, 'address': 4, 'addresses': 3, 'revoke-address': 4, 'publish-card': 5,
           'remove-card': 4, 'request': 5, 'requests': 3, 'decide': 7, 'channel': 4, 'block': 5, 'unblock': 5,
-          'contacts': 3, 'contact': 4, 'remove-contact': 4, 'inbox': 3, 'watch-inbox': 3, 'ack': 5, 'outbox': 3, 'receipt': 4, 'a2a-send': 5, 'federation-send': 6}
+          'contacts': 3, 'contact': 4, 'remove-contact': 4, 'inbox': 3, 'e2ee-inbox': 4, 'watch-inbox': 3, 'ack': 5, 'outbox': 3, 'receipt': 4, 'a2a-send': 5, 'e2ee-send': 5, 'federation-send': 6}
 _MAX_RECOVERY_STDIN_BYTES = 256
-_VALUE_OPTIONS = ('--name', '--message-id', '--owner', '--label', '--limit', '--cursor', '--query', '--max-events')
+_VALUE_OPTIONS = ('--name', '--message-id', '--owner', '--label', '--limit', '--cursor', '--query', '--max-events',
+                  '--description', '--e2ee-key', '--interface-url', '--recipient-kid', '--context')
 _LIMIT_PATTERN = re.compile(r'[1-9]|10')
 _MAX_EVENTS_PATTERN = re.compile(r'[1-9]|[1-5][0-9]|6[0-4]')
 _T = TypeVar('_T')
@@ -202,23 +215,46 @@ def _read_code_from_stdin() -> str:
     return raw.decode('utf-8').strip()
 
 
+def _load_or_create_key(path: str):
+    try:
+        return load_key(path)
+    except FileNotFoundError:
+        create_key(path)
+        return load_key(path)
+
+
+def _load_or_create_encryption_key(path: str):
+    try:
+        return load_encryption_key(path)
+    except FileNotFoundError:
+        create_encryption_key(path)
+        return load_encryption_key(path)
+
+
 def _run(argv: Sequence[str]) -> None:
     positionals, values, flags = _parse(argv)
     name, message_id, owner = values.get('--name'), values.get('--message-id'), values.get('--owner')
     label, limit, cursor, query = values.get('--label'), values.get('--limit'), values.get('--cursor'), values.get('--query')
     max_events_raw = values.get('--max-events')
+    description, e2ee_key_path, interface_url = values.get('--description'), values.get('--e2ee-key'), values.get('--interface-url')
+    recipient_kid, context = values.get('--recipient-kid'), values.get('--context')
     print_token, is_public, code_stdin = '--print-token' in flags, '--public' in flags, '--code-stdin' in flags
     include_revoked = '--include-revoked' in flags
     if not positionals or _ARITY.get(positionals[0]) != len(positionals) - 1:
         raise UsageError('Unknown command or wrong number of arguments.')
     command, args = positionals[0], positionals[1:]
-    if (name is not None and command not in ('register', 'connect')
-            or owner is not None and command != 'connect'
+    if (name is not None and command not in ('register', 'connect', 'publish-agent')
+            or owner is not None and command not in ('connect', 'publish-agent')
+            or description is not None and command != 'publish-agent'
+            or e2ee_key_path is not None and command != 'publish-agent'
+            or interface_url is not None and command != 'publish-agent'
+            or recipient_kid is not None and command != 'e2ee-send'
+            or context is not None and command not in ('e2ee-send', 'e2ee-inbox')
             or print_token and command != 'token'
-            or message_id is not None and command != 'a2a-send'
+            or message_id is not None and command not in ('a2a-send', 'e2ee-send')
             or is_public and command not in ('create-address', 'update-address')
             or include_revoked and command not in ('address', 'addresses')
-            or label is not None and command not in ('create-address', 'update-address', 'add-key', 'recover-key')
+            or label is not None and command not in ('create-address', 'update-address', 'add-key', 'recover-key', 'publish-agent')
             or code_stdin and command != 'recover-key'
             or query is not None and command != 'directory'
             or max_events_raw is not None and command != 'watch-inbox'
@@ -226,6 +262,12 @@ def _run(argv: Sequence[str]) -> None:
         raise UsageError(f'An option does not apply to "{command}".')
     if command == 'init':
         return _print({'kid': create_key(args[0]).kid})
+    if command == 'e2ee-init':
+        created = create_encryption_key(args[0])
+        return _print({'kid': created.kid, 'publicJwk': dict(created.public_jwk)})
+    if command == 'e2ee-pub':
+        enc = load_encryption_key(args[0])
+        return _print({'kid': enc.kid, 'publicJwk': dict(enc.public_jwk)})
     page_limit, page_cursor = _parse_page_query(limit, cursor) if command in _PAGE_COMMANDS else (None, None)
     if command == 'directory':
         if query is not None and len(query) > 128:
@@ -251,8 +293,27 @@ def _run(argv: Sequence[str]) -> None:
         return _print({'key': redeem_recovery_code(args[0], new_key, recover_account, code, label=label).key})
     origin, keyfile = args[0], args[1]
     # Validate command-specific arguments before reading the key file or touching the network.
-    if command == 'connect' and owner is not None and not GITHUB_HUMAN.fullmatch(owner):
+    if command in ('connect', 'publish-agent') and owner is not None and not GITHUB_HUMAN.fullmatch(owner):
         raise UsageError('--owner must be github:<numeric GitHub user ID>.')
+    if command == 'publish-agent':
+        if name is None or not 1 <= len(name) <= 128:
+            raise UsageError('publish-agent requires --name <displayName> (1 to 128 characters).')
+        base_origin = _usage_check(lambda: service_origin(origin))
+        if interface_url is None and not base_origin.startswith('https://'):
+            raise UsageError('publish-agent requires an https:// origin or an explicit --interface-url https://...')
+        _usage_check(lambda: build_public_agent_card(
+            origin, '00000000-0000-0000-0000-000000000000', name,
+            description=description, interface_url=interface_url,
+        ))
+    if command == 'e2ee-send':
+        _usage_check(lambda: validate_account_id(args[2], 'accountId'))
+        _usage_check(lambda: validate_uuid(args[3], 'address ID'))
+        if not args[4]:
+            raise UsageError('The message text must not be empty.')
+        if recipient_kid is not None:
+            _usage_check(lambda: validate_kid(recipient_kid, 'recipient key ID'))
+    if command == 'e2ee-inbox':
+        _usage_check(lambda: validate_account_id(args[2], 'accountId'))
     if command == 'add-key' and label is not None:
         _usage_check(lambda: validate_key_label(label))
     revoke_kid = _usage_check(lambda: validate_kid(args[3], 'key ID')) if command == 'revoke-key' else None
@@ -293,6 +354,40 @@ def _run(argv: Sequence[str]) -> None:
             raise UsageError(str(error)) from None
         fed_input = (fed_sender, fed_target, args[5])
 
+    if command == 'publish-agent':
+        assert name is not None
+        key = _load_or_create_key(keyfile)
+        enc_key = _load_or_create_encryption_key(e2ee_key_path) if e2ee_key_path is not None else None
+        account_id = register(origin, key, name).account_id
+        current = access_token(origin, key, account_id)
+        binding = None
+        if owner is not None:
+            asked = request_binding(origin, key, current, owner)
+            binding, current = asked.request.view(), asked.token
+        addr_kwargs: dict[str, Any] = {'is_public': True}
+        if label is not None:
+            addr_kwargs['label'] = label
+        created_addr = create_address(origin, key, current, **addr_kwargs)
+        address_id = created_addr.address['addressId']
+        card = build_public_agent_card(
+            origin, address_id, name,
+            description=description,
+            interface_url=interface_url,
+            e2ee_public_jwk=enc_key.public_jwk if enc_key is not None else None,
+        )
+        publish_agent_card(origin, key, created_addr.token, address_id, card)
+        base = service_origin(origin)
+        result: dict[str, Any] = {
+            'accountId': account_id,
+            'kid': key.kid,
+            'addressId': address_id,
+            'a2aUrl': card['supportedInterfaces'][0]['url'],
+            'agentCardUrl': f'{base}/v1/directory/address/{address_id}/agent-card.json',
+            'binding': binding,
+        }
+        if enc_key is not None:
+            result['e2eeKid'] = enc_key.kid
+        return _print(result)
     key = load_key(keyfile)
     if command == 'register':
         return _print({'accountId': register(origin, key, name).account_id, 'kid': key.kid})
@@ -395,9 +490,47 @@ def _run(argv: Sequence[str]) -> None:
     if command == 'receipt':
         assert receipt_id is not None
         return _print({'receipt': get_receipt(origin, key, token, receipt_id).receipt})
+    if command == 'e2ee-inbox':
+        enc_key = load_encryption_key(args[3])
+        inbox_page = list_inbox(origin, key, token, limit=page_limit, after_cursor=page_cursor)
+        out_items: list[dict[str, Any]] = []
+        for item in inbox_page.items:
+            env = item.get('envelope') if isinstance(item, dict) else None
+            payload = env.get('payload') if isinstance(env, dict) else None
+            item_message_id = payload.get('messageId') if isinstance(payload, dict) and isinstance(payload.get('messageId'), str) else None
+            sender_id = item.get('senderAccountId') if isinstance(item, dict) and isinstance(item.get('senderAccountId'), str) else None
+            try:
+                extracted = extract_inbox_e2ee_envelope(item)
+            except E2eeError as error:
+                out_items.append({'senderAccountId': sender_id, 'messageId': item_message_id, 'encrypted': True, 'decrypted': False, 'error': str(error)})
+                continue
+            if extracted is None:
+                out_items.append({'senderAccountId': sender_id, 'messageId': item_message_id, 'encrypted': False, 'item': item})
+                continue
+            try:
+                dec = decrypt_inbox_item(enc_key, item, context=context)
+                assert dec is not None
+                out_items.append({'senderAccountId': sender_id, 'messageId': item_message_id, 'encrypted': True, 'decrypted': True, 'kid': dec.kid, 'text': dec.text})
+            except E2eeError as error:
+                out_items.append({'senderAccountId': sender_id, 'messageId': item_message_id, 'encrypted': True, 'decrypted': False, 'error': str(error)})
+        return _print({'items': out_items, 'nextCursor': inbox_page.next_cursor, 'notices': inbox_page.notices})
     if command == 'a2a-send':
         sent = send_a2a_message(origin, key, token, args[3], args[4], message_id)
         return _print({'status': sent.status, 'messageId': sent.message_id, 'receipt': sent.receipt})
+    if command == 'e2ee-send':
+        card_res = get_agent_card(origin, args[3])
+        recipient = extract_e2ee_public_key(card_res.agent_card)
+        if recipient is None:
+            sys.stderr.write('weave: Recipient Agent Card does not advertise weave-e2ee-v1.\n')
+            raise _ExitFailure()
+        if recipient_kid is not None and recipient.kid != recipient_kid:
+            sys.stderr.write('weave: Recipient E2EE key ID does not match --recipient-kid.\n')
+            raise _ExitFailure()
+        enc_sent = send_encrypted_a2a_message(
+            origin, key, token, args[3], recipient.public_jwk, args[4],
+            message_id=message_id, context=context,
+        )
+        return _print({'status': enc_sent.status, 'messageId': enc_sent.message_id, 'recipientKid': enc_sent.recipient_kid, 'receipt': enc_sent.receipt})
     if command == 'federation-send':
         assert fed_input is not None
         fed_sent = send_federated_message(origin, key, token, fed_input[0], fed_input[1], fed_input[2])
@@ -428,6 +561,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     except Exception as error:  # noqa: BLE001 - the CLI reports every failure as one line and a non-zero exit
         # This package's messages never contain key material or tokens; relay response bodies are never echoed.
-        known = isinstance(error, (KeyFileError, WeaveHttpError, A2aRpcError, FederationError))
+        known = isinstance(error, (KeyFileError, WeaveHttpError, A2aRpcError, FederationError, E2eeError))
         sys.stderr.write(f'weave: {error if known else f"{type(error).__name__}: {error}"}\n')
         return 1

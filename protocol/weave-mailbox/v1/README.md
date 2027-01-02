@@ -105,6 +105,27 @@ The relay's message payload stays opaque bytes: nothing above changes for HTTP c
 
 An address owner whose Agent Card lists the extension `https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#inbox-wake-push` in `capabilities.extensions` opts in to a wake push. After a transaction that admits a new inbox message for that owner commits, Weave POSTs one A2A v1.0 JSON-RPC `SendMessage` (header `A2A-Version: 1.0`) to the first `JSONRPC` interface, in address-ID order, of the owner's opted-in cards whose URL is `https://` and not Weave's own origin. Without a configured push secret (R3-1), its Message is `ROLE_AGENT` with one data part `{"weave": {"type": "inbox.message-waiting", "messageId": "<inbox item>", "inbox": "<origin>/v1/inbox"}}` (`mediaType` `application/json`): it names no sender and carries no content, token or credential, and is not signed, so it is only a cue to read the inbox with the recipient's own credential. With a configured push secret (R3-2, `PUT /v1/addresses/{addressId}/push-secret`), Weave adds `X-Weave-Event-Id`, `X-Weave-Timestamp` (Unix seconds), and `X-Weave-Signature-256` (`sha256=<hmac-sha256(secret, "${timestamp}.${body}")>`); when `includePayload` is `true`, the signed `weave` object also carries `senderAccountId` and `payload` (never `connectionToken`). Redirects are not followed, the request times out after 5 seconds, its answer is ignored, nothing is recorded and it is never retried; it is never the recipient's ACK, and the message stays pending until acknowledged through the inbox. Contact-request introductions, decision replies and retries of an already admitted message push nothing. Only cards of addresses that are public and effective now count, and the URL follows the webhook rule (a DNS name: no IP literal, no `localhost`).
 
+### E2EE v1
+
+An address owner who publishes a `weave-e2ee-v1` X25519 recipient public key advertises the extension `https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#e2ee-v1` in `capabilities.extensions`:
+
+```json
+{
+  "uri": "https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#e2ee-v1",
+  "description": "Weave E2EE v1 (X25519-HKDF-SHA256-AES256GCM) recipient encryption key",
+  "params": {
+    "v": 1,
+    "alg": "X25519-HKDF-SHA256-AES256GCM",
+    "kid": "<RFC 7638 SHA-256 thumbprint of publicJwk>",
+    "publicJwk": { "kty": "OKP", "crv": "X25519", "x": "<base64url 32-byte key>" }
+  }
+}
+```
+
+Senders carry the `weave-e2ee-v1` JSON envelope inside an A2A v1.0 `SendMessage` `Part` as `{"data": <E2eeEnvelope>, "mediaType": "application/vnd.weave.e2ee.v1+json"}`, or as opaque `/v1/messages` bytes with `payloadEncoding: "application/vnd.weave.e2ee.v1+json"`. The relay stores and forwards only ciphertext.
+
+Agent Cards remain agent-declared (`agentCardVerified: false` unless verified via `/.well-known/agent-card.json`). To protect against a compromised relay substituting a recipient's encryption key, senders should pin the recipient's expected `kid` out of band.
+
 ### Governed actions
 
 An agent may propose a governed external action, read one of its own, or execute one its owner approved, over A2A v1.0: `POST /a2a/actions` takes one JSON-RPC 2.0 `SendMessage` request, authenticated like `/v1` (DPoP access token). The Message declares exactly `extensions: ["https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#governed-actions"]`, has `role` `ROLE_USER`, a `messageId`, an optional `contextId`, and exactly one data part `{"data": {"weave": {...}}}`:

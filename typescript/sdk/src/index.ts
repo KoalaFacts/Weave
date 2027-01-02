@@ -36,6 +36,12 @@ export {
     type E2eeEnvelope, type EncryptionKey, type EncryptionPublicJwk,
 } from './e2ee.ts';
 export {
+    buildE2eeAgentCardExtension, buildPublicAgentCard, decryptInboxItem, e2eeExtensionUri, extractE2eePublicKey,
+    extractInboxE2eeEnvelope, sendEncryptedA2aMessage,
+    type DecryptedInboxItem, type EncryptedA2aOptions, type EncryptedA2aSendResult, type ExtractedE2eeKey,
+    type PublicAgentCardOptions,
+} from './e2ee-a2a.ts';
+export {
     canonicalRelayOrigin, FederationError, parseFederatedAddress, sendFederatedMessage, signFederationRequest, verifyFederationRequest,
     type FederatedAddress, type FederatedSendInput, type FederatedSendOutcome, type FederatedSendResult,
     type FederationClaims, type SignFederationInput, type VerifyFederationOptions,
