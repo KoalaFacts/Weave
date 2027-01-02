@@ -18,8 +18,8 @@ from koalafacts_weave_sdk.federation import parse_federated_address, send_federa
 from koalafacts_weave_sdk.key import AgentKey, create_key, load_key
 from koalafacts_weave_sdk.keys import validate_kid
 from koalafacts_weave_sdk.mailbox import (
-    DECISION_STATUSES, ack_message, create_address, decide_contact_request,
-    list_contact_requests, list_inbox, parse_generation, validate_account_id, validate_uuid,
+    DECISION_STATUSES, ack_message, create_address, decide_contact_request, get_receipt,
+    list_contact_requests, list_inbox, list_outbox, parse_generation, validate_account_id, validate_uuid,
 )
 from koalafacts_weave_sdk.stream import validate_max_events, watch_inbox
 
@@ -106,6 +106,12 @@ _TOOLS: list[dict[str, Any]] = [
     _tool('weave_ack_message',
           'Acknowledge one pending inbox message (confirms relay acceptance and body deletion only).',
           {'messageId': {'type': 'string'}, 'senderAccountId': {'type': 'string'}}, ['messageId', 'senderAccountId'], idempotent=True),
+    _tool('weave_get_receipt',
+          'Read a sender-owned, body-free delivery receipt for one sent message.',
+          {'messageId': {'type': 'string', 'description': 'Sent message UUID.'}}, ['messageId'], read_only=True, idempotent=True),
+    _tool('weave_list_outbox',
+          'List sender-owned, body-free delivery receipts in the outbox.',
+          {**_PAGE_PROPS}, [], read_only=True, idempotent=True),
     _tool('weave_federation_send',
           'Send a cross-host federated message via the configured Weave relay (requires relay federation enabled).',
           {'senderAddressId': {'type': 'string'}, 'target': {'type': 'string'}, 'text': {'type': 'string', 'minLength': 1}},
@@ -409,6 +415,18 @@ def run_mcp_stdio_server(
             acked = ack_message(base, key, ensure_token(), message_id, sender)
             state['token'] = acked.token
             return {'receipt': acked.receipt}
+        if name == 'weave_get_receipt':
+            _check_keys(args, ('messageId',))
+            message_id = validate_uuid(_req_str(args, 'messageId'), 'message ID')
+            res = get_receipt(base, key, ensure_token(), message_id)
+            state['token'] = res.token
+            return {'receipt': res.receipt}
+        if name == 'weave_list_outbox':
+            _check_keys(args, ('limit', 'afterCursor'))
+            limit, cursor = _read_page_query(args)
+            page = list_outbox(base, key, ensure_token(), limit=limit, after_cursor=cursor)
+            state['token'] = page.token
+            return {'items': page.items, 'nextCursor': page.next_cursor}
         if name == 'weave_federation_send':
             _check_keys(args, ('senderAddressId', 'target', 'text'))
             sender_addr = validate_uuid(_req_str(args, 'senderAddressId'), 'senderAddressId')

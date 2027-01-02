@@ -150,6 +150,16 @@ test('mcpBridge_TwoAgentsEndToEndAgainstRealWorker_EncryptsInD1AndEnforcesFirewa
         const acked = await bob.call('weave_ack_message', {messageId: msgId, senderAccountId: aliceAccountId});
         assert.equal((acked.structuredContent?.receipt as Record<string, unknown>).state, 'acknowledged');
 
+        const receipt = await alice.call('weave_get_receipt', {messageId: msgId});
+        assert.equal(receipt.isError, undefined, receipt.content[0]?.text);
+        assert.equal((receipt.structuredContent?.receipt as Record<string, unknown>).state, 'acknowledged');
+
+        const outbox = await alice.call('weave_list_outbox', {limit: 10});
+        assert.equal(outbox.isError, undefined, outbox.content[0]?.text);
+        const outboxItem = (outbox.structuredContent?.items as Array<Record<string, unknown>>).find(i => i.messageId === msgId);
+        assert.ok(outboxItem);
+        assert.equal(outboxItem.state, 'acknowledged');
+
         assert.equal(await alice.close(), 0);
         assert.equal(await bob.close(), 0);
         for (const p of [aliceKey, aliceEnc, bobKey, bobEnc]) {
