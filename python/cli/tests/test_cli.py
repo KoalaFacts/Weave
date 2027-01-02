@@ -926,7 +926,11 @@ class CliFederationTests(unittest.TestCase):
                 length = int(self.headers.get('Content-Length', '0'))
                 raw = self.rfile.read(length).decode('utf-8') if length else ''
                 if self.path == '/v1/accounts':
-                    return self._send(200, {'accountId': ACCOUNT_ID, 'displayName': None, 'description': None, 'kid': VALID_KID})
+                    header = json.loads(base64.urlsafe_b64decode(self.headers['DPoP'].split('.')[0] + '=='))
+                    jwk = header['jwk']
+                    canonical = json.dumps({'crv': jwk['crv'], 'kty': jwk['kty'], 'x': jwk['x']}, separators=(',', ':')).encode()
+                    kid = base64.urlsafe_b64encode(hashlib.sha256(canonical).digest()).rstrip(b'=').decode()
+                    return self._send(200, {'accountId': ACCOUNT_ID, 'displayName': None, 'description': None, 'kid': kid})
                 if self.path == '/v1/token':
                     return self._send(200, {'access_token': ISSUED_TOKEN, 'token_type': 'DPoP', 'expires_in': 900})
                 if self.path == '/v1/addresses':
