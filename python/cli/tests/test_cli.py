@@ -987,6 +987,10 @@ class CliFederationTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn('--recipient-kid', err)
 
+                code, _, err = run('e2ee-send', origin, str(alice_key), ACCOUNT_ID, ADDRESS_ID, 'hi', '--recipient-kid', '-' + 'Z' * 42)
+                self.assertEqual(code, 1, err)
+                self.assertIn('--recipient-kid', err)
+
                 secret = 'py-cli-e2ee-secret'
                 code, out, err = run('e2ee-send', origin, str(alice_key), ACCOUNT_ID, ADDRESS_ID, secret,
                                      '--recipient-kid', bob_kid, '--context', 'pair')

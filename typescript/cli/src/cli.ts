@@ -163,10 +163,30 @@ async function loadOrCreateEncryptionKey(path: string): Promise<EncryptionKey> {
     }
 }
 
+const leadingHyphenKidPattern = /^-[A-Za-z0-9_-]{42}$/;
+
+function normalizeRecipientKidArg(argv: string[]): string[] {
+    const out: string[] = [];
+    for (let i = 0; i < argv.length; i += 1) {
+        const arg = argv[i]!;
+        if (arg === '--') {
+            out.push(...argv.slice(i));
+            break;
+        }
+        if (arg === '--recipient-kid' && i + 1 < argv.length && leadingHyphenKidPattern.test(argv[i + 1]!)) {
+            out.push(`--recipient-kid=${argv[i + 1]!}`);
+            i += 1;
+            continue;
+        }
+        out.push(arg);
+    }
+    return out;
+}
+
 async function main(argv: string[]): Promise<void> {
     let parsed;
     try {
-        parsed = parseArgs({args: argv, allowPositionals: true, strict: true, options: {
+        parsed = parseArgs({args: normalizeRecipientKidArg(argv), allowPositionals: true, strict: true, options: {
             name: {type: 'string'}, 'print-token': {type: 'boolean'}, 'message-id': {type: 'string'}, owner: {type: 'string'},
             public: {type: 'boolean'}, label: {type: 'string'}, limit: {type: 'string'}, cursor: {type: 'string'},
             query: {type: 'string'}, 'code-stdin': {type: 'boolean'}, 'include-revoked': {type: 'boolean'}, 'max-events': {type: 'string'},
