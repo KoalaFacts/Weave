@@ -987,7 +987,11 @@ test('cli_E2eeOnboardingAndMessaging_RoundTripsPinsKidAndNeverLeaksSecrets', asy
         assert.equal(badCtx.code, 0, badCtx.stderr);
         assert.equal(JSON.parse(badCtx.stdout).items[0].decrypted, false);
 
-        for (const r of [encInit, encPub, pub, mismatch, sent, inbox, badCtx]) {
+        // --context on watch-inbox requires --e2ee-key.
+        const badWatch = await run('watch-inbox', origin, bobKeyPath, accountId, '--context', 'pair');
+        assert.equal(badWatch.code, 2);
+
+        for (const r of [encInit, encPub, pub, mismatch, sent, inbox, badCtx, badWatch]) {
             const combined = r.stdout + r.stderr;
             assert.ok(!combined.includes(bobD), 'encryption private key leaked');
             assert.ok(!combined.includes(issuedToken), 'access token leaked');

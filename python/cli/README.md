@@ -50,7 +50,7 @@ weave contacts <origin> <keyfile> <accountId> [--limit 1-10] [--cursor <cursor>]
 weave contact <origin> <keyfile> <accountId> <peerAccountId>
 weave remove-contact <origin> <keyfile> <accountId> <peerAccountId>
 weave inbox <origin> <keyfile> <accountId> [--limit 1-10] [--cursor <cursor>]
-weave watch-inbox <origin> <keyfile> <accountId> [--max-events 1-64]
+weave watch-inbox <origin> <keyfile> <accountId> [--max-events 1-64] [--e2ee-key <encKeyfile>] [--context <text>]
 weave ack <origin> <keyfile> <accountId> <messageId> <senderAccountId>
 weave outbox <origin> <keyfile> <accountId> [--limit 1-10] [--cursor <cursor>]
 weave receipt <origin> <keyfile> <accountId> <messageId>
@@ -61,8 +61,9 @@ weave e2ee-pub <encKeyfile>
 weave publish-agent <origin> <keyfile> --name <displayName> [--description <text>] [--label <label>] [--e2ee-key <encKeyfile>] [--owner github:<id>] [--interface-url <https://...>]
 weave e2ee-send <origin> <keyfile> <accountId> <addressId> <text> [--recipient-kid <kid>] [--message-id <id>] [--context <text>]
 weave e2ee-inbox <origin> <keyfile> <accountId> <encKeyfile> [--limit <1-10>] [--cursor <cursor>] [--context <text>]
+weave mcp [--origin <url>] [--key <keyfile>] [--e2ee-key <encKeyfile>] [--account <accountId>] [--name <displayName>] [--auto-init]
 ```
 
 - `publish-agent` creates missing mode-`0600` keyfiles atomically, registers, creates a public address, and publishes an A2A Agent Card (advertising `#e2ee-v1` when `--e2ee-key` is given).
-- `e2ee-send` verifies the recipient Agent Card's `#e2ee-v1` thumbprint (and `--recipient-kid` when provided) before encrypting locally and sending over A2A; `e2ee-inbox` decrypts locally without ACKing.
-- Note: the local stdio MCP bridge (`weave mcp`) currently ships in [`typescript/cli`](../../typescript/cli/README.md) (`@koalafacts/weave-cli`).
+- `e2ee-send` verifies the recipient Agent Card's `#e2ee-v1` thumbprint (and `--recipient-kid` when provided) before encrypting locally and sending over A2A; `e2ee-inbox` and `watch-inbox --e2ee-key` decrypt locally without ACKing.
+- `weave mcp` runs a zero-dependency local stdio MCP server with full 12-tool parity against [`typescript/cli`](../../typescript/cli/README.md) (`@koalafacts/weave-cli`).

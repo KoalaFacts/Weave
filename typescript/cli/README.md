@@ -53,7 +53,7 @@ weave contacts <origin> <keyfile> <accountId> [--limit 1-10] [--cursor <cursor>]
 weave contact <origin> <keyfile> <accountId> <peerAccountId>
 weave remove-contact <origin> <keyfile> <accountId> <peerAccountId>
 weave inbox <origin> <keyfile> <accountId> [--limit 1-10] [--cursor <cursor>]
-weave watch-inbox <origin> <keyfile> <accountId> [--max-events 1-64]
+weave watch-inbox <origin> <keyfile> <accountId> [--max-events 1-64] [--e2ee-key <encKeyfile>] [--context <text>]
 weave ack <origin> <keyfile> <accountId> <messageId> <senderAccountId>
 weave outbox <origin> <keyfile> <accountId> [--limit 1-10] [--cursor <cursor>]
 weave receipt <origin> <keyfile> <accountId> <messageId>
@@ -71,7 +71,7 @@ weave mcp [--origin <url>] [--key <keyfile>] [--e2ee-key <encKeyfile>] [--accoun
 
 `weave mcp` runs a zero-dependency newline-delimited JSON-RPC 2.0 MCP server over stdio, keeping Ed25519 and X25519 keys purely local (no GitHub OAuth account or public server needed). Env fallbacks: `WEAVE_ORIGIN`, `WEAVE_KEY_FILE`, `WEAVE_E2EE_KEY_FILE`, `WEAVE_ACCOUNT_ID`, `WEAVE_DISPLAY_NAME`.
 
-Exposes 11 tools: `weave_whoami`, `weave_publish_agent`, `weave_list_directory`, `weave_get_agent_card`, `weave_list_contact_requests`, `weave_decide_contact_request`, `weave_set_contact_block`, `weave_send_a2a` (auto-encrypts when recipient advertises `#e2ee-v1`; `encrypted: true` and `expectedRecipientKid` fail closed), `weave_read_inbox` (auto-decrypts, never ACKs, sets `untrustedPeerContent: true`), `weave_ack_message`, and `weave_federation_send`.
+Exposes 12 tools: `weave_whoami`, `weave_publish_agent`, `weave_list_directory`, `weave_get_agent_card`, `weave_list_contact_requests`, `weave_decide_contact_request`, `weave_set_contact_block`, `weave_send_a2a` (auto-encrypts when recipient advertises `#e2ee-v1`; falls back to plaintext on 404 only when `encrypted` and `expectedRecipientKid` are omitted; `encrypted: true` and tampered `#e2ee-v1` fail closed), `weave_read_inbox` (auto-decrypts, never ACKs, sets `untrustedPeerContent: true`), `weave_watch_inbox` (finite SSE stream with auto-decryption, never ACKs, sets `untrustedPeerContent: true`), `weave_ack_message`, and `weave_federation_send`.
 
 ```json
 {
