@@ -27,6 +27,7 @@ MESSAGE_ID = '33333333-4444-7555-8666-77777777bbbb'
 MISSING_MESSAGE_ID = '44444444-5555-7666-8777-88888888cccc'
 ISSUED_TOKEN = 'T' * 43
 VALID_KID = 'K' * 43
+LEADING_HYPHEN_KID = '-' + 'K' * 42
 CONFLICT_KID = 'X' * 43
 VALID_RECOVERY_CODE = 'C' * 43
 WRONG_RECOVERY_CODE = 'W' * 43
@@ -272,6 +273,8 @@ class Relay(BaseHTTPRequestHandler):
         if self.headers.get('Authorization') == 'DPoP ' + ISSUED_TOKEN:
             if self.path == f'/v1/keys/{VALID_KID}':
                 return self.reply(200, {'kid': VALID_KID, 'revokedAt': '2026-11-01T00:10:00Z'})
+            if self.path == f'/v1/keys/{LEADING_HYPHEN_KID}':
+                return self.reply(200, {'kid': LEADING_HYPHEN_KID, 'revokedAt': '2026-11-01T00:10:00Z'})
             if self.path == f'/v1/keys/{CONFLICT_KID}':
                 return self.reply(409, {'status': 409, 'code': 'conflict', 'reason': 'cooling', 'detail': 'xyzSECRETbodytext'})
             if self.path == f'/v1/addresses/{ADDRESS_ID}':
@@ -578,6 +581,10 @@ class CliTests(unittest.TestCase):
         self.assertEqual(revoked[0], 0, revoked[2])
         self.assertEqual(json.loads(revoked[1]), {'kid': VALID_KID, 'revokedAt': '2026-11-01T00:10:00Z'})
 
+        revoked_hyphen = run('revoke-key', self.origin, self.keyfile, ACCOUNT_ID, LEADING_HYPHEN_KID)
+        self.assertEqual(revoked_hyphen[0], 0, revoked_hyphen[2])
+        self.assertEqual(json.loads(revoked_hyphen[1]), {'kid': LEADING_HYPHEN_KID, 'revokedAt': '2026-11-01T00:10:00Z'})
+
         conflict = run('revoke-key', self.origin, self.keyfile, ACCOUNT_ID, CONFLICT_KID)
         self.assertEqual((conflict[0], conflict[1]), (1, ''))
         self.assertEqual(conflict[2], 'weave: Revoke key answered HTTP 409 conflict\n')
@@ -604,6 +611,8 @@ class CliTests(unittest.TestCase):
             (('add-key', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, backup_file, '--label', '   '), None, None),
             (('add-key', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, backup_file, '--label', 'x' * 65), None, None),
             (('revoke-key', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, 'short'), None, None),
+            (('revoke-key', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, '-short'), None, None),
+            (('revoke-key', 'https://relay.invalid', self.keyfile, ACCOUNT_ID, LEADING_HYPHEN_KID, '--label', 'x'), None, None),
             (('recover-key', 'https://relay.invalid', backup_file, ACCOUNT_ID), {'WEAVE_RECOVERY_CODE': ''}, None),
             (('recover-key', 'https://relay.invalid', backup_file, ACCOUNT_ID, '--code-stdin'), None, 'BAD_xyzSECRET'),
         ]
@@ -615,7 +624,7 @@ class CliTests(unittest.TestCase):
                 self.assertIn('Usage:', stderr)
                 bad_results.append((code, stdout, stderr))
 
-        for _, stdout, stderr in (listed, added, pending, revoked, conflict, rec_env, rec_stdin, refused, *bad_results):
+        for _, stdout, stderr in (listed, added, pending, revoked, revoked_hyphen, conflict, rec_env, rec_stdin, refused, *bad_results):
             combined = stdout + stderr
             self.assertNotIn(primary_d, combined)
             self.assertNotIn(backup_d, combined)

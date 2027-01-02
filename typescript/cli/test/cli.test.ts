@@ -17,6 +17,7 @@ const messageId = '33333333-4444-7555-8666-77777777bbbb';
 const missingMessageId = '44444444-5555-7666-8777-88888888cccc';
 const issuedToken = 'T'.repeat(43);
 const validKid = 'K'.repeat(43);
+const leadingHyphenKid = '-' + 'K'.repeat(42);
 const conflictKid = 'X'.repeat(43);
 const validRecoveryCode = 'C'.repeat(43);
 const wrongRecoveryCode = 'W'.repeat(43);
@@ -141,6 +142,8 @@ async function fakeRelay(): Promise<{server: Server; origin: string}> {
                 return reply(404, {status: 404, code: 'unavailable', detail: garbledBody});
             if (url.pathname === `/v1/keys/${validKid}` && request.method === 'DELETE')
                 return reply(200, {kid: validKid, revokedAt: '2026-11-01T00:10:00Z'});
+            if (url.pathname === `/v1/keys/${leadingHyphenKid}` && request.method === 'DELETE')
+                return reply(200, {kid: leadingHyphenKid, revokedAt: '2026-11-01T00:10:00Z'});
             if (url.pathname === `/v1/keys/${conflictKid}` && request.method === 'DELETE')
                 return reply(409, {status: 409, code: 'conflict', reason: 'cooling', detail: garbledBody});
             if (url.pathname === `/v1/addresses/${addressId}` && request.method === 'DELETE') return reply(200, {});
@@ -527,6 +530,10 @@ test('cli_KeyLifecycleCommands_RoundTripOptionScopingAndNoSecretLeak', async () 
         assert.equal(revoked.code, 0, revoked.stderr);
         assert.deepEqual(JSON.parse(revoked.stdout), {kid: validKid, revokedAt: '2026-11-01T00:10:00Z'});
 
+        const revokedHyphen = await run('revoke-key', relay.origin, keyfile, accountId, leadingHyphenKid);
+        assert.equal(revokedHyphen.code, 0, revokedHyphen.stderr);
+        assert.deepEqual(JSON.parse(revokedHyphen.stdout), {kid: leadingHyphenKid, revokedAt: '2026-11-01T00:10:00Z'});
+
         const conflict = await run('revoke-key', relay.origin, keyfile, accountId, conflictKid);
         assert.equal(conflict.code, 1);
         assert.equal(conflict.stderr, 'weave: Revoke key answered HTTP 409 conflict\n');
@@ -553,6 +560,8 @@ test('cli_KeyLifecycleCommands_RoundTripOptionScopingAndNoSecretLeak', async () 
             {args: ['add-key', 'https://relay.invalid', keyfile, accountId, backupFile, '--label', '   ']},
             {args: ['add-key', 'https://relay.invalid', keyfile, accountId, backupFile, '--label', 'x'.repeat(65)]},
             {args: ['revoke-key', 'https://relay.invalid', keyfile, accountId, 'short']},
+            {args: ['revoke-key', 'https://relay.invalid', keyfile, accountId, '-short']},
+            {args: ['revoke-key', 'https://relay.invalid', keyfile, accountId, leadingHyphenKid, '--label', 'x']},
             {args: ['recover-key', 'https://relay.invalid', backupFile, accountId], env: {WEAVE_RECOVERY_CODE: ''}},
             {args: ['recover-key', 'https://relay.invalid', backupFile, accountId, '--code-stdin'], stdin: 'BAD_xyzSECRET'},
         ];
@@ -563,7 +572,7 @@ test('cli_KeyLifecycleCommands_RoundTripOptionScopingAndNoSecretLeak', async () 
             badResults.push(r);
         }
 
-        for (const r of [listed, added, pending, revoked, conflict, recoveredEnv, recoveredStdin, refusedRecover, ...badResults]) {
+        for (const r of [listed, added, pending, revoked, revokedHyphen, conflict, recoveredEnv, recoveredStdin, refusedRecover, ...badResults]) {
             const combined = r.stdout + r.stderr;
             assert.ok(!combined.includes(primaryD), 'primary private key leaked');
             assert.ok(!combined.includes(backupD), 'backup private key leaked');

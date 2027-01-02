@@ -165,7 +165,10 @@ async function loadOrCreateEncryptionKey(path: string): Promise<EncryptionKey> {
 
 const leadingHyphenKidPattern = /^-[A-Za-z0-9_-]{42}$/;
 
-function normalizeRecipientKidArg(argv: string[]): string[] {
+function normalizeLeadingHyphenKidArgs(argv: string[]): string[] {
+    if (argv[0] === 'revoke-key' && argv.length === 5 && !argv.slice(0, 4).includes('--') && leadingHyphenKidPattern.test(argv[4]!)) {
+        return [...argv.slice(0, 4), '--', argv[4]!];
+    }
     const out: string[] = [];
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i]!;
@@ -186,7 +189,7 @@ function normalizeRecipientKidArg(argv: string[]): string[] {
 async function main(argv: string[]): Promise<void> {
     let parsed;
     try {
-        parsed = parseArgs({args: normalizeRecipientKidArg(argv), allowPositionals: true, strict: true, options: {
+        parsed = parseArgs({args: normalizeLeadingHyphenKidArgs(argv), allowPositionals: true, strict: true, options: {
             name: {type: 'string'}, 'print-token': {type: 'boolean'}, 'message-id': {type: 'string'}, owner: {type: 'string'},
             public: {type: 'boolean'}, label: {type: 'string'}, limit: {type: 'string'}, cursor: {type: 'string'},
             query: {type: 'string'}, 'code-stdin': {type: 'boolean'}, 'include-revoked': {type: 'boolean'}, 'max-events': {type: 'string'},
