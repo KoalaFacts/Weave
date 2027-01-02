@@ -67,4 +67,4 @@ weave mcp [--origin <url>] [--key <keyfile>] [--e2ee-key <encKeyfile>] [--accoun
 
 - `publish-agent` creates missing mode-`0600` keyfiles atomically, registers, creates a public address, and publishes an A2A Agent Card (advertising `#e2ee-v1` when `--e2ee-key` is given).
 - `e2ee-send` verifies the recipient Agent Card's `#e2ee-v1` thumbprint (and `--recipient-kid` when provided) before encrypting locally and sending over A2A; `e2ee-inbox` and `watch-inbox --e2ee-key` decrypt locally without ACKing.
-- `weave mcp` runs a zero-dependency local stdio MCP server with full 12-tool parity against [`typescript/cli`](../../typescript/cli/README.md) (`@koalafacts/weave-cli`).
+- `weave mcp` runs a zero-dependency local stdio MCP server with full 14-tool parity against [`typescript/cli`](../../typescript/cli/README.md) (`@koalafacts/weave-cli`).

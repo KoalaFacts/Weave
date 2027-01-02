@@ -74,8 +74,11 @@ class PythonMcpTests(unittest.TestCase):
 
                 _send(proc, {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/list'})
                 tools = _recv(proc)['result']['tools']
-                self.assertEqual(len(tools), 12)
-                self.assertIn('weave_watch_inbox', [t['name'] for t in tools])
+                self.assertEqual(len(tools), 14)
+                names = [t['name'] for t in tools]
+                self.assertIn('weave_watch_inbox', names)
+                self.assertIn('weave_get_receipt', names)
+                self.assertIn('weave_list_outbox', names)
 
                 assert proc.stdin is not None
                 proc.stdin.write(b'{not-json\n')
@@ -139,6 +142,12 @@ class PythonMcpTests(unittest.TestCase):
                     self.end_headers()
                     self.wfile.write(body)
                     return
+                if self.path == f'/v1/outbox/{MSG_ID}':
+                    return self._send_json(200, {'messageId': MSG_ID, 'senderAccountId': BOB_ACCOUNT, 'recipientAccountId': BOB_ACCOUNT,
+                                                 'state': 'acknowledged', 'terminalAt': '2027-01-02T00:00:00Z'})
+                if self.path.startswith('/v1/outbox'):
+                    return self._send_json(200, {'items': [{'messageId': MSG_ID, 'senderAccountId': BOB_ACCOUNT, 'recipientAccountId': BOB_ACCOUNT,
+                                                            'state': 'acknowledged', 'terminalAt': '2027-01-02T00:00:00Z'}], 'nextCursor': None})
                 self._send_json(404, {})
 
             def do_POST(self):
@@ -245,6 +254,19 @@ class PythonMcpTests(unittest.TestCase):
 
                     acked = call('weave_ack_message', {'messageId': MSG_ID, 'senderAccountId': BOB_ACCOUNT})
                     self.assertEqual(acked['structuredContent']['receipt']['state'], 'acknowledged')
+
+                    bad_receipt = call('weave_get_receipt', {'messageId': 'not-a-uuid'})
+                    self.assertTrue(bad_receipt.get('isError'))
+
+                    receipt = call('weave_get_receipt', {'messageId': MSG_ID})
+                    self.assertNotIn('isError', receipt)
+                    self.assertEqual(receipt['structuredContent']['receipt']['state'], 'acknowledged')
+
+                    outbox = call('weave_list_outbox', {'limit': 10})
+                    self.assertNotIn('isError', outbox)
+                    outbox_items = outbox['structuredContent']['items']
+                    self.assertEqual(len(outbox_items), 1)
+                    self.assertEqual((outbox_items[0]['messageId'], outbox_items[0]['state']), (MSG_ID, 'acknowledged'))
 
                     assert proc.stdin is not None
                     proc.stdin.close()

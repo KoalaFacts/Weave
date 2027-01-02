@@ -89,8 +89,10 @@ test('mcp_ValidationAndFraming_RefusesMissingKeyAndOversizedLines', async () => 
         mcp.send({jsonrpc: '2.0', id: 3, method: 'tools/list'});
         const listed = await mcp.receive();
         const tools = (listed.result?.tools ?? []) as Array<{name: string}>;
-        assert.equal(tools.length, 12);
+        assert.equal(tools.length, 14);
         assert.ok(tools.some(t => t.name === 'weave_watch_inbox'));
+        assert.ok(tools.some(t => t.name === 'weave_get_receipt'));
+        assert.ok(tools.some(t => t.name === 'weave_list_outbox'));
 
         mcp.sendRaw('{not-json\n');
         assert.equal((await mcp.receive()).error?.code, -32700);
@@ -168,6 +170,10 @@ test('mcp_FullE2eeAndStrangerFirewallLoop_NeverLeaksSecrets', async () => {
         }
         if (req.url === `/v1/inbox/${msgId}/ack` && req.method === 'POST')
             return res.end(JSON.stringify({messageId: msgId, senderAccountId: bobAccount, recipientAccountId: bobAccount, state: 'acknowledged', expiresAt: '2099-01-01T00:00:00Z', terminalAt: '2027-01-02T00:00:00Z'}));
+        if (req.url === `/v1/outbox/${msgId}` && req.method === 'GET')
+            return res.end(JSON.stringify({messageId: msgId, senderAccountId: bobAccount, recipientAccountId: bobAccount, state: 'acknowledged', terminalAt: '2027-01-02T00:00:00Z'}));
+        if (req.url?.startsWith('/v1/outbox') && req.method === 'GET')
+            return res.end(JSON.stringify({items: [{messageId: msgId, senderAccountId: bobAccount, recipientAccountId: bobAccount, state: 'acknowledged', terminalAt: '2027-01-02T00:00:00Z'}], nextCursor: null}));
         res.writeHead(404);
         res.end('{}');
     });
@@ -242,6 +248,20 @@ test('mcp_FullE2eeAndStrangerFirewallLoop_NeverLeaksSecrets', async () => {
 
         const acked = await call('weave_ack_message', {messageId: msgId, senderAccountId: bobAccount});
         assert.equal((acked.structuredContent?.receipt as Record<string, unknown>)?.state, 'acknowledged');
+
+        const badReceipt = await call('weave_get_receipt', {messageId: 'not-a-uuid'});
+        assert.equal(badReceipt.isError, true);
+
+        const receipt = await call('weave_get_receipt', {messageId: msgId});
+        assert.equal(receipt.isError, undefined, receipt.content[0]?.text);
+        assert.equal((receipt.structuredContent?.receipt as Record<string, unknown>)?.state, 'acknowledged');
+
+        const outbox = await call('weave_list_outbox', {limit: 10});
+        assert.equal(outbox.isError, undefined, outbox.content[0]?.text);
+        const outboxItems = outbox.structuredContent?.items as Array<Record<string, unknown>>;
+        assert.equal(outboxItems.length, 1);
+        assert.equal(outboxItems[0]?.messageId, msgId);
+        assert.equal(outboxItems[0]?.state, 'acknowledged');
 
         assert.equal(await mcp.close(), 0);
         const d1 = (JSON.parse(await readFile(keyPath, 'utf8')) as {d: string}).d;

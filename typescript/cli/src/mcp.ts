@@ -3,8 +3,8 @@ import { dirname } from 'node:path';
 import {
     accessToken, ackMessage, assertAccountId, assertKid, assertUuid, buildPublicAgentCard,
     createAddress, createEncryptionKey, createKey, decideContactRequest, decisionStatuses,
-    E2eeError, extractE2eePublicKey, getAgentCard,
-    listContactRequests, listDirectory, listInbox, loadEncryptionKey, loadKey, parseFederatedAddress,
+    E2eeError, extractE2eePublicKey, getAgentCard, getReceipt,
+    listContactRequests, listDirectory, listInbox, listOutbox, loadEncryptionKey, loadKey, parseFederatedAddress,
     parseGeneration, parseMaxEvents, publishAgentCard, register, sendA2aMessage, sendEncryptedA2aMessage,
     sendFederatedMessage, serviceOrigin, setContactBlock, watchInbox, WeaveHttpError,
     type AccessToken, type AgentCard, type AgentKey, type ContactDecisionStatus, type EncryptionKey, type PageQuery,
@@ -172,6 +172,23 @@ const toolDefinitions: ToolDefinition[] = [
             additionalProperties: false,
         },
         annotations: {readOnlyHint: false, idempotentHint: true, openWorldHint: true, destructiveHint: false},
+    },
+    {
+        name: 'weave_get_receipt',
+        description: 'Read a sender-owned, body-free delivery receipt for one sent message.',
+        inputSchema: {
+            type: 'object',
+            properties: {messageId: {type: 'string', description: 'Sent message UUID.'}},
+            required: ['messageId'],
+            additionalProperties: false,
+        },
+        annotations: {readOnlyHint: true, idempotentHint: true, openWorldHint: true, destructiveHint: false},
+    },
+    {
+        name: 'weave_list_outbox',
+        description: 'List sender-owned, body-free delivery receipts in the outbox.',
+        inputSchema: {type: 'object', properties: {...pageProps}, additionalProperties: false},
+        annotations: {readOnlyHint: true, idempotentHint: true, openWorldHint: true, destructiveHint: false},
     },
     {
         name: 'weave_federation_send',
@@ -470,6 +487,19 @@ export async function runMcpStdioServer(config: McpServerConfig): Promise<void> 
                 const acked = await ackMessage(origin, key, await ensureToken(), messageId, senderAccountId);
                 cachedToken = acked.token;
                 return {receipt: acked.receipt};
+            }
+            case 'weave_get_receipt': {
+                assertNoUnknownKeys(rawArgs, ['messageId']);
+                const messageId = assertUuid(reqString(rawArgs, 'messageId'), 'message ID');
+                const res = await getReceipt(origin, key, await ensureToken(), messageId);
+                cachedToken = res.token;
+                return {receipt: res.receipt};
+            }
+            case 'weave_list_outbox': {
+                assertNoUnknownKeys(rawArgs, ['limit', 'afterCursor']);
+                const page = await listOutbox(origin, key, await ensureToken(), readPageQuery(rawArgs));
+                cachedToken = page.token;
+                return {items: page.items, nextCursor: page.nextCursor};
             }
             case 'weave_federation_send': {
                 assertNoUnknownKeys(rawArgs, ['senderAddressId', 'target', 'text']);
