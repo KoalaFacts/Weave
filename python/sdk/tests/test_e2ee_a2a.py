@@ -10,7 +10,7 @@ from koalafacts_weave_sdk import (
     E2EE_EXTENSION_URI, E2EE_MEDIA_TYPE, AccessToken, E2eeError, HelperOptions, HttpResponse,
     build_e2ee_agent_card_extension, build_public_agent_card, create_encryption_key, create_key,
     decrypt_inbox_item, encrypt_payload, extract_e2ee_public_key, extract_inbox_e2ee_envelope,
-    load_encryption_key, load_key, send_encrypted_a2a_message,
+    load_encryption_key, load_key, send_encrypted_a2a_message, with_e2ee_agent_card_key,
 )
 
 ADDRESS_ID = '11111111-2222-4333-8444-55555555aaaa'
@@ -117,6 +117,54 @@ class E2eeA2aTests(unittest.TestCase):
             plain_item = {'senderAccountId': ACCOUNT_ID, 'envelope': {'payload': {'messageId': 'msg-003'}}, 'message': {'parts': [{'text': 'hi'}]}}
             self.assertIsNone(extract_inbox_e2ee_envelope(plain_item))
             self.assertIsNone(decrypt_inbox_item(bob_enc, plain_item))
+
+    def test_with_e2ee_agent_card_key_inserts_rotates_preserves_and_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            v1 = create_encryption_key(Path(tmp) / 'v1.jwk')
+            v2 = create_encryption_key(Path(tmp) / 'v2.jwk')
+            wake_uri = 'https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#inbox-wake-push'
+            base_card = {
+                'name': 'Bob',
+                'description': 'Bob agent',
+                'version': '1.0',
+                'supportedInterfaces': [{'url': f'https://bob.example/a2a/{ADDRESS_ID}', 'protocolBinding': 'JSONRPC', 'protocolVersion': '1.0'}],
+                'skills': [{'id': 's1', 'name': 'Echo'}],
+                'defaultInputModes': ['text/plain', 'application/json'],
+                'defaultOutputModes': ['text/plain'],
+                'capabilities': {'extensions': [{'uri': wake_uri, 'description': 'wake'}]},
+            }
+            snapshot = copy.deepcopy(base_card)
+
+            inserted = with_e2ee_agent_card_key(base_card, v1.public_jwk)
+            self.assertIsNone(inserted.previous_kid)
+            self.assertEqual(inserted.kid, v1.kid)
+            self.assertEqual(base_card, snapshot)
+            self.assertEqual(inserted.card['skills'], base_card['skills'])
+            self.assertEqual(inserted.card['defaultInputModes'], ['text/plain', 'application/json', E2EE_MEDIA_TYPE])
+            self.assertEqual(inserted.card['defaultOutputModes'], ['text/plain', E2EE_MEDIA_TYPE])
+            self.assertEqual(len(inserted.card['capabilities']['extensions']), 2)
+            self.assertEqual(inserted.card['capabilities']['extensions'][0]['uri'], wake_uri)
+            extracted_v1 = extract_e2ee_public_key(inserted.card)
+            assert extracted_v1 is not None
+            self.assertEqual(extracted_v1.kid, v1.kid)
+
+            rotated = with_e2ee_agent_card_key(inserted.card, v2.public_jwk)
+            self.assertEqual(rotated.previous_kid, v1.kid)
+            self.assertEqual(rotated.kid, v2.kid)
+            extracted_still_v1 = extract_e2ee_public_key(inserted.card)
+            assert extracted_still_v1 is not None
+            self.assertEqual(extracted_still_v1.kid, v1.kid)
+            self.assertEqual(len(rotated.card['capabilities']['extensions']), 2)
+            self.assertEqual(rotated.card['capabilities']['extensions'][0]['uri'], wake_uri)
+            self.assertEqual(rotated.card['defaultInputModes'], ['text/plain', 'application/json', E2EE_MEDIA_TYPE])
+            extracted_v2 = extract_e2ee_public_key(rotated.card)
+            assert extracted_v2 is not None
+            self.assertEqual(extracted_v2.kid, v2.kid)
+
+            tampered = copy.deepcopy(inserted.card)
+            tampered['capabilities']['extensions'][1]['params']['kid'] = 'A' * 43
+            with self.assertRaises(E2eeError):
+                with_e2ee_agent_card_key(tampered, v2.public_jwk)
 
 
 if __name__ == '__main__':

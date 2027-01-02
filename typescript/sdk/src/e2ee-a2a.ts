@@ -33,6 +33,7 @@ export type PublicAgentCardOptions = {
     e2eePublicJwk?: EncryptionPublicJwk;
 };
 export type DecryptedInboxItem = {messageId: string | null; senderAccountId: string | null; kid: string; text: string};
+export type RotatedAgentCard = {card: AgentCard; previousKid: string | null; kid: string};
 
 function assertHttpsUrl(raw: string, label: string): string {
     let url: URL;
@@ -190,4 +191,31 @@ export async function decryptInboxItem(encryptionKey: EncryptionKey, item: Recor
     const messageId = payload && typeof payload.messageId === 'string' ? payload.messageId : null;
     const senderAccountId = typeof item.senderAccountId === 'string' ? item.senderAccountId : null;
     return {messageId, senderAccountId, kid: encryptionKey.kid, text};
+}
+
+/**
+ * Returns a copy of `agentCard` with its `weave-e2ee-v1` extension set to `newPublicJwk`,
+ * preserving all other card fields, extensions (such as `#inbox-wake-push`), and media modes.
+ * Never mutates `agentCard`; throws `E2eeError` if `agentCard` or any existing `#e2ee-v1` entry is invalid.
+ */
+export async function withE2eeAgentCardKey(agentCard: AgentCard,
+    newPublicJwk: EncryptionPublicJwk): Promise<RotatedAgentCard> {
+    if (!record(agentCard)) throw new E2eeError('Agent Card must be a JSON object.');
+    const existing = await extractE2eePublicKey(agentCard);
+    const newExt = await buildE2eeAgentCardExtension(newPublicJwk);
+    const newKid = (newExt.params as {kid: string}).kid;
+    const nextCard = structuredClone(agentCard) as Record<string, unknown>;
+    const capabilities = record(nextCard.capabilities) ? {...nextCard.capabilities} : {};
+    const extensions = Array.isArray(capabilities.extensions) ? [...capabilities.extensions] : [];
+    const existingIndex = extensions.findIndex(entry => record(entry) && entry.uri === e2eeExtensionUri);
+    if (existingIndex >= 0) extensions[existingIndex] = newExt;
+    else extensions.push(newExt);
+    capabilities.extensions = extensions;
+    nextCard.capabilities = capabilities;
+    for (const modeKey of ['defaultInputModes', 'defaultOutputModes'] as const) {
+        const modes = Array.isArray(nextCard[modeKey]) ? [...(nextCard[modeKey] as unknown[])] : ['text/plain'];
+        if (!modes.includes(e2eeMediaType)) modes.push(e2eeMediaType);
+        nextCard[modeKey] = modes;
+    }
+    return {card: nextCard as AgentCard, previousKid: existing?.kid ?? null, kid: newKid};
 }

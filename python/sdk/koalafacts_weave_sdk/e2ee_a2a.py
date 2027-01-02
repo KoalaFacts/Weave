@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import json
 import re
 from dataclasses import dataclass, field
@@ -13,9 +14,10 @@ from .client import AccessToken, HelperOptions, WeaveHttpError, service_origin
 from .e2ee import E2EE_MEDIA_TYPE, E2eeError, EncryptionKey, decrypt_payload, encrypt_payload, encryption_thumbprint
 from .key import AgentKey
 
-__all__ = ['E2EE_EXTENSION_URI', 'DecryptedInboxItem', 'EncryptedA2aSendResult', 'ExtractedE2eeKey',
+__all__ = ['E2EE_EXTENSION_URI', 'DecryptedInboxItem', 'EncryptedA2aSendResult', 'ExtractedE2eeKey', 'RotatedAgentCard',
            'build_e2ee_agent_card_extension', 'build_public_agent_card', 'decrypt_inbox_item',
-           'extract_e2ee_public_key', 'extract_inbox_e2ee_envelope', 'send_encrypted_a2a_message']
+           'extract_e2ee_public_key', 'extract_inbox_e2ee_envelope', 'send_encrypted_a2a_message',
+           'with_e2ee_agent_card_key']
 
 E2EE_EXTENSION_URI = 'https://github.com/KoalaFacts/Weave/blob/main/protocol/weave-mailbox/v1/README.md#e2ee-v1'
 _E2EE_ALGORITHM = 'X25519-HKDF-SHA256-AES256GCM'
@@ -45,6 +47,13 @@ class DecryptedInboxItem:
     sender_account_id: str | None
     kid: str
     text: str
+
+
+@dataclass(frozen=True)
+class RotatedAgentCard:
+    card: dict[str, Any]
+    previous_kid: str | None
+    kid: str
 
 
 def _assert_https_url(raw: str, label: str) -> str:
@@ -212,3 +221,34 @@ def decrypt_inbox_item(encryption_key: EncryptionKey, item: Any,
     message_id = payload.get('messageId') if isinstance(payload, dict) and isinstance(payload.get('messageId'), str) else None
     sender_account_id = item.get('senderAccountId') if isinstance(item, dict) and isinstance(item.get('senderAccountId'), str) else None
     return DecryptedInboxItem(message_id, sender_account_id, encryption_key.kid, text)
+
+
+def with_e2ee_agent_card_key(agent_card: Any, new_public_jwk: Mapping[str, str]) -> RotatedAgentCard:
+    """Returns a copy of `agent_card` with its `weave-e2ee-v1` extension set to `new_public_jwk`.
+
+    Preserves all other card fields, extensions (such as `#inbox-wake-push`), and media modes without
+    mutating `agent_card`. Raises `E2eeError` if `agent_card` or any existing `#e2ee-v1` entry is invalid."""
+    if not isinstance(agent_card, dict):
+        raise E2eeError('Agent Card must be a JSON object.')
+    existing = extract_e2ee_public_key(agent_card)
+    new_ext = build_e2ee_agent_card_extension(new_public_jwk)
+    new_kid = new_ext['params']['kid']
+    next_card = copy.deepcopy(agent_card)
+    capabilities = dict(next_card['capabilities']) if isinstance(next_card.get('capabilities'), dict) else {}
+    extensions = list(capabilities['extensions']) if isinstance(capabilities.get('extensions'), list) else []
+    replaced = False
+    for index, entry in enumerate(extensions):
+        if isinstance(entry, dict) and entry.get('uri') == E2EE_EXTENSION_URI:
+            extensions[index] = new_ext
+            replaced = True
+            break
+    if not replaced:
+        extensions.append(new_ext)
+    capabilities['extensions'] = extensions
+    next_card['capabilities'] = capabilities
+    for mode_key in ('defaultInputModes', 'defaultOutputModes'):
+        modes = list(next_card[mode_key]) if isinstance(next_card.get(mode_key), list) else ['text/plain']
+        if E2EE_MEDIA_TYPE not in modes:
+            modes.append(E2EE_MEDIA_TYPE)
+        next_card[mode_key] = modes
+    return RotatedAgentCard(next_card, existing.kid if existing is not None else None, new_kid)

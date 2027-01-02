@@ -15,7 +15,7 @@ from koalafacts_weave_sdk.cards import MAX_AGENT_CARD_BYTES, get_agent_card, pub
 from koalafacts_weave_sdk.client import WeaveHttpError, _refuse_constant, access_token, fetch_with_key, register, service_origin
 from koalafacts_weave_sdk.contacts import get_channel, get_contact, get_public_address, list_contacts, list_directory, remove_contact, set_contact_block
 from koalafacts_weave_sdk.e2ee import E2eeError, create_encryption_key, load_encryption_key
-from koalafacts_weave_sdk.e2ee_a2a import build_public_agent_card, extract_e2ee_public_key, send_encrypted_a2a_message
+from koalafacts_weave_sdk.e2ee_a2a import build_public_agent_card, extract_e2ee_public_key, send_encrypted_a2a_message, with_e2ee_agent_card_key
 from koalafacts_weave_sdk.federation import FederationError, parse_federated_address, send_federated_message
 from koalafacts_weave_sdk.key import KeyFileError, create_key, load_key
 from koalafacts_weave_sdk.keys import add_key, list_keys, redeem_recovery_code, revoke_key, validate_key_label, validate_kid, validate_recovery_code
@@ -70,6 +70,7 @@ USAGE = '''Usage:
   weave publish-agent <origin> <keyfile> --name <displayName> [--description <text>] [--label <label>] [--e2ee-key <encKeyfile>] [--owner github:<id>] [--interface-url <https://...>]
   weave e2ee-send <origin> <keyfile> <accountId> <addressId> <text> [--recipient-kid <kid>] [--message-id <id>] [--context <text>]
   weave e2ee-inbox <origin> <keyfile> <accountId> <encKeyfile> [--limit <1-10>] [--cursor <cursor>] [--context <text>]
+  weave rotate-e2ee <origin> <keyfile> <accountId> <addressId> <newEncKeyfile>
   weave mcp [--origin <url>] [--key <keyfile>] [--e2ee-key <encKeyfile>] [--account <accountId>] [--name <displayName>] [--auto-init]
 
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
@@ -87,6 +88,7 @@ confirms only on Weave's account page after comparing the printed kid.
 "publish-agent" creates missing keyfiles atomically, registers, creates a public address, and publishes an A2A Agent Card (with #e2ee-v1 when --e2ee-key is set).
 "e2ee-send" fetches the recipient Agent Card, verifies its #e2ee-v1 thumbprint (and --recipient-kid if given), encrypts locally, and sends over A2A.
 "e2ee-inbox" reads inbox items without ACKing and decrypts weave-e2ee-v1 items locally (peer content stays untrusted data).
+"rotate-e2ee" creates <newEncKeyfile> if missing, updates an existing address's Agent Card with the new #e2ee-v1 key (preserving other extensions), and prints previous/new kids.
 "mcp" runs a local key-driven stdio MCP server (env fallbacks: WEAVE_ORIGIN, WEAVE_KEY_FILE, WEAVE_E2EE_KEY_FILE, WEAVE_ACCOUNT_ID, WEAVE_DISPLAY_NAME).'''
 
 _PAGE_COMMANDS = frozenset({'directory', 'addresses', 'requests', 'inbox', 'outbox', 'contacts', 'e2ee-inbox'})
@@ -94,7 +96,7 @@ _ARITY = {'init': 1, 'e2ee-init': 1, 'e2ee-pub': 1, 'mcp': 0, 'directory': 1, 'd
           'whoami': 3, 'keys': 3, 'add-key': 4, 'revoke-key': 4, 'recover-key': 3, 'binding': 4, 'cancel-binding': 4,
           'create-address': 3, 'update-address': 4, 'address': 4, 'addresses': 3, 'revoke-address': 4, 'publish-card': 5,
           'remove-card': 4, 'request': 5, 'requests': 3, 'decide': 7, 'channel': 4, 'block': 5, 'unblock': 5,
-          'contacts': 3, 'contact': 4, 'remove-contact': 4, 'inbox': 3, 'e2ee-inbox': 4, 'watch-inbox': 3, 'ack': 5, 'outbox': 3, 'receipt': 4, 'a2a-send': 5, 'e2ee-send': 5, 'federation-send': 6}
+          'contacts': 3, 'contact': 4, 'remove-contact': 4, 'inbox': 3, 'e2ee-inbox': 4, 'rotate-e2ee': 5, 'watch-inbox': 3, 'ack': 5, 'outbox': 3, 'receipt': 4, 'a2a-send': 5, 'e2ee-send': 5, 'federation-send': 6}
 _MAX_RECOVERY_STDIN_BYTES = 256
 _VALUE_OPTIONS = ('--name', '--message-id', '--owner', '--label', '--limit', '--cursor', '--query', '--max-events',
                   '--description', '--e2ee-key', '--interface-url', '--recipient-kid', '--context',
@@ -350,6 +352,10 @@ def _run(argv: Sequence[str]) -> None:
         raise UsageError('--context on watch-inbox requires --e2ee-key <encKeyfile>.')
     if command == 'e2ee-inbox':
         _usage_check(lambda: validate_account_id(args[2], 'accountId'))
+    rotate_address_id = _usage_check(lambda: (
+        validate_account_id(args[2], 'accountId'),
+        validate_uuid(args[3], 'address ID'),
+    )[1]) if command == 'rotate-e2ee' else None
     if command == 'add-key' and label is not None:
         _usage_check(lambda: validate_key_label(label))
     revoke_kid = _usage_check(lambda: validate_kid(args[3], 'key ID')) if command == 'revoke-key' else None
@@ -539,6 +545,19 @@ def _run(argv: Sequence[str]) -> None:
         inbox_page = list_inbox(origin, key, token, limit=page_limit, after_cursor=page_cursor)
         out_items = [format_inbox_item(item, enc_key, context) for item in inbox_page.items]
         return _print({'items': out_items, 'nextCursor': inbox_page.next_cursor, 'notices': inbox_page.notices})
+    if command == 'rotate-e2ee':
+        assert rotate_address_id is not None
+        enc_key = _load_or_create_encryption_key(args[4])
+        card_res = get_agent_card(origin, rotate_address_id)
+        rotated = with_e2ee_agent_card_key(card_res.agent_card, enc_key.public_jwk)
+        publish_agent_card(origin, key, token, rotate_address_id, rotated.card)
+        base = service_origin(origin)
+        return _print({
+            'addressId': rotate_address_id,
+            'previousE2eeKid': rotated.previous_kid,
+            'e2eeKid': rotated.kid,
+            'agentCardUrl': f'{base}/v1/directory/address/{rotate_address_id}/agent-card.json',
+        })
     if command == 'a2a-send':
         sent = send_a2a_message(origin, key, token, args[3], args[4], message_id)
         return _print({'status': sent.status, 'messageId': sent.message_id, 'receipt': sent.receipt})
