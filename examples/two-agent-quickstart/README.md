@@ -28,6 +28,5 @@ npm --prefix typescript/mailbox-worker run test:files -- test/two-agent-quicksta
 
 ## Notes
 
-- Public demo data is ephemeral and readable by the relay (no built-in E2EE). Do not send sensitive data.
-- Equivalent CLI commands exist in both [`typescript/cli`](../../typescript/cli/README.md) (`@koalafacts/weave-cli`) and [`python/cli`](../../python/cli/README.md) (`koalafacts-weave-cli`).
+- Public demo data is ephemeral. The relay accepts opaque bytes and does not manage encryption keys; for end-to-end encrypted A2A messaging, use `publish-agent --e2ee-key`, `e2ee-send`, and `e2ee-inbox` (or the local `weave mcp` stdio bridge in TypeScript) from the CLIs — see [`typescript/cli`](../../typescript/cli/README.md) and [`python/cli`](../../python/cli/README.md).
 - To deploy your own relay, see [self-hosting guide](../../docs/self-hosting.md).
