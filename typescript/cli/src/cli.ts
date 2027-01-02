@@ -15,6 +15,7 @@ import {
     WeaveHttpError,
     type AgentCard, type ContactDecisionStatus, type EncryptionKey, type PageQuery,
 } from '@koalafacts/weave-sdk';
+import { runMcpStdioServer } from './mcp.ts';
 
 const usage = `Usage:
   weave init <keyfile>
@@ -59,6 +60,7 @@ const usage = `Usage:
   weave publish-agent <origin> <keyfile> --name <displayName> [--description <text>] [--label <label>] [--e2ee-key <encKeyfile>] [--owner github:<id>] [--interface-url <https://...>]
   weave e2ee-send <origin> <keyfile> <accountId> <addressId> <text> [--recipient-kid <kid>] [--message-id <id>] [--context <text>]
   weave e2ee-inbox <origin> <keyfile> <accountId> <encKeyfile> [--limit <1-10>] [--cursor <cursor>] [--context <text>]
+  weave mcp [--origin <url>] [--key <keyfile>] [--e2ee-key <encKeyfile>] [--account <accountId>] [--name <displayName>] [--auto-init]
 
 The private key never leaves <keyfile>. "token" prints only the expiry unless --print-token is given.
 "directory" browses live public addresses anonymously without a key or token.
@@ -74,14 +76,15 @@ confirms only on Weave's account page after comparing the printed kid.
 "e2ee-init" creates a mode-0600 X25519 keyfile; "e2ee-pub" prints only its public key and kid.
 "publish-agent" creates missing keyfiles atomically, registers, creates a public address, and publishes an A2A Agent Card (with #e2ee-v1 when --e2ee-key is set).
 "e2ee-send" fetches the recipient Agent Card, verifies its #e2ee-v1 thumbprint (and --recipient-kid if given), encrypts locally, and sends over A2A.
-"e2ee-inbox" reads inbox items without ACKing and decrypts weave-e2ee-v1 items locally (peer content stays untrusted data).`;
+"e2ee-inbox" reads inbox items without ACKing and decrypts weave-e2ee-v1 items locally (peer content stays untrusted data).
+"mcp" runs a local key-driven stdio MCP server (env fallbacks: WEAVE_ORIGIN, WEAVE_KEY_FILE, WEAVE_E2EE_KEY_FILE, WEAVE_ACCOUNT_ID, WEAVE_DISPLAY_NAME).`;
 
 class UsageError extends Error {}
 
 const print = (value: unknown): void => { process.stdout.write(JSON.stringify(value) + '\n'); };
 const pageCommands = new Set(['directory', 'addresses', 'requests', 'inbox', 'outbox', 'contacts', 'e2ee-inbox']);
 const arity: Record<string, number> = {
-    init: 1, 'e2ee-init': 1, 'e2ee-pub': 1, directory: 1, 'directory-address': 2, 'agent-card': 2, register: 2, connect: 2, 'publish-agent': 2, token: 3, whoami: 3, keys: 3, 'add-key': 4, 'revoke-key': 4, 'recover-key': 3,
+    init: 1, 'e2ee-init': 1, 'e2ee-pub': 1, mcp: 0, directory: 1, 'directory-address': 2, 'agent-card': 2, register: 2, connect: 2, 'publish-agent': 2, token: 3, whoami: 3, keys: 3, 'add-key': 4, 'revoke-key': 4, 'recover-key': 3,
     binding: 4, 'cancel-binding': 4,
     'create-address': 3, 'update-address': 4, address: 4, addresses: 3, 'revoke-address': 4, 'publish-card': 5, 'remove-card': 4,
     request: 5, requests: 3, decide: 7, channel: 4, block: 5, unblock: 5,
@@ -168,6 +171,7 @@ async function main(argv: string[]): Promise<void> {
             query: {type: 'string'}, 'code-stdin': {type: 'boolean'}, 'include-revoked': {type: 'boolean'}, 'max-events': {type: 'string'},
             description: {type: 'string'}, 'e2ee-key': {type: 'string'}, 'interface-url': {type: 'string'},
             'recipient-kid': {type: 'string'}, context: {type: 'string'},
+            origin: {type: 'string'}, key: {type: 'string'}, account: {type: 'string'}, 'auto-init': {type: 'boolean'},
         }});
     } catch (error) { throw new UsageError((error as Error).message); }
     const [command, ...args] = parsed.positionals;
@@ -175,12 +179,17 @@ async function main(argv: string[]): Promise<void> {
         name, 'print-token': printToken, 'message-id': messageId, owner, public: isPublic, label, limit, cursor, query,
         'code-stdin': codeStdin, 'include-revoked': includeRevoked, 'max-events': maxEventsRaw,
         description, 'e2ee-key': e2eeKeyPath, 'interface-url': interfaceUrl, 'recipient-kid': recipientKid, context,
+        origin: mcpOriginOpt, key: mcpKeyOpt, account: mcpAccountOpt, 'auto-init': autoInit,
     } = parsed.values;
     if (command === undefined || arity[command] !== args.length) throw new UsageError('Unknown command or wrong number of arguments.');
-    if (name !== undefined && command !== 'register' && command !== 'connect' && command !== 'publish-agent'
+    if (name !== undefined && command !== 'register' && command !== 'connect' && command !== 'publish-agent' && command !== 'mcp'
         || owner !== undefined && command !== 'connect' && command !== 'publish-agent'
         || description !== undefined && command !== 'publish-agent'
-        || e2eeKeyPath !== undefined && command !== 'publish-agent'
+        || e2eeKeyPath !== undefined && command !== 'publish-agent' && command !== 'mcp'
+        || mcpOriginOpt !== undefined && command !== 'mcp'
+        || mcpKeyOpt !== undefined && command !== 'mcp'
+        || mcpAccountOpt !== undefined && command !== 'mcp'
+        || autoInit && command !== 'mcp'
         || interfaceUrl !== undefined && command !== 'publish-agent'
         || recipientKid !== undefined && command !== 'e2ee-send'
         || context !== undefined && command !== 'e2ee-send' && command !== 'e2ee-inbox'
@@ -200,6 +209,25 @@ async function main(argv: string[]): Promise<void> {
     if (command === 'e2ee-pub') {
         const enc = await loadEncryptionKey(args[0]!);
         return print({kid: enc.kid, publicJwk: enc.publicJwk});
+    }
+    if (command === 'mcp') {
+        const rawOrigin = mcpOriginOpt ?? process.env.WEAVE_ORIGIN;
+        const rawKey = mcpKeyOpt ?? process.env.WEAVE_KEY_FILE;
+        const rawE2eeKey = e2eeKeyPath ?? process.env.WEAVE_E2EE_KEY_FILE;
+        const rawAccount = mcpAccountOpt ?? process.env.WEAVE_ACCOUNT_ID;
+        const rawName = name ?? process.env.WEAVE_DISPLAY_NAME;
+        if (!rawOrigin) throw new UsageError('mcp requires --origin <url> or WEAVE_ORIGIN.');
+        if (!rawKey) throw new UsageError('mcp requires --key <keyfile> or WEAVE_KEY_FILE.');
+        usageCheck(() => serviceOrigin(rawOrigin));
+        if (rawAccount !== undefined) usageCheck(() => assertAccountId(rawAccount, 'accountId'));
+        return await runMcpStdioServer({
+            origin: rawOrigin,
+            keyfile: rawKey,
+            ...(rawE2eeKey === undefined ? {} : {e2eeKeyfile: rawE2eeKey}),
+            ...(rawAccount === undefined ? {} : {accountId: rawAccount}),
+            ...(rawName === undefined ? {} : {displayName: rawName}),
+            ...(autoInit ? {autoInit: true} : {}),
+        });
     }
     const pageQuery = pageCommands.has(command) ? parsePageQuery(limit, cursor) : undefined;
     if (command === 'directory') {
