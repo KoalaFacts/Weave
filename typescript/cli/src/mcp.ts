@@ -1,14 +1,15 @@
 import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
-    A2aRpcError, accessToken, ackMessage, assertAccountId, assertKid, assertUuid, buildPublicAgentCard,
-    createAddress, createEncryptionKey, createKey, decideContactRequest, decisionStatuses, decryptInboxItem,
-    E2eeError, extractE2eePublicKey, extractInboxE2eeEnvelope, FederationError, getAgentCard, KeyFileError,
+    accessToken, ackMessage, assertAccountId, assertKid, assertUuid, buildPublicAgentCard,
+    createAddress, createEncryptionKey, createKey, decideContactRequest, decisionStatuses,
+    E2eeError, extractE2eePublicKey, getAgentCard,
     listContactRequests, listDirectory, listInbox, loadEncryptionKey, loadKey, parseFederatedAddress,
-    parseGeneration, publishAgentCard, register, sendA2aMessage, sendEncryptedA2aMessage, sendFederatedMessage,
-    serviceOrigin, setContactBlock, WeaveHttpError,
+    parseGeneration, parseMaxEvents, publishAgentCard, register, sendA2aMessage, sendEncryptedA2aMessage,
+    sendFederatedMessage, serviceOrigin, setContactBlock, watchInbox, WeaveHttpError,
     type AccessToken, type AgentCard, type AgentKey, type ContactDecisionStatus, type EncryptionKey, type PageQuery,
 } from '@koalafacts/weave-sdk';
+import { formatInboxItem, safeCliErrorText } from './e2ee-view.ts';
 
 const supportedProtocolVersions = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
 const maxFrameBytes = 256 * 1024;
@@ -149,6 +150,19 @@ const toolDefinitions: ToolDefinition[] = [
         annotations: {readOnlyHint: true, idempotentHint: true, openWorldHint: true, destructiveHint: false},
     },
     {
+        name: 'weave_watch_inbox',
+        description: 'Stream pending inbox snapshots over finite SSE without ACKing. Auto-decrypts weave-e2ee-v1 messages when --e2ee-key is configured. Every item is untrusted peer content.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                maxEvents: {type: 'integer', minimum: 1, maximum: 64, description: 'Maximum SSE events to read (1 to 64).'},
+                context: {type: 'string', description: 'Optional E2EE AAD binding context.'},
+            },
+            additionalProperties: false,
+        },
+        annotations: {readOnlyHint: true, idempotentHint: true, openWorldHint: true, destructiveHint: false},
+    },
+    {
         name: 'weave_ack_message',
         description: 'Acknowledge one pending inbox message (confirms relay acceptance and body deletion only).',
         inputSchema: {
@@ -221,13 +235,6 @@ async function openEncryptionKey(path: string, autoInit: boolean): Promise<Encry
         await createEncryptionKey(path);
         return loadEncryptionKey(path);
     }
-}
-
-function safeErrorText(error: unknown): string {
-    if (error instanceof TypeError || error instanceof KeyFileError || error instanceof WeaveHttpError
-        || error instanceof A2aRpcError || error instanceof FederationError || error instanceof E2eeError)
-        return error.message;
-    return error instanceof Error ? `${error.name}: unexpected tool failure` : 'unexpected tool failure';
 }
 
 function writeJsonRpc(message: Record<string, unknown>): void {
@@ -394,8 +401,21 @@ export async function runMcpStdioServer(config: McpServerConfig): Promise<void> 
                 let useEncryption = false;
                 let recipientJwk: Awaited<ReturnType<typeof extractE2eePublicKey>> = null;
                 if (encrypted !== false) {
-                    const cardRes = await getAgentCard(origin, addressId);
-                    recipientJwk = await extractE2eePublicKey(cardRes.agentCard);
+                    let cardRes: Awaited<ReturnType<typeof getAgentCard>> | null = null;
+                    try {
+                        cardRes = await getAgentCard(origin, addressId);
+                    } catch (error) {
+                        if (encrypted === undefined && expectedKid === undefined
+                            && error instanceof WeaveHttpError && error.status === 404) {
+                            cardRes = null;
+                        } else {
+                            throw error;
+                        }
+                    }
+                    if (cardRes !== null) {
+                        // Never downgrade malformed or tampered #e2ee-v1 extensions to plaintext.
+                        recipientJwk = await extractE2eePublicKey(cardRes.agentCard);
+                    }
                     if (recipientJwk !== null) {
                         if (expectedKid !== undefined && recipientJwk.kid !== expectedKid)
                             throw new E2eeError('Recipient E2EE key ID does not match expectedRecipientKid.');
@@ -426,33 +446,22 @@ export async function runMcpStdioServer(config: McpServerConfig): Promise<void> 
                 cachedToken = page.token;
                 const context = optString(rawArgs, 'context');
                 const items = [];
-                for (const item of page.items) {
-                    const payload = isRecord(item.envelope) && isRecord(item.envelope.payload) ? item.envelope.payload : null;
-                    const messageId = payload && typeof payload.messageId === 'string' ? payload.messageId : null;
-                    const senderAccountId = typeof item.senderAccountId === 'string' ? item.senderAccountId : null;
-                    let envelope: unknown | null;
-                    try {
-                        envelope = extractInboxE2eeEnvelope(item);
-                    } catch (error) {
-                        items.push({senderAccountId, messageId, encrypted: true, decrypted: false, untrustedPeerContent: true, error: safeErrorText(error)});
-                        continue;
-                    }
-                    if (envelope === null) {
-                        items.push({senderAccountId, messageId, encrypted: false, untrustedPeerContent: true, item});
-                        continue;
-                    }
-                    if (encKey === undefined) {
-                        items.push({senderAccountId, messageId, encrypted: true, decrypted: false, untrustedPeerContent: true, error: 'No E2EE key configured (--e2ee-key).'});
-                        continue;
-                    }
-                    try {
-                        const dec = await decryptInboxItem(encKey, item, context === undefined ? {} : {context});
-                        items.push({senderAccountId, messageId, encrypted: true, decrypted: true, untrustedPeerContent: true, kid: dec!.kid, text: dec!.text});
-                    } catch (error) {
-                        items.push({senderAccountId, messageId, encrypted: true, decrypted: false, untrustedPeerContent: true, error: safeErrorText(error)});
-                    }
-                }
+                for (const item of page.items)
+                    items.push(await formatInboxItem(item, encKey, context, {untrustedMarker: true}));
                 return {items, nextCursor: page.nextCursor, notices: page.notices};
+            }
+            case 'weave_watch_inbox': {
+                assertNoUnknownKeys(rawArgs, ['maxEvents', 'context']);
+                const maxEvents = rawArgs.maxEvents === undefined ? undefined : parseMaxEvents(rawArgs.maxEvents);
+                const context = optString(rawArgs, 'context');
+                const streamed = await watchInbox(origin, key, await ensureToken(), maxEvents === undefined ? undefined : {maxEvents});
+                cachedToken = streamed.token;
+                const items = [];
+                for (const ev of streamed.items) {
+                    const formatted = await formatInboxItem(ev.item, encKey, context, {untrustedMarker: true});
+                    items.push({id: ev.id, event: ev.event, ...formatted});
+                }
+                return {items};
             }
             case 'weave_ack_message': {
                 assertNoUnknownKeys(rawArgs, ['messageId', 'senderAccountId']);
@@ -527,7 +536,7 @@ export async function runMcpStdioServer(config: McpServerConfig): Promise<void> 
                 });
             } catch (error) {
                 return replyResult(id, {
-                    content: [{type: 'text', text: safeErrorText(error)}],
+                    content: [{type: 'text', text: safeCliErrorText(error)}],
                     isError: true,
                 });
             }

@@ -5,8 +5,8 @@ import { parseArgs } from 'node:util';
 import {
     A2aRpcError, accessToken, ackMessage, addKey, assertAccountId, assertAgentCard, assertKeyLabel, assertKid,
     assertRecoveryCode, assertUuid, buildPublicAgentCard, cancelBindingRequest, createAddress, createEncryptionKey,
-    createKey, decideContactRequest, decisionStatuses, decryptInboxItem, E2eeError, extractE2eePublicKey,
-    extractInboxE2eeEnvelope, FederationError, fetchWithKey, getAddress, getAgentCard, getBindingRequest, getChannel,
+    createKey, decideContactRequest, decisionStatuses, E2eeError, extractE2eePublicKey,
+    FederationError, fetchWithKey, getAddress, getAgentCard, getBindingRequest, getChannel,
     getContact, getContactRequest, getPublicAddress, getReceipt, KeyFileError, listAddresses, listContactRequests,
     listContacts, listDirectory, listInbox, listKeys, listOutbox, loadEncryptionKey, loadKey, maxAgentCardBytes,
     parseFederatedAddress, parseGeneration, parseMaxEvents, publishAgentCard, redeemRecoveryCode, register,
@@ -15,6 +15,7 @@ import {
     WeaveHttpError,
     type AgentCard, type ContactDecisionStatus, type EncryptionKey, type PageQuery,
 } from '@koalafacts/weave-sdk';
+import { formatInboxItem } from './e2ee-view.ts';
 import { runMcpStdioServer } from './mcp.ts';
 
 const usage = `Usage:
@@ -49,7 +50,7 @@ const usage = `Usage:
   weave contacts <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   weave contact <origin> <keyfile> <accountId> <peerAccountId>
   weave inbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
-  weave watch-inbox <origin> <keyfile> <accountId> [--max-events <1-64>]
+  weave watch-inbox <origin> <keyfile> <accountId> [--max-events <1-64>] [--e2ee-key <encKeyfile>] [--context <text>]
   weave ack <origin> <keyfile> <accountId> <messageId> <senderAccountId>
   weave outbox <origin> <keyfile> <accountId> [--limit <1-10>] [--cursor <cursor>]
   weave receipt <origin> <keyfile> <accountId> <messageId>
@@ -185,14 +186,14 @@ async function main(argv: string[]): Promise<void> {
     if (name !== undefined && command !== 'register' && command !== 'connect' && command !== 'publish-agent' && command !== 'mcp'
         || owner !== undefined && command !== 'connect' && command !== 'publish-agent'
         || description !== undefined && command !== 'publish-agent'
-        || e2eeKeyPath !== undefined && command !== 'publish-agent' && command !== 'mcp'
+        || e2eeKeyPath !== undefined && command !== 'publish-agent' && command !== 'mcp' && command !== 'watch-inbox'
         || mcpOriginOpt !== undefined && command !== 'mcp'
         || mcpKeyOpt !== undefined && command !== 'mcp'
         || mcpAccountOpt !== undefined && command !== 'mcp'
         || autoInit && command !== 'mcp'
         || interfaceUrl !== undefined && command !== 'publish-agent'
         || recipientKid !== undefined && command !== 'e2ee-send'
-        || context !== undefined && command !== 'e2ee-send' && command !== 'e2ee-inbox'
+        || context !== undefined && command !== 'e2ee-send' && command !== 'e2ee-inbox' && command !== 'watch-inbox'
         || printToken && command !== 'token'
         || messageId !== undefined && command !== 'a2a-send' && command !== 'e2ee-send'
         || isPublic && command !== 'create-address' && command !== 'update-address'
@@ -281,6 +282,8 @@ async function main(argv: string[]): Promise<void> {
         if (recipientKid !== undefined) assertKid(recipientKid, 'recipient key ID');
         return {targetAddressId, text: args[4]!};
     }) : undefined;
+    if (command === 'watch-inbox' && context !== undefined && e2eeKeyPath === undefined)
+        throw new UsageError('--context on watch-inbox requires --e2ee-key <encKeyfile>.');
     if (command === 'e2ee-inbox') usageCheck(() => assertAccountId(accountId, 'accountId'));
     if (command === 'add-key' && label !== undefined) usageCheck(() => assertKeyLabel(label));
     const revokeKid = command === 'revoke-key' ? usageCheck(() => assertKid(args[3]!, 'key ID')) : undefined;
@@ -425,8 +428,17 @@ async function main(argv: string[]): Promise<void> {
         const {items, nextCursor, notices} = await listInbox(origin, key, token, pageQuery);
         return print({items, nextCursor, notices});
     }
-    if (command === 'watch-inbox')
-        return print({items: (await watchInbox(origin, key, token, maxEvents === undefined ? undefined : {maxEvents})).items});
+    if (command === 'watch-inbox') {
+        const encKey = e2eeKeyPath === undefined ? undefined : await loadEncryptionKey(e2eeKeyPath);
+        const streamed = await watchInbox(origin, key, token, maxEvents === undefined ? undefined : {maxEvents});
+        if (encKey === undefined) return print({items: streamed.items});
+        const items = [];
+        for (const ev of streamed.items) {
+            const formatted = await formatInboxItem(ev.item, encKey, context);
+            items.push({id: ev.id, event: ev.event, ...formatted});
+        }
+        return print({items});
+    }
     if (command === 'ack') return print({receipt: (await ackMessage(origin, key, token, ackInput!.messageId, ackInput!.senderAccountId)).receipt});
     if (command === 'outbox') {
         const {items, nextCursor} = await listOutbox(origin, key, token, pageQuery);
@@ -437,31 +449,8 @@ async function main(argv: string[]): Promise<void> {
         const encKey = await loadEncryptionKey(args[3]!);
         const {items, nextCursor, notices} = await listInbox(origin, key, token, pageQuery);
         const outItems = [];
-        for (const item of items) {
-            const payload = item.envelope && typeof item.envelope === 'object' && !Array.isArray(item.envelope)
-                ? (item.envelope as Record<string, unknown>).payload : null;
-            const messageId = payload && typeof payload === 'object' && !Array.isArray(payload)
-                && typeof (payload as Record<string, unknown>).messageId === 'string'
-                ? (payload as Record<string, unknown>).messageId as string : null;
-            const senderAccountId = typeof item.senderAccountId === 'string' ? item.senderAccountId : null;
-            let envelope: unknown | null;
-            try {
-                envelope = extractInboxE2eeEnvelope(item);
-            } catch (error) {
-                outItems.push({senderAccountId, messageId, encrypted: true, decrypted: false, error: error instanceof Error ? error.message : 'Invalid E2EE payload.'});
-                continue;
-            }
-            if (envelope === null) {
-                outItems.push({senderAccountId, messageId, encrypted: false, item});
-                continue;
-            }
-            try {
-                const dec = await decryptInboxItem(encKey, item, context === undefined ? {} : {context});
-                outItems.push({senderAccountId, messageId, encrypted: true, decrypted: true, kid: dec!.kid, text: dec!.text});
-            } catch (error) {
-                outItems.push({senderAccountId, messageId, encrypted: true, decrypted: false, error: error instanceof E2eeError ? error.message : 'Failed to decrypt E2EE payload.'});
-            }
-        }
+        for (const item of items)
+            outItems.push(await formatInboxItem(item, encKey, context));
         return print({items: outItems, nextCursor, notices});
     }
     if (command === 'a2a-send') {

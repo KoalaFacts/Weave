@@ -1004,6 +1004,9 @@ class CliFederationTests(unittest.TestCase):
                 code, out, err = run('e2ee-inbox', origin, str(bob_key), ACCOUNT_ID, str(bob_enc), '--context', 'wrong')
                 self.assertEqual(code, 0, err)
                 self.assertFalse(json.loads(out)['items'][0]['decrypted'])
+
+                code, _, _ = run('watch-inbox', origin, str(bob_key), ACCOUNT_ID, '--context', 'pair')
+                self.assertEqual(code, 2)
         finally:
             server.shutdown()
             server.server_close()

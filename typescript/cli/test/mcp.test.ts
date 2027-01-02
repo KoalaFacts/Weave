@@ -89,7 +89,8 @@ test('mcp_ValidationAndFraming_RefusesMissingKeyAndOversizedLines', async () => 
         mcp.send({jsonrpc: '2.0', id: 3, method: 'tools/list'});
         const listed = await mcp.receive();
         const tools = (listed.result?.tools ?? []) as Array<{name: string}>;
-        assert.equal(tools.length, 11);
+        assert.equal(tools.length, 12);
+        assert.ok(tools.some(t => t.name === 'weave_watch_inbox'));
 
         mcp.sendRaw('{not-json\n');
         assert.equal((await mcp.receive()).error?.code, -32700);
@@ -139,8 +140,10 @@ test('mcp_FullE2eeAndStrangerFirewallLoop_NeverLeaksSecrets', async () => {
             card = JSON.parse(raw);
             return res.end(JSON.stringify({addressId: bobAddress, agentCard: card}));
         }
-        if (req.url === `/v1/directory/address/${bobAddress}/agent-card.json` && req.method === 'GET')
+        if (req.url === `/v1/directory/address/${bobAddress}/agent-card.json` && req.method === 'GET') {
+            if (!card) { res.writeHead(404); return res.end(JSON.stringify({code: 'not-found'})); }
             return res.end(JSON.stringify(card));
+        }
         if (req.url === `/a2a/${bobAddress}` && req.method === 'POST') {
             const rpc = JSON.parse(raw);
             storedMsg = rpc.params.message;
@@ -157,6 +160,12 @@ test('mcp_FullE2eeAndStrangerFirewallLoop_NeverLeaksSecrets', async () => {
         }
         if (req.url === '/v1/inbox' && req.method === 'GET')
             return res.end(JSON.stringify({items: [{senderAccountId: bobAccount, envelope: {payload: {messageId: msgId}}, message: storedMsg}], nextCursor: null, notices: []}));
+        if (req.url === '/v1/inbox/events' && req.method === 'GET') {
+            res.writeHead(200, {'Content-Type': 'text/event-stream'});
+            const payload = {senderAccountId: bobAccount, envelope: {payload: {messageId: msgId}}, message: storedMsg};
+            res.end(`event: message\nid: ${msgId}\ndata: ${JSON.stringify(payload)}\n\n`);
+            return;
+        }
         if (req.url === `/v1/inbox/${msgId}/ack` && req.method === 'POST')
             return res.end(JSON.stringify({messageId: msgId, senderAccountId: bobAccount, recipientAccountId: bobAccount, state: 'acknowledged', expiresAt: '2099-01-01T00:00:00Z', terminalAt: '2027-01-02T00:00:00Z'}));
         res.writeHead(404);
@@ -206,6 +215,30 @@ test('mcp_FullE2eeAndStrangerFirewallLoop_NeverLeaksSecrets', async () => {
         assert.equal(items[0]?.untrustedPeerContent, true);
         assert.equal(items[0]?.decrypted, true);
         assert.equal(items[0]?.text, secret);
+
+        const sse = await call('weave_watch_inbox', {maxEvents: 1, context: 'ctx'});
+        const sseItems = sse.structuredContent?.items as Array<Record<string, unknown>>;
+        assert.equal(sseItems.length, 1);
+        assert.equal(sseItems[0]?.untrustedPeerContent, true);
+        assert.equal(sseItems[0]?.encrypted, true);
+        assert.equal(sseItems[0]?.decrypted, true);
+        assert.equal(sseItems[0]?.text, secret);
+
+        // Tampered #e2ee-v1 extension must fail closed (never downgrade to plaintext).
+        const savedCard = structuredClone(card) as unknown as Record<string, unknown>;
+        const activeCard = card as unknown as {capabilities: {extensions: Array<{params: Record<string, unknown>}>}};
+        activeCard.capabilities.extensions[0]!.params.kid = 'A'.repeat(43);
+        const tampered = await call('weave_send_a2a', {addressId: bobAddress, text: 'must-not-send'});
+        assert.equal(tampered.isError, true);
+
+        // 404 Agent Card falls back to plaintext only when encrypted & expectedRecipientKid are omitted.
+        card = null;
+        const missingCard = await call('weave_send_a2a', {addressId: bobAddress, text: 'forced-e2ee', encrypted: true});
+        assert.equal(missingCard.isError, true);
+        const fallback = await call('weave_send_a2a', {addressId: bobAddress, text: 'plain-fallback'});
+        assert.equal(fallback.isError, undefined, fallback.content[0]?.text);
+        assert.equal(fallback.structuredContent?.encrypted, false);
+        card = savedCard;
 
         const acked = await call('weave_ack_message', {messageId: msgId, senderAccountId: bobAccount});
         assert.equal((acked.structuredContent?.receipt as Record<string, unknown>)?.state, 'acknowledged');
