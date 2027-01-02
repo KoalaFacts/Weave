@@ -13,6 +13,7 @@
 | Target architecture | [ARCHITECTURE.md](../ARCHITECTURE.md) |
 | Product positioning and sibling-product boundaries (Chinese) | [product-positioning.md](product-positioning.md) |
 | Mailbox v1 wire protocol | [protocol/weave-mailbox/v1/README.md](../protocol/weave-mailbox/v1/README.md) |
+| E2EE key rotation and multi-device `kid` pinning | [e2ee-key-management.md](e2ee-key-management.md) |
 | Runtime-neutral contract (target design) | [runtime-contract.md](runtime-contract.md) |
 | Browser testing guide | [browser-testing.md](browser-testing.md) |
 | Self-hosting your own relay | [self-hosting.md](self-hosting.md) |
