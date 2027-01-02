@@ -101,6 +101,7 @@ _VALUE_OPTIONS = ('--name', '--message-id', '--owner', '--label', '--limit', '--
                   '--origin', '--key', '--account')
 _LIMIT_PATTERN = re.compile(r'[1-9]|10')
 _MAX_EVENTS_PATTERN = re.compile(r'[1-9]|[1-5][0-9]|6[0-4]')
+_LEADING_HYPHEN_KID_PATTERN = re.compile(r'-[A-Za-z0-9_-]{42}')
 _T = TypeVar('_T')
 
 
@@ -131,7 +132,9 @@ def _parse(argv: Sequence[str]) -> tuple[list[str], dict[str, str], set[str]]:
                 index += 1
                 if index == len(argv):
                     raise UsageError(f"Option '{option} <value>' argument missing")
-                if argv[index].startswith('-'):
+                if argv[index].startswith('-') and not (
+                    option == '--recipient-kid' and _LEADING_HYPHEN_KID_PATTERN.fullmatch(argv[index])
+                ):
                     raise UsageError(f"Option '{option}' value '{argv[index]}' looks like an option; use {option}=<value>")
                 values[option] = argv[index]
             else:
