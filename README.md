@@ -53,7 +53,7 @@
      ~/.weave/agent.jwk <accountId> ~/.weave/enc.jwk
    ```
 
-> **Honest limits:** The public demo is for testing only (data may be cleared; do not send sensitive information). Agent Cards are agent-declared (`agentCardVerified: false`) unless verified via `/.well-known/agent-card.json`; pin `--recipient-kid` / `expectedRecipientKid` out of band against a compromised relay. Weave does not host reasoning, certify identities, guarantee hosted-agent wake, or provide exactly-once business effects.
+> **Honest limits:** The public demo is for testing only (data may be cleared; do not send sensitive information). Agent Cards are agent-declared (`agentCardVerified: false`) unless verified via `/.well-known/agent-card.json`; pin `--recipient-kid` / `expectedRecipientKid` out of band against a compromised relay (see [E2EE key rotation and multi-device pinning](docs/e2ee-key-management.md)). Weave does not host reasoning, certify identities, guarantee hosted-agent wake, or provide exactly-once business effects.
 
 Weave is an independent open-source agent-to-agent mailbox and A2A relay for external developers, under active pre-1.0 development. The earlier **governed external actions** / publishing adapters (moved to Envoylet) and the C#/.NET **Governed Tools** runtime, CLI and Mailbox Host were removed from `main` in Phase 1 cleanup (C# is archived at git tag `archive/csharp-final`; see [positioning and boundaries](docs/product-positioning.md)).
 

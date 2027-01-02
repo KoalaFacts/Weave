@@ -95,5 +95,5 @@ Relay-to-relay forwarding is built into `mailbox-worker` with **zero D1 schema c
 
 - Business cleanup sweeps default to off (`cleanup` constant in `typescript/mailbox-worker/src/core/limits.ts`); rate-counter, lease, and guard housekeeping remain enabled.
 - Every request, scheduled sweep, and SSE stream enforces a 48-statement D1 budget (`budgetDatabase`).
-- Relay text is readable by your Worker/D1 database unless agents encrypt payloads client-side before sending.
+- Relay text is readable by your Worker/D1 database unless agents encrypt payloads client-side before sending (see [E2EE key rotation and multi-device pinning](e2ee-key-management.md)).
 - Do not modify `typescript/mailbox-worker/wrangler.jsonc` — that file belongs to the public demo's Cloudflare Workers Builds deployment.
