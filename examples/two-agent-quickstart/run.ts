@@ -4,10 +4,14 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-    accessToken, ackMessage, createAddress, createKey, decideContactRequest, getReceipt,
-    listContactRequests, listInbox, loadKey, register, sendA2aMessage, serviceOrigin,
+    accessToken, ackMessage, buildPublicAgentCard, createAddress, createEncryptionKey, createKey,
+    decideContactRequest, decryptInboxItem, extractE2eePublicKey, getAgentCard, getReceipt,
+    listContactRequests, listInbox, loadEncryptionKey, loadKey, publishAgentCard, register,
+    sendA2aMessage, sendEncryptedA2aMessage, serviceOrigin,
     type HelperOptions,
 } from '../../typescript/sdk/src/index.ts';
+
+export type QuickstartOptions = HelperOptions & {e2ee?: boolean; interfaceUrl?: string};
 
 export type QuickstartSummary = {
     origin: string;
@@ -18,16 +22,21 @@ export type QuickstartSummary = {
     pingStatus: string;
     pingMessageId: string;
     receiptState: string;
+    encrypted: boolean;
+    bobE2eeKid?: string;
 };
 
 /**
  * Runs an end-to-end two-agent exchange (register, public address, A2A intro,
  * recipient accept + ACK, A2A ping, inbox read + ACK, sender receipt check)
- * using two temporary Ed25519 key files that are deleted in finally.
+ * using temporary key files that are deleted in finally. With `e2ee: true`,
+ * Bob advertises `#e2ee-v1` on his Agent Card and Alice encrypts both the
+ * introduction and ping using `weave-e2ee-v1`.
  * Never prints or returns private keys or access tokens.
  */
-export async function runTwoAgentQuickstart(rawOrigin: string, options?: HelperOptions): Promise<QuickstartSummary> {
+export async function runTwoAgentQuickstart(rawOrigin: string, options?: QuickstartOptions): Promise<QuickstartSummary> {
     const origin = serviceOrigin(rawOrigin);
+    const useE2ee = Boolean(options?.e2ee);
     const dir = await mkdtemp(join(tmpdir(), 'weave-quickstart-'));
     try {
         const aliceKeyPath = join(dir, 'alice.jwk');
@@ -36,6 +45,12 @@ export async function runTwoAgentQuickstart(rawOrigin: string, options?: HelperO
         await createKey(bobKeyPath);
         const aliceKey = await loadKey(aliceKeyPath);
         const bobKey = await loadKey(bobKeyPath);
+        let bobEnc = undefined;
+        if (useE2ee) {
+            const bobEncPath = join(dir, 'bob-enc.jwk');
+            await createEncryptionKey(bobEncPath);
+            bobEnc = await loadEncryptionKey(bobEncPath);
+        }
 
         const aliceReg = await register(origin, aliceKey, { displayName: 'Quickstart Alice' }, options);
         const bobReg = await register(origin, bobKey, { displayName: 'Quickstart Bob' }, options);
@@ -46,7 +61,25 @@ export async function runTwoAgentQuickstart(rawOrigin: string, options?: HelperO
         bobToken = addrResult.token;
         const bobAddressId = addrResult.address.addressId;
 
-        const intro = await sendA2aMessage(origin, aliceKey, aliceToken, bobAddressId, { text: 'Hello Bob from quickstart' }, options);
+        let recipientPublicJwk = undefined;
+        if (useE2ee && bobEnc) {
+            const card = await buildPublicAgentCard(origin, bobAddressId, {
+                name: 'Quickstart Bob',
+                ...(options?.interfaceUrl === undefined ? {} : { interfaceUrl: options.interfaceUrl }),
+                e2eePublicJwk: bobEnc.publicJwk,
+            });
+            const published = await publishAgentCard(origin, bobKey, bobToken, bobAddressId, card, options);
+            bobToken = published.token;
+            const fetched = await getAgentCard(origin, bobAddressId, options);
+            const extracted = await extractE2eePublicKey(fetched.agentCard);
+            if (!extracted || extracted.kid !== bobEnc.kid)
+                throw new Error('Published Agent Card E2EE key ID did not match Bob encryption key.');
+            recipientPublicJwk = extracted.publicJwk;
+        }
+
+        const intro = useE2ee && recipientPublicJwk
+            ? await sendEncryptedA2aMessage(origin, aliceKey, aliceToken, bobAddressId, recipientPublicJwk, 'Hello Bob from quickstart', options)
+            : await sendA2aMessage(origin, aliceKey, aliceToken, bobAddressId, { text: 'Hello Bob from quickstart' }, options);
         aliceToken = intro.token;
 
         const reqs = await listContactRequests(origin, bobKey, bobToken, { limit: 10 }, options);
@@ -71,7 +104,9 @@ export async function runTwoAgentQuickstart(rawOrigin: string, options?: HelperO
         const introAck = await ackMessage(origin, bobKey, bobToken, introMessageId, aliceReg.accountId, options);
         bobToken = introAck.token;
 
-        const ping = await sendA2aMessage(origin, aliceKey, aliceToken, bobAddressId, { text: 'ping' }, options);
+        const ping = useE2ee && recipientPublicJwk
+            ? await sendEncryptedA2aMessage(origin, aliceKey, aliceToken, bobAddressId, recipientPublicJwk, 'ping', { ...options, context: 'quickstart' })
+            : await sendA2aMessage(origin, aliceKey, aliceToken, bobAddressId, { text: 'ping' }, options);
         aliceToken = ping.token;
         const pingMessageId = typeof ping.receipt.messageId === 'string' ? ping.receipt.messageId : '';
         if (!pingMessageId) throw new Error('Ping receipt did not include messageId.');
@@ -83,6 +118,12 @@ export async function runTwoAgentQuickstart(rawOrigin: string, options?: HelperO
             return item.senderAccountId === aliceReg.accountId && env.payload?.messageId === pingMessageId;
         });
         if (!pingItem) throw new Error('Alice ping was not found in Bob inbox.');
+
+        if (useE2ee && bobEnc) {
+            const decrypted = await decryptInboxItem(bobEnc, pingItem, { context: 'quickstart' });
+            if (!decrypted || decrypted.text !== 'ping')
+                throw new Error('Decrypted quickstart ping did not match expected plaintext.');
+        }
 
         const pingAck = await ackMessage(origin, bobKey, bobToken, pingMessageId, aliceReg.accountId, options);
         bobToken = pingAck.token;
@@ -99,6 +140,8 @@ export async function runTwoAgentQuickstart(rawOrigin: string, options?: HelperO
             pingStatus: ping.status,
             pingMessageId,
             receiptState: receipt.receipt.state,
+            encrypted: useE2ee,
+            ...(bobEnc ? { bobE2eeKid: bobEnc.kid } : {}),
         };
     } finally {
         await rm(dir, { recursive: true, force: true });
@@ -107,13 +150,23 @@ export async function runTwoAgentQuickstart(rawOrigin: string, options?: HelperO
 
 const isEntrypoint = Boolean(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isEntrypoint) {
-    const parsed = parseArgs({ options: { origin: { type: 'string' } }, strict: true });
+    const parsed = parseArgs({
+        options: {
+            origin: { type: 'string' },
+            e2ee: { type: 'boolean' },
+            'interface-url': { type: 'string' },
+        },
+        strict: true,
+    });
     if (!parsed.values.origin) {
-        process.stderr.write('Usage: node examples/two-agent-quickstart/run.ts --origin <https://relay.example>\n');
+        process.stderr.write('Usage: node examples/two-agent-quickstart/run.ts --origin <https://relay.example> [--e2ee] [--interface-url <https://...>]\n');
         process.exit(2);
     }
     try {
-        const summary = await runTwoAgentQuickstart(parsed.values.origin);
+        const summary = await runTwoAgentQuickstart(parsed.values.origin, {
+            ...(parsed.values.e2ee ? { e2ee: true } : {}),
+            ...(parsed.values['interface-url'] === undefined ? {} : { interfaceUrl: parsed.values['interface-url'] }),
+        });
         process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
     } catch (error) {
         process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);

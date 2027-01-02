@@ -18,6 +18,8 @@ Requires **Node.js 24+**.
 
 ```bash
 node examples/two-agent-quickstart/run.ts --origin https://<your-relay-origin>
+# End-to-end encrypted mode (#e2ee-v1 Agent Card + weave-e2ee-v1 envelopes):
+node examples/two-agent-quickstart/run.ts --origin https://<your-relay-origin> --e2ee
 ```
 
 For local verification against the built `mailbox-worker` in Miniflare/workerd (no remote host needed), run from the repository root:
