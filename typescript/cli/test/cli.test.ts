@@ -887,3 +887,113 @@ test('CLI federation-send exits 0 on accepted, 1 on rejected/unknown, and 2 on i
         await rm(dir, {recursive: true, force: true});
     }
 });
+
+test('cli_E2eeOnboardingAndMessaging_RoundTripsPinsKidAndNeverLeaksSecrets', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'weave-e2ee-cli-'));
+    let publishedCard: Record<string, unknown> | null = null;
+    let storedA2aMessage: Record<string, unknown> | null = null;
+    const bobEncPath = join(dir, 'bob-enc.jwk');
+    const bobKeyPath = join(dir, 'bob.jwk');
+    const aliceKeyPath = join(dir, 'alice.jwk');
+    const server = createServer(async (req, res) => {
+        let raw = '';
+        for await (const chunk of req) raw += chunk;
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url === '/v1/accounts' && req.method === 'POST') {
+            const jwk = headerOf(req).jwk as {crv: string; kty: string; x: string};
+            const kid = createHash('sha256').update(JSON.stringify({crv: jwk.crv, kty: jwk.kty, x: jwk.x})).digest('base64url');
+            return res.end(JSON.stringify({accountId, displayName: null, description: null, kid}));
+        }
+        if (req.url === '/v1/token' && req.method === 'POST')
+            return res.end(JSON.stringify({access_token: issuedToken, token_type: 'DPoP', expires_in: 900}));
+        if (req.url === '/v1/addresses' && req.method === 'POST')
+            return res.end(JSON.stringify({addressId, accountId, isPublic: true, label: 'main'}));
+        if (req.url === `/v1/addresses/${addressId}/agent-card` && req.method === 'PUT') {
+            publishedCard = JSON.parse(raw);
+            return res.end(JSON.stringify({addressId, agentCard: publishedCard}));
+        }
+        if (req.url === `/v1/directory/address/${addressId}/agent-card.json` && req.method === 'GET') {
+            if (!publishedCard) { res.writeHead(404); return res.end(JSON.stringify({code: 'not-found'})); }
+            return res.end(JSON.stringify(publishedCard));
+        }
+        if (req.url === `/a2a/${addressId}` && req.method === 'POST') {
+            const rpc = JSON.parse(raw);
+            storedA2aMessage = rpc.params.message;
+            return res.end(JSON.stringify({
+                jsonrpc: '2.0',
+                id: rpc.id,
+                result: {message: {role: 'ROLE_AGENT', parts: [{data: {weave: {status: 'queued', receipt: {messageId: 'm1', state: 'pending'}}}}]}},
+            }));
+        }
+        if (req.url === '/v1/inbox' && req.method === 'GET') {
+            return res.end(JSON.stringify({
+                items: [{
+                    senderAccountId: peerId,
+                    envelope: {payload: {messageId: messageId}},
+                    message: storedA2aMessage,
+                }],
+                nextCursor: null,
+                notices: [],
+            }));
+        }
+        res.writeHead(404);
+        res.end('{}');
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+    const origin = `http://127.0.0.1:${(server.address() as {port: number}).port}`;
+    try {
+        const encInit = await run('e2ee-init', bobEncPath);
+        assert.equal(encInit.code, 0, encInit.stderr);
+        const bobEncInfo = JSON.parse(encInit.stdout);
+        const bobD = (JSON.parse(await readFile(bobEncPath, 'utf8')) as {d: string}).d;
+
+        const encPub = await run('e2ee-pub', bobEncPath);
+        assert.equal(encPub.code, 0, encPub.stderr);
+        assert.equal(JSON.parse(encPub.stdout).kid, bobEncInfo.kid);
+        assert.ok(!encPub.stdout.includes(bobD));
+
+        // publish-agent refuses plain HTTP without explicit https:// --interface-url.
+        const badOrigin = await run('publish-agent', origin, bobKeyPath, '--name', 'Bob');
+        assert.equal(badOrigin.code, 2);
+
+        const pub = await run('publish-agent', origin, bobKeyPath, '--name', 'Bob', '--e2ee-key', bobEncPath, '--interface-url', `https://bob.example/a2a/${addressId}`);
+        assert.equal(pub.code, 0, pub.stderr);
+        const pubOut = JSON.parse(pub.stdout);
+        assert.equal(pubOut.e2eeKid, bobEncInfo.kid);
+        assert.equal(pubOut.a2aUrl, `https://bob.example/a2a/${addressId}`);
+
+        assert.equal((await run('init', aliceKeyPath)).code, 0);
+        const wrongKid = 'Z'.repeat(43);
+        const mismatch = await run('e2ee-send', origin, aliceKeyPath, accountId, addressId, 'secret-hello', '--recipient-kid', wrongKid);
+        assert.equal(mismatch.code, 1);
+        assert.match(mismatch.stderr, /--recipient-kid/);
+
+        const secret = 'cli-e2ee-roundtrip-secret';
+        const sent = await run('e2ee-send', origin, aliceKeyPath, accountId, addressId, secret, '--recipient-kid', bobEncInfo.kid, '--context', 'pair');
+        assert.equal(sent.code, 0, sent.stderr);
+        assert.equal(JSON.parse(sent.stdout).recipientKid, bobEncInfo.kid);
+        assert.ok(!JSON.stringify(storedA2aMessage).includes(secret));
+
+        const inbox = await run('e2ee-inbox', origin, bobKeyPath, accountId, bobEncPath, '--context', 'pair');
+        assert.equal(inbox.code, 0, inbox.stderr);
+        const items = JSON.parse(inbox.stdout).items;
+        assert.equal(items.length, 1);
+        assert.equal(items[0].encrypted, true);
+        assert.equal(items[0].decrypted, true);
+        assert.equal(items[0].text, secret);
+
+        // Wrong context reports decrypted: false without failing the whole page.
+        const badCtx = await run('e2ee-inbox', origin, bobKeyPath, accountId, bobEncPath, '--context', 'wrong');
+        assert.equal(badCtx.code, 0, badCtx.stderr);
+        assert.equal(JSON.parse(badCtx.stdout).items[0].decrypted, false);
+
+        for (const r of [encInit, encPub, pub, mismatch, sent, inbox, badCtx]) {
+            const combined = r.stdout + r.stderr;
+            assert.ok(!combined.includes(bobD), 'encryption private key leaked');
+            assert.ok(!combined.includes(issuedToken), 'access token leaked');
+        }
+    } finally {
+        server.close();
+        await rm(dir, {recursive: true, force: true});
+    }
+});

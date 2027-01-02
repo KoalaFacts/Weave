@@ -894,6 +894,116 @@ class CliFederationTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_cli_e2ee_onboarding_and_messaging(self) -> None:
+        state: dict[str, object] = {'card': None, 'msg': None}
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, _format, *_args):
+                return
+
+            def _send(self, code: int, body: object) -> None:
+                data = json.dumps(body).encode('utf-8')
+                self.send_response(code)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                if self.path == f'/v1/directory/address/{ADDRESS_ID}/agent-card.json':
+                    if state['card'] is None:
+                        return self._send(404, {'code': 'not-found'})
+                    return self._send(200, state['card'])
+                if self.path == '/v1/inbox':
+                    return self._send(200, {
+                        'items': [{'senderAccountId': PEER_ID, 'envelope': {'payload': {'messageId': MESSAGE_ID}}, 'message': state['msg']}],
+                        'nextCursor': None,
+                        'notices': [],
+                    })
+                self._send(404, {})
+
+            def do_POST(self):
+                length = int(self.headers.get('Content-Length', '0'))
+                raw = self.rfile.read(length).decode('utf-8') if length else ''
+                if self.path == '/v1/accounts':
+                    return self._send(200, {'accountId': ACCOUNT_ID, 'displayName': None, 'description': None, 'kid': VALID_KID})
+                if self.path == '/v1/token':
+                    return self._send(200, {'access_token': ISSUED_TOKEN, 'token_type': 'DPoP', 'expires_in': 900})
+                if self.path == '/v1/addresses':
+                    return self._send(200, {'addressId': ADDRESS_ID, 'accountId': ACCOUNT_ID, 'isPublic': True, 'label': 'main'})
+                if self.path == f'/a2a/{ADDRESS_ID}':
+                    rpc = json.loads(raw)
+                    state['msg'] = rpc['params']['message']
+                    return self._send(200, {
+                        'jsonrpc': '2.0',
+                        'id': rpc['id'],
+                        'result': {'message': {'role': 'ROLE_AGENT', 'parts': [{'data': {'weave': {'status': 'queued', 'receipt': {'messageId': 'm1', 'state': 'pending'}}}}]}},
+                    })
+                self._send(404, {})
+
+            def do_PUT(self):
+                length = int(self.headers.get('Content-Length', '0'))
+                raw = self.rfile.read(length).decode('utf-8') if length else ''
+                if self.path == f'/v1/addresses/{ADDRESS_ID}/agent-card':
+                    state['card'] = json.loads(raw)
+                    return self._send(200, {'addressId': ADDRESS_ID, 'agentCard': state['card']})
+                self._send(404, {})
+
+        server = HTTPServer(('127.0.0.1', 0), Handler)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        origin = f'http://127.0.0.1:{server.server_port}'
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                bob_enc = Path(tmp) / 'bob-enc.jwk'
+                bob_key = Path(tmp) / 'bob.jwk'
+                alice_key = Path(tmp) / 'alice.jwk'
+
+                code, out, err = run('e2ee-init', str(bob_enc))
+                self.assertEqual(code, 0, err)
+                bob_kid = json.loads(out)['kid']
+                bob_d = json.loads(bob_enc.read_text(encoding='utf-8'))['d']
+
+                code, out, err = run('e2ee-pub', str(bob_enc))
+                self.assertEqual(code, 0, err)
+                self.assertEqual(json.loads(out)['kid'], bob_kid)
+                self.assertNotIn(bob_d, out)
+
+                code, _, _ = run('publish-agent', origin, str(bob_key), '--name', 'Bob')
+                self.assertEqual(code, 2)
+
+                code, out, err = run('publish-agent', origin, str(bob_key), '--name', 'Bob', '--e2ee-key', str(bob_enc),
+                                     '--interface-url', f'https://bob.example/a2a/{ADDRESS_ID}')
+                self.assertEqual(code, 0, err)
+                pub = json.loads(out)
+                self.assertEqual(pub['e2eeKid'], bob_kid)
+
+                self.assertEqual(run('init', str(alice_key))[0], 0)
+                code, _, err = run('e2ee-send', origin, str(alice_key), ACCOUNT_ID, ADDRESS_ID, 'hi', '--recipient-kid', 'Z' * 43)
+                self.assertEqual(code, 1)
+                self.assertIn('--recipient-kid', err)
+
+                secret = 'py-cli-e2ee-secret'
+                code, out, err = run('e2ee-send', origin, str(alice_key), ACCOUNT_ID, ADDRESS_ID, secret,
+                                     '--recipient-kid', bob_kid, '--context', 'pair')
+                self.assertEqual(code, 0, err)
+                self.assertEqual(json.loads(out)['recipientKid'], bob_kid)
+                self.assertNotIn(secret, json.dumps(state['msg']))
+
+                code, out, err = run('e2ee-inbox', origin, str(bob_key), ACCOUNT_ID, str(bob_enc), '--context', 'pair')
+                self.assertEqual(code, 0, err)
+                item = json.loads(out)['items'][0]
+                self.assertEqual((item['encrypted'], item['decrypted'], item['text']), (True, True, secret))
+                self.assertNotIn(bob_d, out)
+                self.assertNotIn(ISSUED_TOKEN, out)
+
+                code, out, err = run('e2ee-inbox', origin, str(bob_key), ACCOUNT_ID, str(bob_enc), '--context', 'wrong')
+                self.assertEqual(code, 0, err)
+                self.assertFalse(json.loads(out)['items'][0]['decrypted'])
+        finally:
+            server.shutdown()
+            server.server_close()
+
 
 
 if __name__ == '__main__':

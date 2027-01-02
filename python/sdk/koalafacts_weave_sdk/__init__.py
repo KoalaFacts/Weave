@@ -21,6 +21,9 @@ from .push import (PushSecretCreatedResult, PushSecretDeletedResult, PushSecretS
                    delete_push_secret, get_push_secret, set_push_secret, verify_push_signature)
 from .e2ee import (CreatedEncryptionKey, E2EE_MEDIA_TYPE, E2eeError, EncryptionKey,
                    create_encryption_key, decrypt_payload, encrypt_payload, encryption_thumbprint, load_encryption_key)
+from .e2ee_a2a import (E2EE_EXTENSION_URI, DecryptedInboxItem, EncryptedA2aSendResult, ExtractedE2eeKey,
+                       build_e2ee_agent_card_extension, build_public_agent_card, decrypt_inbox_item,
+                       extract_e2ee_public_key, extract_inbox_e2ee_envelope, send_encrypted_a2a_message)
 from .federation import (FederatedAddress, FederatedSendResult, FederationClaims, FederationError,
                          canonical_relay_origin, parse_federated_address,
                          send_federated_message, sign_federation_request, verify_federation_request)
@@ -43,6 +46,9 @@ __all__ = ['A2aRpcError', 'A2aSendResult', 'send_a2a_message', 'BINDING_STATUSES
            'delete_push_secret', 'get_push_secret', 'set_push_secret', 'verify_push_signature',
            'CreatedEncryptionKey', 'E2EE_MEDIA_TYPE', 'E2eeError', 'EncryptionKey',
            'create_encryption_key', 'decrypt_payload', 'encrypt_payload', 'encryption_thumbprint', 'load_encryption_key',
+           'E2EE_EXTENSION_URI', 'DecryptedInboxItem', 'EncryptedA2aSendResult', 'ExtractedE2eeKey',
+           'build_e2ee_agent_card_extension', 'build_public_agent_card', 'decrypt_inbox_item',
+           'extract_e2ee_public_key', 'extract_inbox_e2ee_envelope', 'send_encrypted_a2a_message',
            'FederatedAddress', 'FederatedSendResult', 'FederationClaims', 'FederationError',
            'canonical_relay_origin', 'parse_federated_address',
            'send_federated_message', 'sign_federation_request', 'verify_federation_request']
