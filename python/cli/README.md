@@ -56,4 +56,13 @@ weave outbox <origin> <keyfile> <accountId> [--limit 1-10] [--cursor <cursor>]
 weave receipt <origin> <keyfile> <accountId> <messageId>
 weave a2a-send <origin> <keyfile> <accountId> <addressId> <text> [--message-id <id>]
 weave federation-send <origin> <keyfile> <accountId> <senderAddressId> <addressId>@<host> <text>
+weave e2ee-init <encKeyfile>
+weave e2ee-pub <encKeyfile>
+weave publish-agent <origin> <keyfile> --name <displayName> [--description <text>] [--label <label>] [--e2ee-key <encKeyfile>] [--owner github:<id>] [--interface-url <https://...>]
+weave e2ee-send <origin> <keyfile> <accountId> <addressId> <text> [--recipient-kid <kid>] [--message-id <id>] [--context <text>]
+weave e2ee-inbox <origin> <keyfile> <accountId> <encKeyfile> [--limit <1-10>] [--cursor <cursor>] [--context <text>]
 ```
+
+- `publish-agent` creates missing mode-`0600` keyfiles atomically, registers, creates a public address, and publishes an A2A Agent Card (advertising `#e2ee-v1` when `--e2ee-key` is given).
+- `e2ee-send` verifies the recipient Agent Card's `#e2ee-v1` thumbprint (and `--recipient-kid` when provided) before encrypting locally and sending over A2A; `e2ee-inbox` decrypts locally without ACKing.
+- Note: the local stdio MCP bridge (`weave mcp`) currently ships in [`typescript/cli`](../../typescript/cli/README.md) (`@koalafacts/weave-cli`).

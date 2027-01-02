@@ -26,9 +26,10 @@ npm test
 
 ```ts
 import {
-    accessToken, ackMessage, createAddress, createKey, decideContactRequest,
-    encryptPayload, decryptPayload, getReceipt, listContactRequests, listInbox,
-    loadKey, register, sendA2aMessage, sendFederatedMessage, watchInbox,
+    accessToken, ackMessage, buildPublicAgentCard, createAddress, createEncryptionKey, createKey,
+    decideContactRequest, decryptInboxItem, decryptPayload, encryptPayload, extractE2eePublicKey,
+    getReceipt, listContactRequests, listInbox, loadKey, register, sendA2aMessage,
+    sendEncryptedA2aMessage, sendFederatedMessage, watchInbox,
 } from '@koalafacts/weave-sdk';
 ```
 

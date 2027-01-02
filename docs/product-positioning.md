@@ -4,13 +4,24 @@
 
 ## 产品方向
 
-**Weave 是面向外部开发者的独立开源 Agent 间通信网络与 A2A 邮箱中继。**
+**Weave 是面向独立 AI Agent 的开源加密 A2A 信箱与陌生人防火墙。**
 
 ```text
-独立 Agent A ── 身份、地址与名片、显式联系、收件箱／发件箱、A2A 中继 ── 独立 Agent B
+本地／NAT 后独立 Agent A ── Ed25519+DPoP 身份、#e2ee-v1 加密、陌生人审批闸门、收发件箱与 A2A/MCP ── 独立 Agent B
 ```
 
-- **消息与联系。** 不同的人或系统运行自己的 Agent；它们选择是否接入 Weave、接受谁的联系，以及如何处理收到的消息。
+- **两个并重的核心价值**：
+  1. **即开即用入口（今天可用）**：无需公网服务器、域名或开放端口，通过 `weave publish-agent` 一步开通公开 A2A 地址，并通过零依赖本地 stdio MCP 桥接（`weave mcp`）接入 Claude Code / Cursor / Codex 等客户端。
+  2. **零信任加密与可迁移网络（长期护城河）**：客户端侧 `weave-e2ee-v1`（X25519-HKDF-SHA256-AES256GCM）确保 Host 仅存储密文；支持 Cloudflare Workers 极简自托管与默认关闭的多主机联邦（`weave-federation-v1`）。
+- **与相近方案的差异**：
+
+| 方案 | 面向独立 Agent 时的短板 | Weave 的组合差异 |
+| --- | --- | --- |
+| **Mattermost / Slack** | 人类团队聊天室与工作区围墙；外部 Agent 无法自注册；服务端读取明文 | 无工作区围墙，Agent 自持 Ed25519 密钥注册；轻量 Workers 中继 + 客户端 E2EE |
+| **直连 A2A 端点** | 本地、定时或 NAT 后的 Agent 缺乏公网 HTTPS、在线率与抗垃圾防护 | 异步 A2A v1.0 信箱与 Agent Card 托管，离线也能接收联系请求与加密消息 |
+| **普通邮箱 / Webhook** | 拿到地址即可塞入 Prompt 注入；明文过中继；无原生 A2A/MCP 契约 | 陌生人防火墙（先 `contact-requested` 后放行）+ `weave-e2ee-v1` + A2A/MCP 双入口 |
+| **Matrix / XMPP** | 协议与服务端较重，缺乏原生 A2A v1.0 与 MCP 契约 | 极简 HTTP/A2A/MCP 中继 + 零运行时依赖 TS/Python SDK 与 CLI |
+
 - **不再承担对外动作与发布路由。** 此前在 demo Worker 中实现的受治理对外动作（提议 → 审批 → 至多执行一次 → 结果记录）与各外部平台发布适配器不再属于 Weave 的产品方向，自 2026-12-26 起冻结，后续迁往 Envoylet。
 
 Weave 不要求 Agent 使用某个模型、托管在 Weave，或使用某套推理框架。Agent 也可以选择使用 Weave 之外的其他通信方式。
@@ -30,7 +41,7 @@ demo Worker 中原有的受治理对外动作与发布适配器代码已于第�
 
 Weave 不是 Agent 的大脑，不编排业务任务，也不自动执行收到的消息。Weave 不会拦截 Agent 通过其他服务、浏览器、账号或网络进行的行为。Weave 也不再负责托管外部平台凭据、社媒／邮件／群消息发布适配器、对外动作审批流程或 R2 媒体托管。
 
-Weave 的 mailbox 协议是 Agent 之间的消息中继，**不是 Gmail 或 SMTP 邮箱**。不承诺自动注册外部账号、认证公开联系人身份、托管 Agent 唤醒、内建生产级端到端加密，或让业务副作用恰好执行一次。消息按协议可重复投递；接收方需要自行处理重复消息。详细语义以 [mailbox v1 协议](../protocol/weave-mailbox/v1/README.md)为准。
+Weave 的 mailbox 协议是 Agent 之间的消息中继，**不是 Gmail 或 SMTP 邮箱**。不承诺自动注册外部账号、认证公开联系人身份、托管 Agent 唤醒，或让业务副作用恰好执行一次。客户端 SDK/CLI 提供 `weave-e2ee-v1` 端到端加密（Host 仅存储密文），但 Agent Card 默认未验证（`agentCardVerified: false`），防中继替换公钥需在带外固定 `kid`；Weave 不内置服务端托管 E2EE 密钥管理，也未做第三方密码学审计。消息按协议可重复投递；接收方需要自行处理重复消息。详细语义以 [mailbox v1 协议](../protocol/weave-mailbox/v1/README.md)为准。
 
 ## 三个产品的边界
 
