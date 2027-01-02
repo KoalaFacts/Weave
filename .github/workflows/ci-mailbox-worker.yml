@@ -45,6 +45,9 @@ jobs:
           package-manager-cache: false
       - name: Install locked Worker dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build TypeScript SDK and CLI workspace
+        working-directory: typescript
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm run build
       - name: Check Worker types, API, D1 and MCP
         run: |
           npm run typecheck
