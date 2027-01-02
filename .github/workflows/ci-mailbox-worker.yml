@@ -24,12 +24,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  worker:
-    name: Worker API, compatibility and browser
+  worker-tests:
+    name: Worker API, D1 and MCP (shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
-    # The full Worker suite alone takes 9–13 minutes, leaving the apt-backed Playwright dependency
-    # install too little room when the runner's mirror is slow. 25 matches the deploy gate's wait.
-    timeout-minutes: 25
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     defaults:
       run:
         shell: bash
@@ -48,10 +50,37 @@ jobs:
       - name: Build TypeScript SDK and CLI workspace
         working-directory: typescript
         run: npm ci --ignore-scripts --no-audit --no-fund && npm run build
-      - name: Check Worker types, API, D1 and MCP
+      - name: Check Worker API, D1 and MCP (shard ${{ matrix.shard }}/3)
+        run: |
+          export LC_ALL=C
+          npm run test:files -- --test-shard=${{ matrix.shard }}/3 test/*.test.ts
+
+  worker-browser:
+    name: Worker typecheck, audit and browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: typescript/mailbox-worker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+      - name: Install locked Worker dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build TypeScript SDK and CLI workspace
+        working-directory: typescript
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm run build
+      - name: Check Worker types, marketplace and audit
         run: |
           npm run typecheck
-          npm test
+          npm run test:marketplace
           npm audit --audit-level=high
       - name: Install locked Playwright Chromium and Linux dependencies
         run: npx --no-install playwright install --with-deps --no-shell chromium

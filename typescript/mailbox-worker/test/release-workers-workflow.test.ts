@@ -42,11 +42,18 @@ test('release-sdks.yml is manual-only on main, defaults to dry-run, and uses OID
     assert.doesNotMatch(workflow, /NPM_TOKEN|NODE_AUTH_TOKEN|PYPI_API_TOKEN|TWINE_PASSWORD/);
 });
 
-test('ci-mailbox-worker.yml runs npm test on push to main and ignores pure-docs PRs only', () => {
+test('ci-mailbox-worker.yml runs sharded Worker tests, typecheck, audit, and browser checks on push to main and ignores pure-docs PRs only', () => {
     const ci = readFileSync(ciMailboxWorkflowPath, 'utf8');
-    assert.match(ci, /push:\s*\n\s*branches: \[main\][\s\S]*npm test/);
+    assert.match(ci, /push:\s*\n\s*branches: \[main\]/);
     assert.match(ci, /pull_request:\s*\n\s*branches: \[main\]\s*\n\s*paths-ignore:[\s\S]*?'docs\/\*\*'/);
     const pushSection = ci.split(/\n  push:/)[1]?.split(/\n  merge_group:/)[0] ?? '';
     assert.ok(pushSection.includes('branches: [main]'), 'push section must target main');
     assert.doesNotMatch(pushSection, /paths(-ignore)?:/, 'push to main must remain unconditional');
+    assert.match(ci, /shard:\s*\[1,\s*2,\s*3\]/);
+    assert.match(ci, /export LC_ALL=C/);
+    assert.match(ci, /npm run test:files -- --test-shard=\$\{\{\s*matrix\.shard\s*\}\}\/3 test\/\*\.test\.ts/);
+    assert.match(ci, /npm run typecheck/);
+    assert.match(ci, /npm run test:marketplace/);
+    assert.match(ci, /npm audit --audit-level=high/);
+    assert.match(ci, /test\/browser\/\*\.browser\.ts/);
 });
